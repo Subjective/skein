@@ -55,6 +55,13 @@ export function apply(thread: string, e: ThreadEvent) {
   bump();
 }
 
+/** Take out events the thread no longer has (it was rewound outside the chat). */
+export function drop(thread: string, ids: string[]) {
+  const l = logs.get(thread); if (!l) return;
+  const gone = new Set(ids), kept = l.events.filter(e => !gone.has(e.id));
+  if (kept.length !== l.events.length) { l.events = kept; bump(); }
+}
+
 /** Cut the thread back to just before an event (edit and resend). */
 export function rewindTo(thread: string, eventId: string) {
   const l = logs.get(thread); if (!l) return;
@@ -77,7 +84,7 @@ let started = false;
 /** Listen for chat pushes once. */
 export function startChat() {
   if (started) return; started = true;
-  api.on(e => { if (e.type === 'chat') apply(e.thread, e.event); });
+  api.on(e => { if (e.type === 'chat') apply(e.thread, e.event); else if (e.type === 'chat.drop') drop(e.thread, e.ids); });
 }
 
 // ---------- composers ----------

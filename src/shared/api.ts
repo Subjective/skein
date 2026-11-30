@@ -270,6 +270,8 @@ export type SkeinEvent =
   | { type: 'thread'; thread: ThreadMeta }
   | { type: 'thread.status'; id: string; status: ThreadStatus }
   | { type: 'chat'; thread: string; event: ThreadEvent; replace?: boolean }
+  /** Events no longer in the thread: another writer rewound it (the terminal's double-esc), so its branch changed. */
+  | { type: 'chat.drop'; thread: string; ids: string[] }
   | { type: 'upload'; machine: string; name: string; pct: number; error?: string }
   | { type: 'menu'; command: string }
   /** A kept key (browser.keys) pressed while a Browser tab's page had focus. `contents` is the page's webContents id. */

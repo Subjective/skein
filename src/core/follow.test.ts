@@ -114,12 +114,13 @@ describe('Follower', () => {
     const h = {
       owner: null as 'driver' | 'pty' | null,
       pushed: [] as { e: ThreadEvent; replace: boolean }[],
+      dropped: [] as string[],
       acts: [] as { state: TurnState; ended: boolean }[],
       api: null as unknown as FollowHost & { bySession(id: string): ThreadMeta | undefined },
     };
     h.api = {
       machine: () => local, thread: id => (id === t.id ? t : undefined), bySession: sid => (sid === t.sessionId ? t : undefined),
-      owner: () => h.owner, event: (_t, e, replace) => h.pushed.push({ e, replace }), activity: (_t, a) => h.acts.push(a),
+      owner: () => h.owner, event: (_t, e, replace) => h.pushed.push({ e, replace }), drop: (_t, ids) => h.dropped.push(...ids), activity: (_t, a) => h.acts.push(a),
     };
     return h;
   }
@@ -178,6 +179,47 @@ describe('Follower', () => {
       appendFileSync(file, asst('a1', 'u1', 'm1', { type: 'text', text: 'hello' }, 'end_turn') + '\n');
       await until(() => h.pushed.length === 1);
       expect(h.acts).toEqual([]);
+    } finally { f.stop(); }
+  });
+
+  // What Claude Code 2.1 writes for a rewind (double-esc) and then /compact in its TUI: nothing for the rewind
+  // itself; the compact boundary's logicalParentUuid is the turn rewound to, so the later turns leave the branch.
+  it('a rewind in the terminal takes the dropped turns out of the chat, and the compact notice follows the kept turn', async () => {
+    const sid = '31111111-2222-3333-4444-555555555555', file = join(root, 'claude', 'projects', '-p', `${sid}.jsonl`);
+    mkdirSync(join(root, 'claude', 'projects', '-p'), { recursive: true });
+    const done = (uuid: string, parent: string) => J({ type: 'system', subtype: 'turn_duration', uuid, parentUuid: parent, durationMs: 10 });
+    writeFileSync(file, [
+      user('u1', null, 'ONE'), asst('a1', 'u1', 'm1', { type: 'text', text: 'one' }, 'end_turn'), done('d1', 'a1'),
+      user('u2', 'd1', 'TWO'), asst('a2', 'u2', 'm2', { type: 'text', text: 'two' }, 'end_turn'), done('d2', 'a2'),
+      user('u3', 'd2', 'THREE'), asst('a3', 'u3', 'm3', { type: 'text', text: 'three' }, 'end_turn'), done('d3', 'a3'),
+    ].join('\n') + '\n');
+    const t = claudeThread(sid), h = host(t); h.owner = 'pty';
+    const f = new Follower(t.id, h.api, { throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    expect((await f.load())!.map(e => e.id)).toEqual(['u1', 'm1:0', 'w-u1', 'u2', 'm2:0', 'w-u2', 'u3', 'm3:0', 'w-u3']);
+    f.start();
+    try {
+      appendFileSync(file, [
+        J({ type: 'system', subtype: 'compact_boundary', uuid: 'cb', parentUuid: null, logicalParentUuid: 'd1', content: 'Conversation compacted' }),
+        J({ type: 'user', uuid: 's1', parentUuid: 'cb', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: 'This session is being continued…' } }),
+      ].join('\n') + '\n');
+      await until(() => h.pushed.some(p => p.e.id === 'c-cb'));
+      expect(h.dropped.sort()).toEqual(['m2:0', 'm3:0', 'u2', 'u3', 'w-u2', 'w-u3']);
+      expect(h.pushed.map(p => p.e.id)).toEqual(['c-cb']);
+    } finally { f.stop(); }
+  });
+
+  it('pushes no drops while Skein\'s own chat driver writes (an edit-and-resend cuts the chat itself)', async () => {
+    const sid = '41111111-2222-3333-4444-555555555555', file = join(root, 'claude', 'projects', '-p', `${sid}.jsonl`);
+    mkdirSync(join(root, 'claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(file, [user('u1', null, 'a'), asst('a1', 'u1', 'm1', { type: 'text', text: 'b' }, 'end_turn')].join('\n') + '\n');
+    const t = claudeThread(sid), h = host(t); h.owner = 'driver';
+    const f = new Follower(t.id, h.api, { throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    await f.load(); f.start();
+    try {
+      appendFileSync(file, user('u2', null, 'again') + '\n');
+      await new Promise(r => setTimeout(r, 150));
+      await f.refold();
+      expect(h.dropped).toEqual([]);
     } finally { f.stop(); }
   });
 
@@ -246,7 +288,7 @@ describe('Follows.turnState (the handoff asks whether the terminal is mid-turn)'
     const t: ThreadMeta = { id: 't1', harness: 'claude', sessionId: sid, machine: 'local', dir: '/p', title: 'x', createdAt: 0, updatedAt: 0, status: 'idle' };
     const pushed: string[] = [];
     const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
-    const fs = new Follows({ machine: () => local, thread: () => t, bySession: () => t, owner: () => 'pty', event: (_t, e) => pushed.push(e.id), activity: () => {} },
+    const fs = new Follows({ machine: () => local, thread: () => t, bySession: () => t, owner: () => 'pty', event: (_t, e) => pushed.push(e.id), drop: () => {}, activity: () => {} },
       { watch: false, throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 5000, watch: false }) });
     try {
       expect(await fs.turnState('t1')).toBe('running');           // no follower yet: a look of its own

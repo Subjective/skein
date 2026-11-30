@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ThreadEvent } from '@shared/types';
-import { mergeSnapshot, outgoing, QI, syncQuotes, TK, tokenOf, withIcons } from './state';
+import { drop, log, mergeSnapshot, outgoing, QI, syncQuotes, TK, tokenOf, withIcons } from './state';
+
+const history = vi.hoisted(() => ({ events: [] as ThreadEvent[] }));
+vi.mock('../../api', () => ({ api: { threads: { history: async () => history.events } } }));
 
 describe('mergeSnapshot', () => {
   it('a Codex first prompt shows once: the rollout line and the live prompt are one message', () => {
@@ -18,6 +21,15 @@ describe('mergeSnapshot', () => {
     const snap: ThreadEvent[] = [{ t: 'user', id: 'x', text: 'hi' }, { t: 'text', id: 'y', text: 'Hel' }];
     const pushed: ThreadEvent[] = [{ t: 'text', id: 'y', text: 'Hello' }];
     expect(mergeSnapshot(snap, pushed).map(e => e.id)).toEqual(['x', 'y']);
+  });
+});
+
+describe('drop', () => {
+  it('a rewind outside the chat takes out the turns it left, and keeps the rest in order', async () => {
+    history.events = [{ t: 'user', id: 'u1', text: 'ONE' }, { t: 'text', id: 'm1', text: 'one' }, { t: 'user', id: 'u2', text: 'TWO' }, { t: 'text', id: 'm2', text: 'two' }];
+    await log('rw').loading;
+    drop('rw', ['u2', 'm2', 'never-shown']);
+    expect(log('rw').events.map(e => e.id)).toEqual(['u1', 'm1']);
   });
 });
 

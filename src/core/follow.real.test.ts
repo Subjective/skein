@@ -31,7 +31,7 @@ describe.skipIf(!on)('live follow with a real claude', () => {
     const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
     const f = new Follows({
       machine: () => local, thread: id => (id === t.id ? t : undefined), bySession: s => (s === sid ? t : undefined),
-      owner: () => null, event: (_t, e) => pushed.push(e), activity: (_t, a) => acts.push({ ...a, at: Date.now() }),
+      owner: () => null, event: (_t, e) => pushed.push(e), drop: () => {}, activity: (_t, a) => acts.push({ ...a, at: Date.now() }),
     });
     try {
       await new Promise(r => setTimeout(r, 300));
