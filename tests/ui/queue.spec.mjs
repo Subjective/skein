@@ -92,6 +92,7 @@ await test('keys: s steers, x deletes with Undo, dd deletes', async p => {
   await composer(p).press('Escape');
   await keys(p, 'k s');   // charlie
   await p.locator('.pane.focus .m-user', { hasText: 'charlie' }).waitFor();
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);   // the row leaves after the message shows
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
   assert.equal(await cur(p), 1);   // the row under it has the keys now
   await keys(p, 'k x');   // alpha

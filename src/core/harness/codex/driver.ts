@@ -329,18 +329,17 @@ export class CodexDriver implements ChatDriver {
     const a = acct?.account;
     const perm = PERMS.codex.find(p => p.id === (permId('codex', t.perm) ?? 'auto'))?.label;
     const win = (w: Window | null | undefined) => {
-      if (!w) return undefined;
-      const span = w.windowDurationMins ? (w.windowDurationMins >= 1440 ? `${Math.round(w.windowDurationMins / 1440)}-day` : `${Math.round(w.windowDurationMins / 60)}-hour`) + ' limit' : 'Limit';
-      const at = w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-      return [span, `${Math.round(w.usedPercent)}% used${at ? `, resets ${at}` : ''}`] as [string, string];
+      if (!w) return [];
+      const label = w.windowDurationMins ? (w.windowDurationMins >= 1440 ? (Math.round(w.windowDurationMins / 1440) === 7 ? 'Weekly' : `${Math.round(w.windowDurationMins / 1440)}-day`) : `${Math.round(w.windowDurationMins / 60)}-hour`) + ' limit' : 'Limit';
+      return [{ label, pct: Math.round(w.usedPercent), ...(w.resetsAt ? { resets: w.resetsAt * 1000 } : {}) }];
     };
+    const limits = [...win(lim?.rateLimits?.primary), ...win(lim?.rateLimits?.secondary)];
     return { title: 'Status', rows: statusRows([
       ['Model', t.model ? modelLabel('codex', t.model) : 'Default'], ['Effort', EFFORTS.find(x => x.id === effortId(t.effort))?.label ?? effortId(t.effort)], ['Permissions', perm],
       ['Folder', t.dir], ['Thread', t.sessionId],
       ['Account', a && (a.type === 'chatgpt' ? [a.email, a.planType].filter(Boolean).join(' · ') : a.type === 'apiKey' ? 'API key' : a.type)],
       ['Context', contextLine(t.ctxTokens)],
-      ...[win(lim?.rateLimits?.primary), win(lim?.rateLimits?.secondary)].filter((w): w is [string, string] => !!w),
-    ]) };
+    ]), ...(limits.length ? { limits } : {}) };
   }
 
   // ---- the queue: Codex's own (thread/queue/*), mirrored into ThreadMeta.queue on every thread/queue/changed ----

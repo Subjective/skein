@@ -74,7 +74,9 @@ export interface ThreadMeta {
   /** Context window used, 0-100, when the harness reports it. */
   ctx?: number;
   /** The same in tokens: used of the window, and where the harness compacts on its own (when it says). */
-  ctxTokens?: { used: number; max: number; compactAt?: number };
+  /** What fills the context window. `parts`: the harness's breakdown, where it gives one (Claude Code: getContextUsage
+   *  categories in the window; `id` is its category id, `name` its own words). */
+  ctxTokens?: { used: number; max: number; compactAt?: number; parts?: { id: string; name: string; tokens: number }[] };
   /** When a process outside Skein (the harness in another terminal) last took this thread: Skein follows its
    *  transcript and doesn't send to it until you take over (one writer per session). 0 or absent: Skein may drive. */
   external?: number;

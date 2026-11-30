@@ -418,7 +418,7 @@ describe('Codex slash commands', () => {
     expect(calls(srv).slice(-2).sort()).toEqual(['account/rateLimits/read', 'account/read']);
     expect(st.title).toBe('Status');
     expect(st.rows).toContainEqual(['Account', 'a@b.c · pro']);
-    expect(st.rows).toContainEqual(['5-hour limit', '23% used']);
+    expect(st.limits).toEqual([{ label: '5-hour limit', pct: 23 }]);
     expect(st.rows?.map(r => r[0])).toContain('Permissions');
     // typed and sent anyway (the composer opens the popup instead): nothing reaches Codex or the transcript
     const n = srv.got.length;
