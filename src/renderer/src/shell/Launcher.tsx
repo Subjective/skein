@@ -17,7 +17,7 @@ import { Composer, type ComposerHandle } from '../views/chat/Composer';
 import { forgetField } from '../ui/VimField';
 import { forgetCodeField } from '../ui/editor/CodeField';
 import { blank, outgoing, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
-import { defaultModel } from '../views/chat/options';
+import { defaultModel, newPerm } from '../views/chat/options';
 
 /** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
 const pickOf = (t: Tab) => t.model || S.settings.lastModel || '';
@@ -66,6 +66,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     const ultra = ultraOf(t.id), speed = speedOf(t.id);
     if (!t.dir) t.dir = dir;
     if (!t.model && S.settings.lastModel) { t.model = S.settings.lastModel; t.effort ??= effort; }   // the thread keeps what it started on
+    t.perm ??= newPerm(h, m.id);
     forgetField(t.id); forgetCodeField(t.id);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
     let th: ThreadMeta;
     try { th = await A.startThread(t, h, view); }
@@ -102,7 +103,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     });
     A.save();
   };
-  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: effortOf(t), perm: t.perm, createdAt: 0, updatedAt: 0, status: 'idle' };
+  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: effortOf(t), perm: t.perm ?? newPerm(h, m?.id), createdAt: 0, updatedAt: 0, status: 'idle' };
 
   // the machine and folder menus open above their chips, as every composer menu does (mockup pickMachine, pickDir)
   const pickMachine = (el: HTMLElement) => openMenu<string>({

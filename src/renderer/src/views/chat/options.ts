@@ -3,7 +3,7 @@
 // until it answers or when it can't be asked. The backend takes ids or labels; we store ids.
 import { useEffect, useState } from 'react';
 import type { Density, Harness } from '@shared/types';
-import { bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
+import { AUTO_PERM, bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
 import { bundledCommands, commandKind, CORE, type HarnessCommand, type HarnessCommands } from '@shared/commands';
 import { api } from '../../api';
 import { bump } from './state';
@@ -66,6 +66,11 @@ export const permLabel = (h: Harness, v?: string) => PERMS[h].find(p => p.id ===
 /** The current permission id (the harness's default when the thread sets none). */
 export const permOf = (h: Harness, v?: string) => permId(h, v) ?? unsetPerm(h);
 export { effortId, permId };
+/** The mode a new thread starts in: the harness's auto mode where it offers one on the machine (Claude Code's Auto
+ *  mode needs a model that supports it; Codex's Approve for me needs policy to allow it), else none set. A new
+ *  thread doesn't take the mode last picked elsewhere: Plan or Bypass permissions are choices for one task. */
+export const newPerm = (h: Harness, machine?: string) =>
+  (known(h, machine).perms.some(p => p.id === AUTO_PERM[h]) ? AUTO_PERM[h] : undefined);
 
 /** The permission menu: the modes the harness offers on the machine (Claude: the SDK's permission modes, Auto mode
  *  where a model has it; Codex: its approval presets that managed policy allows), less the ones its own picker

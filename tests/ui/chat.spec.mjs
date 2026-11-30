@@ -1309,6 +1309,7 @@ await test('a new thread starts on the model and effort last picked', async p =>
   await p.locator('#side').getByText('New thread').first().click();
   await chip().waitFor();
   assert.equal(await text(chip()), 'GPT-6.2 Astra High', 'a new thread starts on it');
+  assert.equal(await text(p.locator('.pane.focus .newp .chip[title="Permissions"]:visible')), 'Approve for me', 'in Codex\'s auto mode');
 });
 
 await test('model picker on a machine without the harness: dimmed rows and Install copies', async p => {
@@ -1477,7 +1478,7 @@ await test('launcher: the chat composer, with / and @ menus, attach, paste, perm
   const T = p.locator('.pane.focus .newp .cm-content:visible');
   await T.waitFor();
   const newp = p.locator('.pane.focus .newp:visible');
-  assert.equal(await newp.locator('.cf .chip[title="Permissions"]').innerText(), 'Manual mode');
+  assert.equal(await newp.locator('.cf .chip[title="Permissions"]').innerText(), 'Auto mode', 'a new thread starts in the harness\'s auto mode');
   assert.equal(await newp.locator('.cf .ib[title^="Attach image"]').count(), 1);
   assert.equal(await newp.locator('.under .bchip').count(), 0, 'no branch chip outside a repository (statusbar.spec covers it in one)');
   await T.pressSequentially('/');

@@ -211,6 +211,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       update: async (id, patch) => {
         const before = threads.get(id), now = threads.update(id, patch);
         if (patch.model !== undefined || patch.effort !== undefined || patch.perm !== undefined) settings.changed(before, now);
+        // a new mode takes effect at once, not at the next message (the model and effort wait for it)
+        if (patch.perm !== undefined && patch.perm !== before.perm) void drivers.get(id)?.modeChanged?.().catch(e => log('chat', 'mode', (e as Error).message));
         return now;
       },
       history: async id => {
