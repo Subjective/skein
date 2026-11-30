@@ -121,6 +121,36 @@ test('tab drag: edge splits, tab bar moves back, outside pops out', async p => {
   assert.equal(await p.locator('.peek').count(), 1);
 });
 
+test('tab drag: over its own pane where nothing changes, no preview and the tab snaps back', async p => {
+  // hold a drag at a point and report what is drawn, then let go
+  const hold = async (from, to) => {
+    const a = await from.boundingBox();
+    await p.mouse.move(a.x + 20, a.y + 10); await p.mouse.down();
+    await p.mouse.move(a.x + 60, a.y + 60, { steps: 5 });
+    await p.mouse.move(to.x, to.y, { steps: 10 });
+    const drawn = await p.locator('body > .drop').count();
+    await p.mouse.up(); await settle(p, 250);
+    return drawn;
+  };
+  await twoTabs(p);
+  let pane = await p.locator('.pane').first().boundingBox();
+  const mid = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 };
+  // the middle of its own pane: it would join the pane it is already in
+  assert.equal(await hold(p.locator('.pane .tab').first(), mid), 0, 'no whole-pane preview');
+  assert.deepEqual(await tabsIn(p), [2]);
+  // an edge of its own pane still splits while the pane has other tabs
+  assert.equal(await hold(p.locator('.pane .tab').first(), { x: pane.x + pane.width - 30, y: mid.y }), 1);
+  assert.deepEqual(await tabsIn(p), [1, 1]);
+  // a pane's only tab over its own pane, edge or middle: nothing drawn, and it neither splits nor pops out
+  pane = await p.locator('.pane').first().boundingBox();
+  for (const at of [{ x: pane.x + 30, y: pane.y + pane.height / 2 }, { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 }]) {
+    assert.equal(await hold(p.locator('.pane').first().locator('.tab').first(), at), 0);
+    assert.deepEqual(await tabsIn(p), [1, 1]);
+    assert.equal(await p.locator('.peek').count(), 0);
+  }
+  assert.equal(await p.locator('.tab.ghost, .tab.lift').count(), 0, 'nothing left behind');
+});
+
 test('workspaces: create, ctrl-tab back and forth', async p => {
   await ldr(p, 'v');
   await ldr(p, 'w');
