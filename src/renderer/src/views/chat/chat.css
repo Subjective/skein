@@ -44,7 +44,9 @@
 .thread details.tool[open]::details-content { block-size: auto; overflow-clip-margin: 6px; }
 @media (prefers-reduced-motion: reduce) { .thread details.tool::details-content { transition: none; } }
 .appr .plan-body { max-height: 320px; overflow: auto; padding: 8px 12px; border-radius: 10px; background: var(--bg-2); }
-.appr, .err-row, .mirror, .link-note, .m-edit { animation: fadeUp .16s ease both; }
+/* fill backwards only: a transform left on after the fade makes the row the containing block of a fixed popup inside it
+   (the edit box's / menu), which then lands off its trigger and widens the thread sideways */
+.appr, .err-row, .mirror, .link-note, .m-edit { animation: fadeUp .16s ease backwards; }
 .chat .empty .spin { width: 16px; height: 16px; }
 .seltb .btn { height: 24px; border: 0; background: none; }
 .seltb .btn:hover { background: var(--hover); }
