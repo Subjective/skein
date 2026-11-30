@@ -315,6 +315,7 @@ export class ClaudeDriver implements ChatDriver {
   // ---- the process ----
 
   private async stop() {
+    while (this.starting) await this.starting.catch(() => {});
     if (!this.q) return;
     this.closing = true;
     this.inbox?.end();
@@ -325,8 +326,36 @@ export class ClaudeDriver implements ChatDriver {
     this.q = null; this.inbox = null; this.pump = null; this.closing = false;
   }
 
-  private async ensure() {
+  /** The chat opened a thread Skein has no context count for: Claude Code reports one only from a live session, so
+   *  resume it, ask, and let it go again unless a message went out meanwhile. Nothing starts for a session with no
+   *  transcript yet (a new thread, an unsent side chat). */
+  async open(): Promise<void> {
+    if (this.q || this.starting) return;
+    this.peeking = true;
+    try {
+      await this.ensure(true);
+      if (!this.q) return;
+      await this.contextUsage();
+      if (!this.running && !this.quiet && !this.sent) await this.stop();
+    } catch (e) { log('claude', 'open', e); }
+    finally { this.peeking = false; }
+  }
+  /** open() is reading: a process that ends now isn't an error in the chat. */
+  private peeking = false;
+  /** A send or command used the process open() started, so it stays. */
+  private sent = false;
+  private starting: Promise<void> | null = null;
+
+  /** One process at a time, however many callers ask at once. `peek`: only resume a session that has a transcript. */
+  private async ensure(peek = false): Promise<void> {
+    if (!peek) this.sent = true;
+    while (this.starting) await this.starting.catch(() => {});
     if (this.q) return;
+    const s = this.starting = this.start(peek).finally(() => { if (this.starting === s) this.starting = null; });
+    await s;
+  }
+
+  private async start(peek: boolean) {
     const t = this.t;
     const m = this.host.machine(t.machine);
     this.fold = new ClaudeFold((e, rep) => this.ev(e, rep));
@@ -349,7 +378,7 @@ export class ClaudeDriver implements ChatDriver {
     if (this.ultra || this.fast) opts.settings = { ...(this.ultra ? { ultracode: true } : {}), ...(this.fast ? { fastMode: true } : {}) };
     this.live = { model, effort, perm, ultra: this.ultra, fast: this.fast };
 
-    if (!m.ssh && !existsSync(expand(t.dir))) throw this.fail('other', `The folder ${t.dir} does not exist on this computer.`);
+    if (!m.ssh && !existsSync(expand(t.dir))) { if (peek) return; throw this.fail('other', `The folder ${t.dir} does not exist on this computer.`); }
     if (m.ssh) opts.spawnClaudeCodeProcess = sshSpawner(m, t.dir, d => this.tail(d));
     else { const exe = localExecutable(); if (exe) opts.pathToClaudeCodeExecutable = exe; }
 
@@ -368,6 +397,7 @@ export class ClaudeDriver implements ChatDriver {
       } else if (t.sessionId) opts.sessionId = t.sessionId;
     } else if (t.sessionId) opts.sessionId = t.sessionId;
     if (this.rewindAt) { opts.resume = t.sessionId; opts.resumeSessionAt = this.rewindAt; delete opts.sessionId; delete opts.forkSession; this.rewindAt = undefined; }
+    if (peek && (opts.resume !== t.sessionId || opts.forkSession)) return;
 
     const query = await this.query();
     this.inbox = new Inbox();
@@ -385,7 +415,7 @@ export class ClaudeDriver implements ChatDriver {
       for await (const m of q) this.onMessage(m);
     } catch (e) { failure = e; }
     if (this.q !== q) return;
-    const intended = this.closing;
+    const intended = this.closing || (this.peeking && !this.sent);
     this.q = null; this.inbox = null;
     this.quiet?.reject(new Error('Claude Code stopped')); this.quietSent = false;
     for (const [rid, p] of this.approvals) this.settle(rid, p, { behavior: 'deny', message: 'Stopped.' }, 'Cancelled');

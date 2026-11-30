@@ -226,7 +226,7 @@ export class CodexDriver implements ChatDriver {
     this.host.event(this.id, e, replace);
   };
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
-  private error(text: string, kind = errorKind(text)) { this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error'); }
+  private error(text: string, kind = errorKind(text)) { if (this.muted) return log('codex', 'open', text); this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error'); }
 
   async send(msg: ChatSend): Promise<void> {
     if (msg.sub) return this.sendToSub(msg);
@@ -475,6 +475,15 @@ export class CodexDriver implements ChatDriver {
     const verb = optionId === 'decline' ? 'Denied' : optionId === 'acceptForSession' ? 'Always allowed' : 'Allowed';
     this.settle(requestId, p, { decision }, `${verb}: ${p.arg}`);
   }
+
+  /** The chat opened the thread: resume it, and Codex sends its last token usage (thread/tokenUsage/updated). */
+  async open(): Promise<void> {
+    if (this.loaded || !this.t.sessionId) return;
+    this.muted = true;
+    try { await this.ensure(); } finally { this.muted = false; }
+  }
+  /** open() is resuming: a thread that can't be opened says so when you send, not when you look. */
+  private muted = false;
 
   /** Create (or fork, or resume) the Codex thread now, so its id is known before any view uses it. */
   async prepare(): Promise<boolean> { return this.ensure(); }

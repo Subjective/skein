@@ -77,6 +77,15 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     if (!d) { d = harnesses.driver(threads.get(id), host); drivers.set(id, d); }
     return d;
   };
+  /** The chat opened a thread with no context count: its driver asks the harness for one (ChatDriver.open). What a
+   *  resumed session writes meanwhile is the driver's, not another writer's. Claude Code: only while chat drives. */
+  const opened = (id: string) => {
+    const t = threads.get(id);
+    if (t.ctxTokens || !t.sessionId || t.external || (t.harness === 'claude' && (t.drive === 'term' || ptys.hasThread(id)))) return;
+    const d = driver(id); if (!d.open) return;
+    ownUntil.set(id, Infinity);
+    void d.open().catch(e => log('chat', 'open', (e as Error).message)).finally(() => { if (!['running', 'wait'].includes(threads.get(id).status)) ownUntil.set(id, Date.now() + 5000); });
+  };
   const M = (id: string) => machines.get(id);
   const forwards = new Forwards(M);
   // Live follow (core/follow): sessions written outside Skein's chat driver show up as they happen, and one
@@ -203,6 +212,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
       history: async id => {
         const t = threads.get(id), evs = await historyOf(id);
+        opened(id);
         if (!t.side || !t.parent) return evs;
         // a side chat shows only its own turns; the parent's stay with the model as context. Side chats made before
         // `carried` was recorded count against the parent as it is now.
