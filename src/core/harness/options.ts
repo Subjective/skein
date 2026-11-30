@@ -35,10 +35,18 @@ export interface ClaudeModelInfo {
   supportsEffort?: boolean; supportedEffortLevels?: string[]; supportsAdaptiveThinking?: boolean; supportsAutoMode?: boolean; supportsFastMode?: boolean;
 }
 
+/** A row's name and hint. For some accounts Claude Code names its alias rows by family alone ('Opus') and puts
+ *  the version first in the description ('Opus 5.5 · Best for…'): take the full name from there. */
+function claudeName(m: ClaudeModelInfo): { label: string; hint?: string } {
+  const d = m.description ?? '', i = d.indexOf(' · '), head = i < 0 ? '' : d.slice(0, i);
+  if (head.startsWith(`${m.displayName} `)) return { label: head, hint: d.slice(i + 3) };
+  return { label: m.displayName, ...(d ? { hint: d } : {}) };
+}
+
 /** Claude's models as picker rows. 'default' is Claude Code's own default (it resolves per account). */
 export function claudeOptions(models: ClaudeModelInfo[]): HarnessOptions {
   const rows: ModelDef[] = models.map(m => ({
-    id: m.value, label: m.displayName, ...(m.description ? { hint: m.description } : {}),
+    id: m.value, ...claudeName(m),
     efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []).slice() : [],
     // Ultracode needs a model that supports it; the SDK's ModelInfo has no flag for that (0.3.329), so: models with
     // effort levels and adaptive thinking (every current model, none of the older ones).
