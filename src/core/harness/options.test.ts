@@ -38,6 +38,14 @@ describe('harness options', () => {
     expect(claudeOptions([CLAUDE[2]]).perms.map(p => p.id)).not.toContain('auto');
   });
 
+  it('takes the full name from the description when Claude Code names a row by family alone', () => {
+    // as Claude Code lists its aliases for some accounts: 'Opus', with the version first in the description
+    const o = claudeOptions([CLAUDE[0], { ...CLAUDE[1], displayName: 'Opus', description: 'Opus 5.5 · Best for everyday, complex tasks · Draws from usage credits' }]);
+    expect(o.models[1]).toMatchObject({ label: 'Opus 5.5', hint: 'Best for everyday, complex tasks · Draws from usage credits' });
+    // the Default row keeps its own name
+    expect(o.models[0]).toMatchObject({ label: 'Default (recommended)', hint: 'Opus 5.5 · Best for everyday, complex tasks' });
+  });
+
   it('turns Codex model/list into picker rows, default first, hidden left out', () => {
     const o = codexOptions(CODEX);
     expect(o.models.map(m => m.id)).toEqual(['gpt-a', 'gpt-b']);
