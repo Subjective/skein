@@ -256,6 +256,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
   the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's
   actions, not inside it. The kinds are in shared/commands COMMAND_KIND.
+- **Context ring on open** (owner, 2026-11-30): a chat opened with no context count asks the harness at once
+  (ChatDriver.open), not after its first turn. Claude Code counts only in a live session, so Skein resumes the
+  session, asks getContextUsage and closes it again unless you sent meanwhile; Codex sends its last token usage when
+  the thread resumes. Antigravity is unchanged (not checked whether resume reports usage).
 
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),

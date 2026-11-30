@@ -142,6 +142,32 @@ describe('Claude driver', () => {
     await d.release();
   });
 
+  it('opening a chat resumes a session with a transcript for its context count, then lets it go; a new one starts nothing', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'skein-open-')), sid = '22222222-2222-2222-2222-222222222222';
+    mkdirSync(join(home, '.claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'projects', '-p', `${sid}.jsonl`), transcript);
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CFG: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const sdk = fakeSdk(async function* () { yield result(); });
+      const h = fakeHost([{ id: 't1', sessionId: sid }, { id: 't2', sessionId: '33333333-3333-3333-3333-333333333333' }]);
+      const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+      await d.open();
+      expect(sdk.calls.map(c => c.resume)).toEqual([sid]);
+      expect(h.thread('t1')).toMatchObject({ ctx: 12, ctxTokens: { used: 24_000, max: 200_000, compactAt: 167_000 } });
+      expect(h.view()).toEqual([]);
+      await d.send({ text: 'hi' });   // the process open() started was let go: a send starts its own
+      expect(sdk.calls).toHaveLength(2);
+      await d.release();
+      await new ClaudeDriver('t2', h.host, async () => sdk.query).open();
+      expect(sdk.calls).toHaveLength(2);
+      expect(h.thread('t2').ctxTokens).toBeUndefined();
+    } finally {
+      for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('/usage: the SDK\'s numbers as rows, plan limits as bars', () => {
     const u = usageInfo({
       session: { total_cost_usd: 0.4182, total_api_duration_ms: 134_000, total_duration_ms: 1_083_000, total_lines_added: 86, total_lines_removed: 12,

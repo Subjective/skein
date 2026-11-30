@@ -24,6 +24,9 @@ export interface ChatDriver {
   /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
    *  the transcript. */
   info?(cmd: string): Promise<CommandInfo>;
+  /** The chat view opened a thread with no context count yet: load what the harness reports before a turn. Says
+   *  nothing in the chat when the harness can't be reached. */
+  open?(): Promise<void>;
 }
 
 export interface ChatHost {

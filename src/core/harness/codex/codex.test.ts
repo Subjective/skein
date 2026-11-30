@@ -150,6 +150,18 @@ describe('Codex driver', () => {
     expect(h.view()[1]).toMatchObject({ id: 'a1', text: 'Hi there' });
   });
 
+  it('opening a chat resumes the thread, whose token usage Codex sends; one that fails to open says nothing until you send', async () => {
+    const { srv, h, d } = setup({ sessionId: 'cx-1' });
+    await d.open();
+    expect(srv.got.map(g => g.method)).toContain('thread/resume');
+    srv.notify('thread/tokenUsage/updated', { threadId: 'cx-1', turnId: 'turn-0', tokenUsage: { last: { inputTokens: 12_345, totalTokens: 12_355 }, modelContextWindow: 258_400 } });
+    await until(() => !!h.thread('t1').ctxTokens);
+    expect(h.thread('t1').ctxTokens).toEqual({ used: 12_345, max: 258_400 });
+    const gone = setup({ sessionId: 'cx-2', dir: '/no/such/folder' });
+    await gone.d.open();
+    expect(gone.h.view()).toEqual([]);
+  });
+
   it('answers a command approval and steers a running turn', async () => {
     const { srv, h, d } = setup({ sessionId: 'cx-1' });
     await d.send({ text: 'run tests' });
