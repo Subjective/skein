@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ThreadEvent } from '@shared/types';
-import { drop, log, mergeSnapshot, outgoing, QI, syncQuotes, TK, tokenOf, withIcons } from './state';
+import { drop, incoming, log, mergeSnapshot, outgoing, QI, syncQuotes, TK, tokenOf, withIcons } from './state';
 
 const history = vi.hoisted(() => ({ events: [] as ThreadEvent[] }));
 vi.mock('../../api', () => ({ api: { threads: { history: async () => history.events } } }));
@@ -39,9 +39,29 @@ describe('quote chips', () => {
     expect(tokenOf(q)).toBe(`${TK}${QI}“Most of the time is spent in the profile”${TK}`);
     expect(tokenOf({ ...q, text: 'x'.repeat(60) })).toBe(`${TK}${QI}“${'x'.repeat(39)}…”${TK}`);
   });
-  it('sends the whole quote, without the icon space or the marks', () => {
-    const d = { text: `${tokenOf(q)} why?`, images: [], quotes: [q] };
-    expect(outgoing(d)).toBe('“Most of the time is spent in the profile” why?');
+  it('sends the whole quote as a Markdown block quote on its own lines', () => {
+    expect(outgoing({ text: `${tokenOf(q)} why?`, images: [], quotes: [q] })).toBe('> Most of the time is spent in the profile\n\nwhy?');
+    const two = { id: 'q2', text: 'line one\n\nline two', src: '' };
+    expect(outgoing({ text: `see ${tokenOf(q)} and ${tokenOf(two)}`, images: [], quotes: [q, two] }))
+      .toBe('see\n\n> Most of the time is spent in the profile\n\nand\n\n> line one\n>\n> line two');
+  });
+  it('a chip with no quote sends its own words', () => {
+    expect(outgoing({ text: `${tokenOf(q)} why?`, images: [], quotes: [] })).toBe('“Most of the time is spent in the profile” why?');
+  });
+  it('editing a sent message gives its quotes back as chips, and resending sends the same text', () => {
+    const sent = outgoing({ text: `see ${tokenOf(q)} why?`, images: [], quotes: [q] });
+    const back = incoming(sent);
+    expect(back.text).toBe(`see\n\n${tokenOf({ ...q, id: 'sent0', src: '' })}\n\nwhy?`);
+    expect(back.quotes.map(x => x.text)).toEqual([q.text]);
+    expect(outgoing({ ...back, images: [] })).toBe(sent);
+    // a click in the words after the quote keeps its place; one in the quote lands after the chip
+    expect(back.text.slice(back.at(sent.indexOf('why')))).toBe('why?');
+    expect(back.at(sent.indexOf('time'))).toBe(back.text.indexOf('\n\nwhy'));
+    expect(back.at(1)).toBe(1);
+  });
+  it('a > inside a code fence stays text', () => {
+    const msg = '```\n> not a quote\n```';
+    expect(incoming(msg)).toMatchObject({ text: msg, quotes: [] });
   });
   it('a draft saved before the icon still matches its quote and sends it', () => {
     const old = `see ${TK}“Most of the time is spent in the profile”${TK} here`;

@@ -20,7 +20,7 @@ import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
-import { answer as answerReq, blank, bump, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
+import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
 import { QueueTray, type QueueTrayHandle } from './QueueTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
@@ -108,7 +108,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   useEffect(() => { if (running) since.current = Date.now(); }, [running]);
   // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
   useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
-  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // rule 15: a popup over this pane notes where the keyboard was (the reader's cursor, or the composer's mode and
   // position) and puts it back when it closes
   useEffect(() => registerHooks(t.id, {
@@ -276,7 +276,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (t.kind === 'sub' || mirror) return;
     const e = lg.events.find(x => x.id === id); if (!e || e.t !== 'user') return;
     reader.clear();
-    tc.edit = { event: id, draft: { ...blank(), text: e.text.replace(/\s+$/, ''), images: e.images || [] } }; bump();
+    const back = incoming(e.text.replace(/\s+$/, ''));   // its block quotes are chips again
+    if (offset !== undefined) offset = back.at(offset);
+    tc.edit = { event: id, draft: { ...blank(), text: back.text, quotes: back.quotes, images: e.images || [] } }; bump();
     // the box takes the keys a frame from now: keys typed before then (the w of c w) wait for it, then go in
     const held: KeyLike[] = [];
     const unhold = registerTab(t.id, { kind: 'field', mode: () => offset === undefined || insert ? 'INSERT' : 'NORMAL', local: () => true, key: (_k, ev) => { held.push(keyCopy(ev)); return true; } });

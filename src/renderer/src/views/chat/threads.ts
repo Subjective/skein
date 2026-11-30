@@ -13,7 +13,7 @@ import { bump, offsetsIn, saveDraft, syncQuotes, tabChat, tokenOf, type Quote } 
 import { termOf } from '../terminal/TerminalView';
 
 // ---- chat tabs on screen, so quotes can find their composer ----
-interface Live { thread: string; draft: string; composer: { current: ComposerHandle | null }; reader: () => Reader; /** Leader `[`: into the reader where its cursor was left, scrolled to (the end the first time). */ enter?: () => boolean }
+interface Live { thread: string; draft: string; composer: { current: ComposerHandle | null }; /** The box editing a sent message, while one is open. */ editor?: { current: ComposerHandle | null }; reader: () => Reader; /** Leader `[`: into the reader where its cursor was left, scrolled to (the end the first time). */ enter?: () => boolean }
 const live = new Map<string, Live>();
 export function registerChatTab(tabId: string, l: Live) { live.set(tabId, l); return () => { if (live.get(tabId) === l) live.delete(tabId); }; }
 export const liveTab = (tabId: string) => live.get(tabId);
@@ -127,15 +127,15 @@ export function subList(th: ThreadMeta, events: ThreadEvent[], anchor: DOMRect) 
 /** Put a quote into a chat tab's composer at its caret, then type after it. */
 export function quoteToTab(tabId: string, q: Quote) {
   const l = live.get(tabId), c = tabChat(l?.draft || tabId);
-  const box = c.edit ? c.edit.draft : c.draft;
-  const d = box.text, p = Math.min(l?.composer.current?.caret() ?? d.length, d.length), pre = d.slice(0, p), lead = pre && !/\s$/.test(pre) ? ' ' : '';
+  const box = c.edit ? c.edit.draft : c.draft, into = () => (c.edit ? live.get(tabId)?.editor : live.get(tabId)?.composer)?.current;
+  const d = box.text, p = Math.min(into()?.caret() ?? d.length, d.length), pre = d.slice(0, p), lead = pre && !/\s$/.test(pre) ? ' ' : '';
   const ins = lead + tokenOf(q) + ' ';
   box.text = pre + ins + d.slice(p);
   box.quotes = syncQuotes({ ...box, quotes: [...box.quotes, q] });   // in text order: the n-th chip is the n-th quote
   if (!c.edit && l) saveDraft(l.draft, box.text, box.quotes);
   bump();
   requestAnimationFrame(() => {
-    const f = live.get(tabId)?.composer.current?.field(); if (!f) return;
+    const f = into()?.field(); if (!f) return;
     f.set(box.text, (pre + ins).length); f.focus(true);
   });
 }
