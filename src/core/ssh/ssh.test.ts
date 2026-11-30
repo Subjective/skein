@@ -174,6 +174,7 @@ describe('persistent sessions', () => {
     expect(c).toContain('set -g status off');
     expect(c).toContain('set -g prefix None');
     expect(c).toContain('unbind-key -a');
+    expect(c).toContain('set -s escape-time 50'); // not 0: a mouse report in pieces must not be typed as text
     expect(c).toContain('smcup@:rmcup@');
     expect(c).toContain('allow-passthrough on');
     expect(tmuxConf(2.9)).not.toContain('allow-passthrough');

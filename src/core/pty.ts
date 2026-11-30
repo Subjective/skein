@@ -27,6 +27,12 @@ if (process.platform === 'darwin') {
   } catch { /* not there: built from source */ }
 }
 
+/** Turns off what a program asked the terminal to send it (mouse reports, focus reports, bracketed paste,
+ *  application cursor keys). Written to the view when the program is gone (it exited, or the ssh link dropped
+ *  and will reattach), so clicks, scrolls and focus changes are not typed as text into whatever reads next:
+ *  a shell, or ssh while it reconnects. A reattached tmux turns on again what the program still wants. */
+export const INPUT_MODES_OFF = '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l\x1b[?1l';
+
 const TERM_ENV = { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Skein' };
 
 /** argv for a harness TUI. */
@@ -121,6 +127,7 @@ export class Ptys {
     term.onExit(({ exitCode }) => {
       flush();
       if (live.term !== term) return;
+      emit({ type: 'pty.data', id, data: INPUT_MODES_OFF });
       live.term = undefined;
       // the link dropped under a persistent session: the program is still running there, so wait for the
       // link and reattach under the same id (the view keeps its terminal and shows the reconnecting note)

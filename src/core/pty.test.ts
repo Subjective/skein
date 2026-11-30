@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SkeinEvent } from '../shared/api';
 import type { Machine } from '../shared/types';
 import { setSink } from './events';
-import { Ptys, ptyAvailable } from './pty';
+import { INPUT_MODES_OFF, Ptys, ptyAvailable } from './pty';
 
 const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
 
@@ -20,5 +20,16 @@ describe.skipIf(!ptyAvailable())('Ptys', () => {
     await ptys.kill(b);
     const exitB = got.find(e => e.type === 'pty.exit' && e.id === b);
     expect(exitB && 'handoff' in exitB).toBe(false);
+  });
+
+  it('turns the program\'s mouse and focus reports off when it exits, so clicks are not typed into what comes next', async () => {
+    const got: SkeinEvent[] = [];
+    setSink(e => got.push(e));
+    const ptys = new Ptys(() => local);
+    const a = ptys.spawn({ machine: 'local', cwd: process.cwd(), run: { kind: 'shell' }, cols: 80, rows: 24 });
+    await ptys.kill(a);
+    const mine = got.filter(e => 'id' in e && e.id === a);
+    const exit = mine.findIndex(e => e.type === 'pty.exit');
+    expect(mine[exit - 1]).toMatchObject({ type: 'pty.data', data: INPUT_MODES_OFF });
   });
 });
