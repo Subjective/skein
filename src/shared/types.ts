@@ -142,6 +142,9 @@ export interface Settings {
   /** The open file's ⋯ menu: line numbers (on unless false) and word wrap. */
   fileNumbers?: boolean;
   fileWrap?: boolean;
+  /** The model and effort last picked in a composer ('claude:opus', 'high'): what a new thread starts on. */
+  lastModel?: string;
+  lastEffort?: string;
 }
 
 export type Density = 'compact' | 'balanced' | 'detailed';

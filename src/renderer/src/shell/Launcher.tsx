@@ -19,10 +19,13 @@ import { forgetCodeField } from '../ui/editor/CodeField';
 import { blank, outgoing, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
 import { defaultModel } from '../views/chat/options';
 
-export const harnessOf = (t: Tab): Harness => (t.model?.startsWith('codex') ? 'codex' : t.model?.startsWith('claude') ? 'claude' : t.model?.startsWith('agy') ? 'agy' : (S.settings as unknown as { lastHarness?: Harness }).lastHarness || 'claude');
-/** The tab's model id: what was picked, else the harness's first (the shared list, @shared/models, which chat uses too). */
-// any model the harness lists (live lists are longer than the bundled one); none set: the harness's default
-const modelOf = (t: Tab) => { const h = harnessOf(t), id = t.model?.split(':')[1] || ''; return id || defaultModel(h, t.machine).id; };
+/** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
+const pickOf = (t: Tab) => t.model || S.settings.lastModel || '';
+export const harnessOf = (t: Tab): Harness => { const x = pickOf(t); return x.startsWith('codex') ? 'codex' : x.startsWith('agy') ? 'agy' : 'claude'; };
+/** The tab's model id: the pick (any model the harness lists; live lists are longer than the bundled one), else the
+ *  harness's default. */
+const modelOf = (t: Tab) => pickOf(t).split(':')[1] || defaultModel(harnessOf(t), t.machine).id;
+const effortOf = (t: Tab) => t.effort ?? (t.model ? undefined : S.settings.lastEffort);
 
 export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const s = useApp();
@@ -57,9 +60,10 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     if (missing) { toast(`${harnessName(h)} is not installed on ${m.name}`, { icon: 'alert' }); return; }
     const prompt = outgoing(draft), images = draft.images;
     const view = s.settings.defaultView;
-    const model = t.model?.split(':')[1] || undefined;
+    const model = pickOf(t).split(':')[1] || undefined, effort = effortOf(t);
     const ultra = ultraOf(t.id), speed = speedOf(t.id);
     if (!t.dir) t.dir = dir;
+    if (!t.model && S.settings.lastModel) { t.model = S.settings.lastModel; t.effort ??= effort; }   // the thread keeps what it started on
     forgetField(t.id); forgetCodeField(t.id);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
     let th: ThreadMeta;
     try { th = await A.startThread(t, h, view); }
@@ -69,7 +73,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     if (speed) setSpeed(th.id, speed);
     if (prompt) void api.threads.update(th.id, { title: prompt.replace(/\s+/g, ' ').slice(0, 60) });
     if (view === 'chat') {
-      if (prompt || images.length) void api.chat.send(th.id, { text: prompt, images, model, effort: t.effort, perm: t.perm, ...sessionFor(th) }).catch(e => toast(`Couldn't start: ${(e as Error).message}`, { icon: 'alert' }, 6000));
+      if (prompt || images.length) void api.chat.send(th.id, { text: prompt, images, model, effort, perm: t.perm, ...sessionFor(th) }).catch(e => toast(`Couldn't start: ${(e as Error).message}`, { icon: 'alert' }, 6000));
     } else {
       // the first prompt rides on the command line, so the TUI starts working on it straight away; images go to the
       // machine's inbox first and their paths into the prompt (G14)
@@ -96,7 +100,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     });
     A.save();
   };
-  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: t.effort, perm: t.perm, createdAt: 0, updatedAt: 0, status: 'idle' };
+  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: effortOf(t), perm: t.perm, createdAt: 0, updatedAt: 0, status: 'idle' };
 
   // the machine and folder menus open above their chips, as every composer menu does (mockup pickMachine, pickDir)
   const pickMachine = (el: HTMLElement) => openMenu<string>({

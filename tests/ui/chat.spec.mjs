@@ -1265,6 +1265,28 @@ await test('model picker: the effort track shows the levels of the model under t
   assert.equal(chip, 'GPT-6.2 Sol X-High');
 });
 
+await test('a new thread starts on the model and effort last picked', async p => {
+  await p.locator('#side').getByText('New thread').first().click();
+  const chip = () => p.locator('.pane.focus .newp .chip[title="Model and effort"]:visible');
+  const text = async l => (await l.innerText()).replace(/\s+/g, ' ').trim();
+  assert.equal(await text(chip()), 'Opus 5.5 Medium', 'nothing picked yet: the harness default');
+  // pick in a thread's composer
+  await openChat(p, 'Add timestamps to chat rows');
+  const tc = p.locator('.pane.focus .cf .chip[title="Model and effort"]:visible');
+  await tc.click();
+  const menu = p.locator('.menu.model');
+  await menu.waitFor();
+  await p.keyboard.type('astra');
+  await p.keyboard.press('ArrowRight');
+  await p.waitForFunction(() => document.querySelector('.menu.model .eff .eh b')?.textContent === 'High');
+  await p.keyboard.press('Enter');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await text(tc), 'GPT-6.2 Astra High');
+  await p.locator('#side').getByText('New thread').first().click();
+  await chip().waitFor();
+  assert.equal(await text(chip()), 'GPT-6.2 Astra High', 'a new thread starts on it');
+});
+
 await test('model picker on a machine without the harness: dimmed rows and Install copies', async p => {
   await p.locator('#side').getByText('New thread').first().click();
   const T = p.locator('.pane.focus .newp .cm-content:visible');
