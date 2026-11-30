@@ -181,6 +181,20 @@ test('new thread: New worktree (also by leader g) starts the thread in a new wor
   assert.equal(dir, '~/.skein/worktrees/skein/a1b2c3');
 });
 
+test('new thread: outside a repository the thread starts in the folder, whatever the worktree chip said', async p => {
+  await launcherIn(p, 'skein');
+  await chip(p).click(); await settle(p, 300);
+  await menu(p).locator('.mi', { hasText: 'New worktree' }).click(); await settle(p, 300);
+  await launcherIn(p, 'dotfiles');
+  assert.equal(await chip(p).count(), 0);
+  await p.locator('.pane.focus .newp .cm-content').click();
+  await p.keyboard.type('no repo here');
+  await keys(p, 'Enter'); await settle(p, 600);
+  const dir = await p.evaluate(() => window.__skein.S.threads[0].dir);
+  assert.match(dir, /dotfiles$/);
+  assert.equal(await p.locator('.toast', { hasText: /Couldn.t start/ }).count(), 0);
+});
+
 test('new thread: the worktree row toggles off again', async p => {
   await launcherIn(p, 'skein');
   for (const on of [true, false]) {

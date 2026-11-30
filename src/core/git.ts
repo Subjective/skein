@@ -220,10 +220,11 @@ export async function switchBranch(m: Machine, root: string, branch: string, cre
 }
 
 /** A worktree for a new thread: ~/.skein/worktrees/<repo>/<name> on the machine, on a new branch skein/<name> made
- *  from the folder's HEAD. Returns the folder to start in (the same subfolder of the new worktree). */
+ *  from the folder's HEAD. Returns the folder to start in (the same subfolder of the new worktree). A folder outside
+ *  a repository, or in one with no commit yet, has nothing to branch from: the thread starts in the folder itself. */
 export async function addWorktree(m: Machine, dir: string): Promise<string> {
-  const [top] = await multi(m, dir, [['rev-parse', '--show-toplevel', '--show-prefix']]);
-  if (top.code !== 0 || !top.stdout.trim()) throw new Error('Not a git repository');
+  const [top, head] = await multi(m, dir, [['rev-parse', '--show-toplevel', '--show-prefix'], ['rev-parse', '-q', '--verify', 'HEAD']]);
+  if (top.code !== 0 || !top.stdout.trim() || head.code !== 0) return dir;
   const [root, prefix = ''] = top.stdout.split('\n').map(x => x.trim());
   const repoName = root.split(/[\\/]/).filter(Boolean).pop() || 'repo', name = randomBytes(3).toString('hex'), branch = `skein/${name}`;
   const sub = prefix.replace(/\/$/, '');

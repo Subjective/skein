@@ -111,8 +111,9 @@ export const fakeApi: SkeinBridge = {
   threads: {
     list: async () => threads, discover: async () => [],
     create: async spec => {
-      // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it
-      const dir = spec.worktree ? `~/.skein/worktrees/${spec.dir.split('/').pop()}/a1b2c3` : spec.dir;
+      // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it (outside a
+      // repository the thread starts in the folder)
+      const dir = spec.worktree && fakeFs.owns(spec.dir) ? `~/.skein/worktrees/${spec.dir.split('/').pop()}/a1b2c3` : spec.dir;
       const t = T('n' + Date.now(), spec.harness, spec.machine, dir, spec.side ? 'New side chat' : 'New thread', 0, { parent: spec.parent, side: spec.side, model: spec.model, effort: spec.effort, perm: spec.perm });
       threads.unshift(t); chat.fork(spec, t); return t;
     },
