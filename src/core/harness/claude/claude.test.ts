@@ -407,6 +407,25 @@ describe('Claude driver', () => {
     await r;
     expect(released).toBe(true);
   });
+
+  it("says when its process closes, so the lines Claude Code writes as it exits aren't taken for another terminal's", async () => {
+    let exited = false;
+    const sdk = fakeSdk(async function* () { yield result(); });
+    const query: QueryFn = a => {
+      const q = sdk.query(a);
+      // the process's last lines land while it closes, before the stream ends
+      const next = q.next.bind(q);
+      return Object.assign(q, { next: async () => { const r = await next(); if (r.done) { expect(h.closings).toEqual([true]); exited = true; } return r; } });
+    };
+    const h = fakeHost([{ id: 't1', sessionId: '66666666-6666-6666-6666-666666666666' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => query);
+    await d.send({ text: 'hi' });
+    await until(() => h.statuses.at(-1) === 'idle');
+    expect(h.closings).toEqual([]);
+    await d.release();
+    expect(exited).toBe(true);
+    expect(h.closings).toEqual([true, false]);
+  });
 });
 
 // Shapes from a real run (Claude Code 2026-11): the Agent tool launches the subagent in the background, its own
