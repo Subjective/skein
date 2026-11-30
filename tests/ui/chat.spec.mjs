@@ -177,6 +177,30 @@ await test('edit and resend: click a message, esc cancels, enter rewinds and res
   assert.equal(await p.locator('.pane.focus .tool', { hasText: 'export/markdown.ts' }).count(), 0, 'its reply is gone');
 });
 
+await test('edit: the / menu in the edit box opens under it, inside the window, and moving through it shifts nothing', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.locator('.pane.focus .m-user').first().click();
+  const box = p.locator('.pane.focus .m-edit textarea');
+  await box.waitFor();
+  await box.fill('/');
+  const menu = p.locator('.menu.composer-menu');
+  await menu.waitFor();
+  await settle(p, 250);   // past the edit box's fade in
+  const at = () => p.evaluate(() => {
+    const r = e => e.getBoundingClientRect(), comp = document.querySelector('.pane.focus .m-edit .comp'), m = document.querySelector('.menu.composer-menu'), th = document.querySelector('.pane.focus .thread');
+    return { comp: r(comp).left, menu: r(m).left, right: r(m).right, w: innerWidth, sl: th.scrollLeft, wide: th.scrollWidth > th.clientWidth };
+  });
+  const a = await at();
+  assert.ok(Math.abs(a.menu - a.comp) < 1, `anchored to the edit box (${JSON.stringify(a)})`);
+  assert.ok(a.right <= a.w, 'inside the window');
+  assert.ok(!a.wide, 'the thread does not widen');
+  for (let n = 0; n < 8; n++) await box.press('ArrowDown');
+  await settle(p);
+  const b = await at();
+  assert.equal(b.sl, 0, 'the thread does not scroll sideways');
+  assert.equal(b.comp, a.comp, 'the edit box stays put');
+});
+
 await test('edit: a click on your message puts the caret before the clicked letter, with no blank line after the text', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   const mt = p.locator('.pane.focus .m-user .mt').first();
