@@ -2,8 +2,9 @@
 // onto a layer above the app and follows the pointer at its own size. Its bar keeps an empty slot of that
 // width (the ghost), which moves to where the tab would land while the other tabs glide around it. Over a
 // pane's body the outcome is drawn in advance: its middle (the slot joins that pane's bar, the body shows
-// the tab's big icon) or an edge (a half-pane panel with its own bar: a new split on that side). Dropped
-// outside every pane, a tab pops out where it was let go (DECISIONS: drop semantics).
+// the tab's big icon) or an edge (a half-pane panel with its own bar: a new split on that side). Over its own
+// pane where nothing would change, nothing is drawn and a drop snaps back. Dropped outside every pane, a tab
+// pops out where it was let go.
 // A thread row dragged from the sidebar into the panes behaves the same way (shell/move.tsx): its open tab is
 // the one that moves, else a new tab for the thread lands where it is dropped.
 import * as A from '../state/actions';
@@ -51,7 +52,7 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
   if (o.src) { o.src.parentElement!.insertBefore(ghost, o.src); o.src.classList.add('dragging'); }
   const hint = mk('<div class="drop"></div>');
   document.body.classList.add('dragging-tab');
-  let over: Over = null, hz = '';
+  let over: Over = null, hz = '', stay = false;
   const live = (el: Element) => [...el.querySelectorAll<HTMLElement>('.tab:not(.dragging)')];
 
   // move the slot in the DOM and let every tab glide from where it was drawn to where it now belongs
@@ -81,18 +82,21 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
       if (p && x < mid(p)) place(tabs, p); else if (nx && x > mid(nx)) place(tabs, nx.nextElementSibling); else break;
     }
   };
-  // a pane the tab can land in: not its own pane when it is that pane's only tab
+  // a pane the tab can split: not its own pane when it is that pane's only tab
   const ok = (pe: HTMLElement) => pe.dataset.pane !== o.from || (findPane(ws().tree, o.from!)?.tabs.length ?? 0) > 1;
 
   const api: PaneDrag = {
     track(x, y) {
       lift.style.transform = `translate(${x - o.dx}px, ${y - o.dy}px)`;
       const under = document.elementFromPoint(x, y), bar = under?.closest<HTMLElement>('.pane > .tb'), pe = under?.closest<HTMLElement>('.pane[data-pane]');
-      over = null;
+      over = null; stay = false;
       if (bar && pe) { hint.remove(); hz = ''; slot(bar.querySelector<HTMLElement>('.tabs')!, x); over = { pane: pe.dataset.pane!, bar: true }; return true; }
-      if (!pe || !ok(pe)) { hint.remove(); hz = ''; goHome(); return false; }
+      if (!pe) { hint.remove(); hz = ''; goHome(); return false; }
       const r = pe.getBoundingClientRect(), z = zoneOf(r, x, y), s = hint.style, tb = pe.querySelector('.tb')?.getBoundingClientRect().height || 40;
-      if (z === 'c') slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);   // middle: it joins this pane's tabs and takes over the body
+      // over its own pane where a drop changes nothing (the middle, or anywhere when it is the only tab): no preview,
+      // the slot goes home, and letting go there snaps the tab back like a cancelled drag (VS Code does the same)
+      if (pe.dataset.pane === o.from && (z === 'c' || !ok(pe))) { hint.remove(); hz = ''; goHome(); stay = true; return true; }
+      if (z === 'c') slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);   // another pane's middle: it joins that pane's tabs and takes over the body
       else place(null, null);                                                     // edge: it becomes its own pane in that half
       if (z + pe.dataset.pane !== hz) {
         hz = z + pe.dataset.pane;
@@ -109,12 +113,13 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
       const index = over && ghost.parentElement ? live(ghost.parentElement).indexOf(ghost) : undefined;
       const at = over;
       api.cancel();
+      if (stay) return true;
       if (!at && o.outside !== 'popout') return false;
       land(o.tab, o.from, at, index, x, y);
       return !!at;
     },
     cancel() { lift.remove(); hint.remove(); ghost.remove(); o.src?.classList.remove('dragging'); document.body.classList.remove('dragging-tab'); },
-    show(on) { lift.style.visibility = on ? '' : 'hidden'; if (!on) { hint.remove(); hz = ''; goHome(); over = null; } },
+    show(on) { lift.style.visibility = on ? '' : 'hidden'; if (!on) { hint.remove(); hz = ''; goHome(); over = null; stay = false; } },
   };
   return api;
 }
@@ -160,14 +165,12 @@ function land(tab: Tab, fromPane: string | null, t: Over, index: number | undefi
     }
     const to = findPane(w.tree, t.pane); if (!to) return;
     if ('bar' in t || t.zone === 'c') {
-      if (to === from && !('bar' in t)) { to.active = tab.id; w.focus = to.id; w.pf = null; s.tick++; return; }   // its own pane's middle: nothing moves
       take();
       const i = Math.max(0, Math.min(index ?? to.tabs.length, to.tabs.length));
       to.tabs.splice(i, 0, tab);
       to.active = tab.id; w.focus = to.id; w.pf = null;
       if (from && !from.tabs.length && from !== to) A.closePane(from);
     } else {
-      if (to === from && from.tabs.length === 1) return; // splitting a pane with itself: nothing changes
       take();
       const n = mkPane(tab);
       w.tree = splitAt(w.tree, to.id, t.zone === 'l' || t.zone === 'r' ? 'row' : 'col', n, t.zone === 'l' || t.zone === 't');
