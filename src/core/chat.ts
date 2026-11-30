@@ -34,6 +34,9 @@ export interface ChatHost {
   thread(id: string): ThreadMeta;
   update(id: string, patch: Partial<ThreadMeta>): void;
   event(thread: string, e: ThreadEvent, replace?: boolean): void;
+  /** The driver's process is closing (on) or has closed (off). Claude Code writes its last lines to the transcript
+   *  as it exits: those are the driver's own, not another writer's. */
+  closing?(id: string, on: boolean): void;
 }
 
 export interface Harnesses {

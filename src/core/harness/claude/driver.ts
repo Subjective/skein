@@ -318,12 +318,16 @@ export class ClaudeDriver implements ChatDriver {
     while (this.starting) await this.starting.catch(() => {});
     if (!this.q) return;
     this.closing = true;
+    // Claude Code writes its last lines (last-prompt, cost-state) as it exits, which the follower must not take for
+    // another terminal's (an edit-and-resend stops the process while the thread is idle)
+    this.host.closing?.(this.id, true);
     this.inbox?.end();
     const q = this.q, pump = this.pump;
     const timer = setTimeout(() => q.close(), 5000);
     await pump?.catch(() => {});
     clearTimeout(timer);
     this.q = null; this.inbox = null; this.pump = null; this.closing = false;
+    this.host.closing?.(this.id, false);
   }
 
   /** The chat opened a thread Skein has no context count for: Claude Code reports one only from a live session, so
