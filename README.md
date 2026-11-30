@@ -2,9 +2,12 @@
 
 <h1 align="center">Skein</h1>
 
-<p align="center">A desktop app for Claude Code, Codex and Antigravity threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with tmux-style panes and workspaces.</p>
+<p align="center">A desktop app for Claude Code, Codex and Antigravity threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with tmux-inspired workspaces.</p>
 
-![Skein](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" alt="Skein">
+</picture>
 
 ## Run it
 
