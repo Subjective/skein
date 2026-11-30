@@ -43,7 +43,7 @@ for (const t of _tests()) {
     console.log(`  ✓ ${t.name} \x1b[2m${Date.now() - t0}ms\x1b[0m`);
   } catch (e) {
     failed++;
-    console.log(`  ✗ ${t.name}\n      ${String(e.message).split('\n').slice(0, 3).join('\n      ')}`);
+    console.log(`  ✗ ${t.name}\n      ${String(e.message).split('\n').slice(0, 14).join('\n      ')}`);
     mkdirSync(shots, { recursive: true });
     await p.screenshot({ path: join(shots, `${t.file}-${t.name.replace(/\W+/g, '-')}.png`) }).catch(() => {});
   }
