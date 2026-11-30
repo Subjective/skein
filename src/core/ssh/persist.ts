@@ -11,7 +11,7 @@ export const CONF_DIR = '.skein';
 const TMUX_CONF = `${CONF_DIR}/tmux.conf`;
 const SCREENRC = `${CONF_DIR}/screenrc`;
 
-export const ESCAPE_MS = 200;
+export const ESCAPE_MS = 50;
 
 /** "tmux 3.3a" -> 3.3 */
 export const tmuxVersion = (v: string) => { const m = /(\d+)\.(\d+)/.exec(v); return m ? +m[1] + +m[2] / 10 : 0; };
@@ -24,8 +24,8 @@ export function tmuxConf(version: number): string {
     version >= 3.0 ? 'set -g prefix None' : 'set -g prefix M-F12',
     'unbind-key -a',
     // how long tmux waits for the rest of an escape sequence. At 0, a mouse report or terminal reply that
-    // arrives in pieces (ssh.exe on Windows sends one character at a time, then network jitter) is typed into
-    // the program as text ("3;63M" after a click). 200 ms covers jitter and only delays a lone Escape key.
+    // arrives in pieces over ssh is typed into the program as text ("3;63M" after a click). Every terminal
+    // program waits like this; 50 ms is too short to feel on a lone Escape key.
     `set -s escape-time ${ESCAPE_MS}`,
     'set -g mouse off',
     'set -g set-titles off',
