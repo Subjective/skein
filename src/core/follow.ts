@@ -76,6 +76,8 @@ export interface FollowHost {
   /** Who in Skein writes this thread now: its chat driver (which pushes its own events), a Skein terminal, or no one. */
   owner(id: string): 'driver' | 'pty' | null;
   event(thread: string, e: ThreadEvent, replace: boolean): void;
+  /** Events pushed before that the thread no longer has (a rewind outside the chat moved it to another branch). */
+  drop(thread: string, ids: string[]): void;
   /** Something outside Skein wrote the transcript. `ended`: the write finished a turn. */
   activity(thread: string, a: { state: TurnState; ended: boolean }): void;
   /** A Codex thread's events, from its app-server (the rollout file is only watched for changes, not parsed). */
@@ -230,9 +232,13 @@ export class Follower {
     const fresh = this.fresh; this.fresh = [];
     const events = await this.fold();
     const next = new Map<string, string>();
+    for (const e of events) next.set(e.id, JSON.stringify(e));
+    // a rewind in the terminal (double-esc) leaves the old branch in the file; the chat lets go of what it showed
+    // from it before the new branch's events arrive
+    const gone = [...this.snap.keys()].filter(id => !next.has(id));
+    if (owner !== 'driver' && gone.length) this.host.drop(this.id, gone);
     for (const e of events) {
-      const j = JSON.stringify(e);
-      next.set(e.id, j);
+      const j = next.get(e.id)!;
       // the chat driver pushes its own turn as it streams; the transcript only catches the baseline up
       if (owner !== 'driver' && this.snap.get(e.id) !== j) this.host.event(this.id, e, this.snap.has(e.id));
     }

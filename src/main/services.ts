@@ -96,6 +96,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     bySession: sid => threads.bySession(sid),
     owner: id => ((ownUntil.get(id) ?? 0) > Date.now() ? 'driver' : ptys.hasThread(id) ? 'pty' : null),
     event: (thread, event, replace) => chatEvent(thread, event, replace),
+    drop: (thread, ids) => emit({ type: 'chat.drop', thread, ids }),
     activity: (id, a) => {
       const t = threads.list().find(x => x.id === id); if (!t) return;
       const patch: Partial<import('../shared/types').ThreadMeta> = t.external ? {} : { external: Date.now() };
