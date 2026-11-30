@@ -6,16 +6,19 @@
 //     the SDK's PermissionMode values (checked against the type below); Auto mode only when a model has it.
 //   Codex: the machine's app-server (`model/list`, every page; `configRequirements/read` narrows the
 //     approval presets to what managed policy allows).
+//   Antigravity: what its sessions say they offer (agy/options.ts).
 // Answers are cached per machine and harness; a failed query falls back to shared/models.ts and is retried
 // sooner.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Options, PermissionMode, Query, SDKControlInitializeResponse, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { bundledOptions, EFFORTS, PERMS, type Choice, type HarnessOptions, type ModelDef } from '../../shared/models';
+import { bundledOptions, CLAUDE_FAST, EFFORTS, PERMS, type Choice, type HarnessOptions, type ModelDef } from '../../shared/models';
 import type { Harness, Machine } from '../../shared/types';
 import { log } from '../log';
 import { localExecutable, sshSpawner, type QueryFn } from './claude/driver';
 import type { CodexServers } from './codex/driver';
+import type { AgyServers } from './agy/acp';
+import { agyOptions } from './agy/options';
 import type { Rpc } from './codex/rpc';
 
 // Every PermissionMode the installed SDK defines must have a row in PERMS.claude (and nothing else may):
@@ -29,7 +32,7 @@ const OK_TTL = 10 * 60_000, FAIL_TTL = 30_000, TIMEOUT = 25_000;
 /** The SDK's ModelInfo, as much of it as we read. */
 export interface ClaudeModelInfo {
   value: string; displayName: string; description?: string; resolvedModel?: string;
-  supportsEffort?: boolean; supportedEffortLevels?: string[]; supportsAdaptiveThinking?: boolean; supportsAutoMode?: boolean;
+  supportsEffort?: boolean; supportedEffortLevels?: string[]; supportsAdaptiveThinking?: boolean; supportsAutoMode?: boolean; supportsFastMode?: boolean;
 }
 
 /** Claude's models as picker rows. 'default' is Claude Code's own default (it resolves per account). */
@@ -40,6 +43,7 @@ export function claudeOptions(models: ClaudeModelInfo[]): HarnessOptions {
     // Ultracode needs a model that supports it; the SDK's ModelInfo has no flag for that (0.3.329), so: models with
     // effort levels and adaptive thinking (every current model, none of the older ones).
     ...(m.supportsEffort && m.supportsAdaptiveThinking ? { ultra: true } : {}),
+    ...(m.supportsFastMode ? { speeds: [CLAUDE_FAST] } : {}),
     ...(m.value === 'default' ? { isDefault: true } : {}),
     ...(m.resolvedModel && m.resolvedModel !== m.value ? { resolved: m.resolvedModel } : {}),
   }));
@@ -51,6 +55,7 @@ export function claudeOptions(models: ClaudeModelInfo[]): HarnessOptions {
 export interface CodexModel {
   id: string; model: string; displayName: string; description?: string; hidden?: boolean; isDefault?: boolean;
   supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[]; defaultReasoningEffort?: string;
+  serviceTiers?: { id: string; name: string; description?: string }[]; defaultServiceTier?: string | null;
 }
 /** What managed policy allows (protocol/v2/ConfigRequirements.ts), as much as we read. */
 export interface CodexRequirements { allowedApprovalPolicies?: unknown[] | null; allowedApprovalsReviewers?: string[] | null; allowedSandboxModes?: string[] | null }
@@ -72,9 +77,12 @@ export function codexOptions(models: CodexModel[], req?: CodexRequirements | nul
     // lowest first, as EFFORTS orders them (ultra above max is the top stop); a name we don't know keeps its place last
     const rank = (e: string) => { const i = EFFORTS.findIndex(x => x.id === e); return i < 0 ? EFFORTS.length : i; };
     es.sort((a, b) => rank(a) - rank(b));
+    // the faster tiers (today one, Fast), in Codex's own words; 'default' is standard speed, not a tier to switch on
+    const speeds: Choice[] = (m.serviceTiers ?? []).filter(x => x.id !== 'default').map(x => ({ id: x.id, label: x.name || x.id, ...(x.description ? { hint: x.description } : {}) }));
     return {
       id: m.model || m.id, label: m.displayName || m.model || m.id, ...(m.description ? { hint: m.description } : {}),
       efforts: es, ...(m.defaultReasoningEffort ? { effort: m.defaultReasoningEffort } : {}), ...(m.isDefault ? { isDefault: true } : {}),
+      ...(speeds.length ? { speeds } : {}), ...(m.defaultServiceTier && speeds.some(x => x.id === m.defaultServiceTier) ? { speed: m.defaultServiceTier } : {}),
     };
   });
   rows.sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
@@ -172,7 +180,8 @@ export class Kept<T> {
   }
 
   /** Forget a machine's answers (keys start with its id). */
-  drop(machine?: string) { for (const k of [...this.kept.keys()]) if (!machine || k.startsWith(machine + ':')) this.kept.delete(k); }
+  /** Forget the answers for a machine (or all), or for one harness on it. */
+  drop(machine?: string, h?: string) { for (const k of [...this.kept.keys()]) if (!machine || (k.startsWith(machine + ':') && (!h || k.slice(machine.length + 1).split(':')[0] === h))) this.kept.delete(k); }
 }
 
 /** Per machine and harness: the answer, or the fallback with the reason. */
@@ -182,13 +191,19 @@ export class OptionsCache {
     this.kept = new Kept((k, why) => bundledOptions(k.split(':')[1] as Harness, why), now);
   }
   get(m: Machine, h: Harness): Promise<HarnessOptions> { return this.kept.get(`${m.id}:${h}`, () => this.ask(m, h)); }
-  drop(machine?: string) { this.kept.drop(machine); }
+  drop(machine?: string, h?: string) { this.kept.drop(machine, h); }
 }
 
-/** The options source createHarnesses uses: Claude through the SDK, Codex through the machine's app-server. */
-export function harnessOptions(query: () => Promise<QueryFn>, servers: CodexServers) {
+/** The options source createHarnesses uses: Claude through the SDK, Codex through the machine's app-server,
+ *  Antigravity from the newest session its agy opened (agy/options.ts). */
+export function harnessOptions(query: () => Promise<QueryFn>, servers: CodexServers, agy?: AgyServers) {
   return new OptionsCache(async (m, h) => {
     if (h === 'claude') return askClaude(m, await query());
+    if (h === 'agy') {
+      const opened = agy?.offered.get(m.id)?.opened;
+      if (!opened) throw new Error('Antigravity lists its models once a thread opens');
+      return agyOptions(opened);
+    }
     return askCodex(await servers.get(m));
   });
 }

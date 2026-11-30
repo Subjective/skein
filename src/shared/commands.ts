@@ -31,7 +31,7 @@ const c = (cmd: string, hint: string, source = 'built-in'): HarnessCommand => ({
  *  shows these, with its skills from `skills/list`. */
 export const CODEX_COMMANDS: HarnessCommand[] = [
   c('/new', 'Start a new thread'), c('/compact', 'Summarise to free up context'), c('/model', 'Switch model and effort'),
-  c('/approvals', 'Choose what needs approval'), c('/review', 'Review the current diff'), c('/diff', 'Show the working diff'),
+  c('/approvals', 'Choose what needs approval'), c('/review', 'Review the current diff'), c('/diff', 'Open Changes'),
   c('/mention', 'Attach a file'), c('/init', 'Create AGENTS.md'), c('/status', 'Thread and account status'),
 ];
 
@@ -47,6 +47,10 @@ export const CORE: Record<Harness, { name: string; hint: string }[]> = {
     { name: 'mcp', hint: 'Manage MCP servers' }, { name: 'init', hint: 'Create CLAUDE.md' }, { name: 'status', hint: 'Thread and account status' },
   ],
   codex: CODEX_COMMANDS.map(x => ({ name: x.name, hint: x.hint ?? '' })),
+  agy: [
+    { name: 'plan', hint: 'Plan before editing' }, { name: 'compact', hint: 'Summarise to free up context' },
+    { name: 'goal', hint: 'Run until a goal is done' }, { name: 'browser', hint: 'Do a web task in a browser' },
+  ],
 };
 
 /** The fallback lists, for when the harness can't be asked. */
@@ -54,12 +58,21 @@ export const COMMANDS: Record<Harness, { commands: HarnessCommand[]; skills: Har
   claude: {
     commands: [
       c('/clear', 'Start a fresh conversation'), c('/compact', 'Summarise to free up context'), c('/model', 'Switch model'),
+      c('/effort', 'Set the effort level'), c('/context', 'Show context usage'), c('/usage', 'Cost and plan limits'),
       c('/plan', 'Plan before editing'), c('/resume', 'Resume a past thread'),
       c('/init', 'Create CLAUDE.md'), c('/mcp', 'Manage MCP servers'), c('/permissions', 'Edit tool permissions'), c('/status', 'Thread and account status'),
     ],
     skills: [c('/code-review', 'Review the current diff for bugs'), c('/simplify', 'Clean up the changed code'), c('/security-review', 'Security review of pending changes')],
   },
   codex: { commands: CODEX_COMMANDS, skills: [] },
+  // what agy 1.5.18 listed (core/harness/agy/options.ts sorts its live list the same way)
+  agy: {
+    commands: [
+      c('/browser', 'Do a web task in a browser'), c('/compact', 'Summarise to free up context'), c('/goal', 'Run until a goal is done'),
+      c('/plan', 'Plan before editing'), c('/schedule', 'Run on a schedule or a timer'), c('/swarm', 'Run agents in parallel on one task'),
+    ],
+    skills: [],
+  },
 };
 
 export const bundledCommands = (h: Harness, error?: string): HarnessCommands =>

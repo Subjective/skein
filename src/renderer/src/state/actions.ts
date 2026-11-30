@@ -1,7 +1,8 @@
 // What commands do. Every key binding, menu item and button ends up here, so the mouse and the keys
 // reach the same result (VIM-MODEL rule 10).
-import type { ThreadMeta, ViewKind } from '@shared/types';
+import type { Harness, ThreadMeta, ViewKind } from '@shared/types';
 import { api } from '../api';
+import { editorTyping } from '../ui/editor/vim';
 import { openFile as openFileTab } from '../views/tools/open';
 import { tabPlace, tabRestore } from '../views/tools/hooks';
 import {
@@ -39,7 +40,7 @@ export function sideFocus(on: boolean) {
     if (on) {
       s.sideOpen = true; s.sideFocus = true;
       const t = currentTab();
-      if (!s.sideCursor) s.sideCursor = t.kind === 'thread' && t.thread ? t.thread : null;
+      if (!s.sideCursor) s.sideCursor = t.kind === 'thread' && t.thread ? t.thread : 'new';   // a cursor to see: else the first j only showed one
     } else s.sideFocus = false;
     s.tick++;
   });
@@ -110,7 +111,7 @@ let stepped = { at: 0, insert: false };
 export const steppedInsert = (ms = 600): boolean | undefined => (Date.now() - stepped.at < ms ? stepped.insert : undefined);
 export function tabStep(d: number) {
   const el = document.activeElement;
-  stepped = { at: Date.now(), insert: !!el && el.tagName === 'TEXTAREA' && !el.classList.contains('vn') };
+  stepped = { at: Date.now(), insert: !!el && ((el.tagName === 'TEXTAREA' && !el.classList.contains('vn')) || editorTyping(el, S.settings.vim)) };
   update(s => { const p = focusedPane(); const i = p.tabs.indexOf(activeTab(p)); p.active = p.tabs[(i + d + p.tabs.length) % p.tabs.length].id; s.tick++; });
   save();
 }
@@ -144,8 +145,13 @@ export function markRead(id: string) {
   void api.threads.update(id, { status: 'idle' });
 }
 
+/** When a thread was last opened (the sidebar, the palette): it opens ready to type, so a chat coming back into focus
+ *  then does not put back a reading cursor it had. */
+let opened = 0;
+export const justOpened = (ms = 600) => Date.now() - opened < ms;
 export function openThread(id: string, o: { split?: boolean; view?: ViewKind } = {}) {
   const th = thread(id); if (!th) return;
+  opened = Date.now();
   update(s => {
     const w = ws();
     s.sideFocus = false; s.sideCursor = id;
@@ -172,7 +178,7 @@ export function openThread(id: string, o: { split?: boolean; view?: ViewKind } =
 export function openFile(machine: string, dir: string, path: string, o: { split?: boolean } = {}) { openFileTab({ machine, dir }, path, o); }
 
 /** Start a thread from a launcher tab: the tab becomes the thread. */
-export async function startThread(t: Tab, harness: 'claude' | 'codex', view: ViewKind): Promise<ThreadMeta> {
+export async function startThread(t: Tab, harness: Harness, view: ViewKind): Promise<ThreadMeta> {
   const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? t.model.split(':')[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view });
   update(s => {
     if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads];
@@ -181,6 +187,14 @@ export async function startThread(t: Tab, harness: 'claude' | 'codex', view: Vie
   });
   save();
   return th;
+}
+
+/** /clear (Claude Code) and /new (Codex): a fresh conversation as a new thread with this one's harness, folder and
+ *  settings, in this one's tab. The old thread stays in the sidebar. */
+export async function freshThread(from: ThreadMeta): Promise<void> {
+  const th = await api.threads.create({ harness: from.harness, machine: from.machine, dir: from.dir, model: from.model, effort: from.effort, perm: from.perm, view: 'chat' });
+  update(s => { if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads]; });
+  openThread(th.id, { view: 'chat' });
 }
 
 export function zoom() { update(s => { const w = ws(); if (leaves(w.tree).length > 1) w.zoom = !w.zoom; s.tick++; }); }

@@ -1,10 +1,10 @@
 // Sample transcripts and a pretend agent for the chat view in a plain browser (`pnpm dev:web`).
-// Mirrors the mockup's data (mockups/data.js) so every chat state can be looked at and tested:
+// Mirrors the mockup's data so every chat state can be looked at and tested:
 // a running turn with subagents, approvals (1 of 3), a terminal-driven mirror, errors, side chats.
 import type { ChatSend, NewThread, SkeinEvent } from '@shared/api';
-import type { Queued, ThreadEvent, ThreadMeta } from '@shared/types';
+import type { Harness, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
 
-const shot = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="system-ui,sans-serif">
+const shot = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="system-ui,sans-serif">
 <rect width="640" height="360" fill="#1b1b1b"/><rect width="150" height="360" fill="#151515"/>
 <rect x="190" y="44" width="300" height="10" rx="5" fill="#444"/><rect x="190" y="68" width="390" height="10" rx="5" fill="#333"/>
 <rect x="182" y="238" width="426" height="84" rx="18" fill="#2c2c2c"/><rect x="202" y="287" width="62" height="24" rx="12" fill="#3d3d3d"/>
@@ -103,7 +103,7 @@ export const histories: Record<string, ThreadEvent[]> = {
 };
 
 /** Side chats and other extra threads the sample starts with. */
-export const extraThreads = (T: (id: string, h: 'claude' | 'codex', m: string, dir: string, title: string, age: number, x?: Partial<ThreadMeta>) => ThreadMeta) => [
+export const extraThreads = (T: (id: string, h: Harness, m: string, dir: string, title: string, age: number, x?: Partial<ThreadMeta>) => ThreadMeta) => [
   T('s1', 'claude', 'local', '~/projects/skein', 'Why not a mutex here?', 3, { side: true, parent: { id: 't1', at: histories.t1[2].id } }),
   T('s2', 'claude', 'local', '~/projects/dotfiles', 'Walk through the backlog', 8000),
 ];
@@ -119,12 +119,12 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
   };
   const timers = new Map<string, ReturnType<typeof setTimeout>[]>();
   const later = (thread: string, ms: number, f: () => void) => { const t = setTimeout(f, ms); timers.set(thread, [...(timers.get(thread) || []), t]); };
-  const reply = (thread: string, words: string) => {
+  const reply = (thread: string, words: string, x = 1) => {
     status(thread, 'running');
     const rid = id(), parts = words.split(' ');
-    later(thread, 500, () => push(thread, tool('Read', 'README.md', { meta: '120 lines' })));
-    parts.forEach((_, i) => later(thread, 900 + i * 40, () => push(thread, { t: 'text', id: rid, text: parts.slice(0, i + 1).join(' '), streaming: i < parts.length - 1 }, true)));
-    later(thread, 950 + parts.length * 40, () => { push(thread, { t: 'worked', id: id(), ms: 2_000 }); status(thread, 'idle'); next(thread); });
+    later(thread, 500 * x, () => push(thread, tool('Read', 'README.md', { meta: '120 lines' })));
+    parts.forEach((_, i) => later(thread, (900 + i * 40) * x, () => push(thread, { t: 'text', id: rid, text: parts.slice(0, i + 1).join(' '), streaming: i < parts.length - 1 }, true)));
+    later(thread, (950 + parts.length * 40) * x, () => { push(thread, { t: 'worked', id: id(), ms: 2_000 }); status(thread, 'idle'); next(thread); });
   };
   // the queue (ThreadMeta.queue): each waits for the turn before it to end, then starts a turn of its own
   const th = (thread: string) => threads.find(x => x.id === thread)!;
@@ -167,9 +167,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
       else push(thread, user(m.text, m.images));
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
-      // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply")
+      // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
+      // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
       reply(thread, /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x).`
-        : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
+        : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
     },
     interrupt: async (thread: string) => {
       for (const t of timers.get(thread) || []) clearTimeout(t);

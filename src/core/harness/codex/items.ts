@@ -32,6 +32,32 @@ export const unwrap = (c: string) => {
   return !m ? c : m[1] != null ? m[1].replace(/'\\''/g, "'") : m[2].replace(/\\(["\\$`])/g, '$1');
 };
 
+/** What /init sends (Codex's TUI sends its own prompt; the app-server has no /init). Shown as "/init". */
+export const INIT_PROMPT = `Create an AGENTS.md file in the current folder: a short contributor guide titled "Repository Guidelines" for coding agents working here. Read the project first and keep to what is true of it.
+
+Cover, with a ## heading each and only where they apply: project structure and module organization; build, test and development commands; coding style and naming conventions; testing guidelines; commit and pull request guidelines. Keep it concise (about 200 to 400 words), specific to this repository, with example commands and paths. If an AGENTS.md already exists, improve it instead of replacing what is still accurate.`;
+
+/** A review turn (review/start) carries Codex's own review prompt and the reviewer's raw output before the review,
+ *  and the review again as a reply after it: only the review shows. One per turn, fed every item in order (live:
+ *  as each starts and completes). */
+export class ReviewItems {
+  private on = false;
+  private after = false;
+  private hidden = new Set<string>();
+  shows(item: ThreadItem): boolean {
+    if (this.hidden.has(item.id)) return false;
+    if (item.type === 'enteredReviewMode') { this.on = true; this.after = false; }
+    else if (item.type === 'exitedReviewMode') { this.on = false; this.after = true; }
+    else if (item.type === 'userMessage' || item.type === 'agentMessage') {
+      const hide = this.on || (this.after && item.type === 'agentMessage');
+      this.after = false;
+      if (hide) { this.hidden.add(item.id); return false; }
+    }
+    return true;
+  }
+  hides(id: string) { return this.hidden.has(id); }
+}
+
 export function itemEvents(item: ThreadItem): ThreadEvent[] {
   switch (item.type) {
     case 'userMessage': {
@@ -40,7 +66,7 @@ export function itemEvents(item: ThreadItem): ThreadEvent[] {
       const images = item.content.flatMap(c => (c.type === 'image' && 'url' in c ? [c.url] : c.type === 'localImage' ? [c.path] : []));
       const mentions = item.content.flatMap(c => (c.type === 'mention' || c.type === 'skill' ? [`@${c.name}`] : []));
       // the client's id when it sent one: Skein shows its own message under that id as it sends it
-      return [{ t: 'user', id: item.clientId ?? item.id, text: [text, ...mentions].filter(Boolean).join(' '), ...(images.length ? { images } : {}) }];
+      return [{ t: 'user', id: item.clientId ?? item.id, text: text === INIT_PROMPT ? '/init' : [text, ...mentions].filter(Boolean).join(' '), ...(images.length ? { images } : {}) }];
     }
     case 'agentMessage': return item.text.trim() ? [{ t: 'text', id: item.id, text: item.text }] : [];
     case 'plan': return item.text.trim() ? [{ t: 'text', id: item.id, text: item.text }] : [];
@@ -82,6 +108,12 @@ export function itemEvents(item: ThreadItem): ThreadEvent[] {
       const status: Status = state ? agentStatus(state.status) : item.status === 'failed' ? 'failed' : 'running';
       return [{ t: 'sub', id: item.id, name: item.model ? `Agent (${item.model})` : 'Agent', task: tidy(item.prompt ?? '', 160), status, ...(agent ? { agent, followUps: true } : {}) }];
     }
+    case 'subAgentActivity': {
+      // multi-agent v2 reports a sub-agent's start (and later how it ended) instead of the collab call; its task is
+      // not exposed, so the row shows the task name it was spawned under (/root/repo_survey: "Repo survey")
+      if (item.kind !== 'started') return [];
+      return [{ t: 'sub', id: item.id, name: item.model ? `Agent (${item.model})` : 'Agent', task: taskName(item.agentPath), status: 'running', agent: item.agentThreadId, followUps: true }];
+    }
     case 'imageView': return [{ t: 'tool', id: item.id, kind: 'read', name: 'View image', arg: item.path, status: 'done' }];
     case 'contextCompaction': return [{ t: 'notice', id: item.id, text: 'Context compacted' }];
     case 'enteredReviewMode': return [{ t: 'notice', id: item.id, text: 'Reviewing' }];
@@ -90,12 +122,19 @@ export function itemEvents(item: ThreadItem): ThreadEvent[] {
   }
 }
 
+const taskName = (path: string) => { const s = (path.split('/').pop() ?? '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
+
 const agentStatus = (s: CollabAgentStatus): Status => (s === 'pendingInit' || s === 'running' ? 'running' : s === 'completed' ? 'done' : 'failed');
 
-/** The sub-agent states a collab call reports (a wait, a close), by the sub-agent's thread id: what the
- *  sub events that spawned them should now say. */
+/** The sub-agent states a collab call (a wait, a close) or a v2 sub-agent activity reports, by the sub-agent's
+ *  thread id: what the sub events that spawned them should now say. */
 export function agentStates(item: ThreadItem): Map<string, Status> {
   const out = new Map<string, Status>();
+  if (item.type === 'subAgentActivity') {
+    const status: Status | null = item.kind === 'completed' ? 'done' : item.kind === 'interrupted' ? 'failed' : item.kind === 'interacted' ? 'running' : null;
+    if (status) out.set(item.agentThreadId, status);
+    return out;
+  }
   if (item.type !== 'collabAgentToolCall') return out;
   for (const [id, st] of Object.entries(item.agentsStates)) if (st) out.set(id, agentStatus(st.status));
   return out;

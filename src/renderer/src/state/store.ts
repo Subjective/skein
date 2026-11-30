@@ -31,7 +31,6 @@ export interface AppState {
   dirOrder: Record<string, string[]>;
   /** The sidebar row being renamed in place: 'thread:<id>' or 'dir:<machine>:<dir>'. */
   sideEdit: string | null;
-  archiveOpen: boolean;
   leader: boolean;
   seq: string;
   toasts: Toast[];
@@ -51,7 +50,7 @@ export const S: AppState = {
   info: { platform: 'win', version: '', home: '', pty: true },
   settings: { theme: 'system', vim: true, leader: 'ctrl-space', sideView: 'grouped', defaultView: 'term', notify: 'waiting', vimrc: '' },
   machines: [], threads: [], workspaces: [blankWs()], wid: '',
-  sideOpen: true, sideFocus: false, sideCursor: null, collapsed: {}, projects: {}, names: {}, dirOrder: {}, sideEdit: null, archiveOpen: false,
+  sideOpen: true, sideFocus: false, sideCursor: null, collapsed: {}, projects: {}, names: {}, dirOrder: {}, sideEdit: null,
   leader: false, seq: '', toasts: [], auth: [], layers: [], tick: 0,
 };
 S.wid = S.workspaces[0].id;

@@ -111,14 +111,19 @@ export function Menu<D>(p: MenuProps<D>) {
   const [i, setI] = useState(() => p.select ?? first());
   // a refilter starts on the first row; a menu that stays open (keep) keeps the row it was on, by label
   const prevLabel = useRef<string | undefined>(undefined);
+  // set while the cursor is about to move to its new row: until it lands, `i` still points into the old list, so
+  // the owner isn't told about that row (a model picker previewing it would change the list again, and so on)
+  const moving = useRef(false);
   useEffect(() => {
     const was = p.keep && prevLabel.current != null ? items.findIndex(it => !it.head && !it.dis && it.label === prevLabel.current) : -1;
-    setI(p.select ?? (was >= 0 ? was : first()));
+    const n = p.select ?? (was >= 0 ? was : first());
+    moving.current = n !== i;
+    setI(n);
   }, [items.length, q]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { prevLabel.current = items[i]?.label; }); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.select != null) setI(p.select); }, [p.select]);
   useEffect(() => { p.onSelect?.(i); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { p.onCursor?.(items[i]); }, [i, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (moving.current) { moving.current = false; return; } p.onCursor?.(items[i]); }, [i, items]); // eslint-disable-line react-hooks/exhaustive-deps
   const ref = useRef<HTMLDivElement>(null);
   const inp = useRef<HTMLInputElement>(null);
   const st = useRef({ i, items, q, ins }); st.current = { i, items, q, ins };
@@ -295,7 +300,8 @@ export function Menu<D>(p: MenuProps<D>) {
   const shown = () => {   // the NORMAL field: text, the block cursor (or the VISUAL selection), placeholder when empty
     const f = fs.current, t = f.text;
     const op = opPending(f) && 'vop';
-    if (!t) return <><i className={cx('ncur', op)}>{' '}</i>{p.search?.placeholder && <span className="ph">{p.search.placeholder}</span>}</>;
+    // empty: the composer's slim cursor, drawn over the placeholder so the placeholder stays where INSERT shows it
+    if (!t) return <><span className={cx('hc', op && 'op')}><i /></span>{p.search?.placeholder && <span className="ph">{p.search.placeholder}</span>}</>;
     if (f.mode === 'VISUAL' || f.mode === 'V-LINE') { const [a, b] = vrange(f); return <>{t.slice(0, a)}<span className="mqv">{t.slice(a, b)}</span>{t.slice(b)}</>; }
     const at = Math.min(f.pos, t.length - 1);
     return <>{t.slice(0, at)}<i className={cx('ncur', op)}>{t[at]}</i>{t.slice(at + 1)}</>;

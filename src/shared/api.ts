@@ -28,7 +28,9 @@ export interface PtySpec {
     | { kind: 'shell' }
     /** Resumes `session` if its transcript exists on the machine, else starts a new session with that id. */
     | { kind: 'claude'; session?: string; args?: string[] }
-    | { kind: 'codex'; resume?: string; remote?: string; args?: string[] };
+    | { kind: 'codex'; resume?: string; remote?: string; args?: string[] }
+    /** Antigravity's TUI, on the conversation `conversation` when set. */
+    | { kind: 'agy'; conversation?: string; args?: string[] };
   cols: number;
   rows: number;
   /** Ties the pty to a thread, for handoff and detection. */
@@ -45,6 +47,9 @@ export interface ChatSend {
   /** Claude Code's Ultracode switch (standing dynamic-workflow orchestration, at any effort). Session-scoped like the
    *  SDK's setting: absent keeps what the thread's driver has. */
   ultra?: boolean;
+  /** The speed tier to run at (a ModelDef `speeds` id, or STANDARD_SPEED). Session-scoped too: absent keeps what the
+   *  thread's driver has. */
+  speed?: string;
   /** Edit and resend (G8): the id of the user event this message replaces. The thread rewinds to just before it. */
   rewind?: string;
   /** Send to this subagent (the id of its `sub` event) instead of the thread. */
@@ -157,7 +162,7 @@ export interface SkeinApi {
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
-    /** Scan ~/.claude and ~/.codex on a machine for sessions Skein has not seen. */
+    /** Ask each harness on a machine for sessions Skein has not seen. */
     discover(machine: string): Promise<ThreadMeta[]>;
     create(spec: NewThread): Promise<ThreadMeta>;
     update(id: string, patch: Partial<ThreadMeta>): Promise<ThreadMeta>;
@@ -165,7 +170,7 @@ export interface SkeinApi {
     history(id: string): Promise<ThreadEvent[]>;
     /** A subagent's turns (its `sub` event: id, and `agent` when known), read from what the harness keeps of it. */
     sub(id: string, sub: { id: string; agent?: string }): Promise<ThreadEvent[]>;
-    /** Move an idle thread to another folder, on this machine or another (HANDOFF "Moving a thread"). Its
+    /** Move an idle thread to another folder, on this machine or another (DECISIONS "Moving a thread"). Its
      *  terminals close and its chat driver lets go first; the session file is copied where the harness will
      *  look for it (the original stays). Rejects with the reason when it can't move. */
     move(id: string, machine: string, dir: string): Promise<ThreadMeta>;

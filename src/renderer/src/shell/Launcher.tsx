@@ -10,11 +10,16 @@ import { addHostMenu, knownDirs, linkDot, openFolderPicker, openMenu, sshAddr } 
 import { showAuth } from './AuthDialog';
 import { harnessName, tildify } from './meta';
 import { Chip, Dot, Icon } from '../ui/primitives';
+import { kb } from '../input/platform';
+import { branchOf, useRepoLook } from '../views/tools/repo';
+import { openBranches } from './branches';
 import { Composer, type ComposerHandle } from '../views/chat/Composer';
-import { blank, outgoing, setUltra, ultraOf, type Draft } from '../views/chat/state';
+import { forgetField } from '../ui/VimField';
+import { forgetCodeField } from '../ui/editor/CodeField';
+import { blank, outgoing, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
 import { defaultModel } from '../views/chat/options';
 
-export const harnessOf = (t: Tab): Harness => (t.model?.startsWith('codex') ? 'codex' : t.model?.startsWith('claude') ? 'claude' : (S.settings as unknown as { lastHarness?: Harness }).lastHarness || 'claude');
+export const harnessOf = (t: Tab): Harness => (t.model?.startsWith('codex') ? 'codex' : t.model?.startsWith('claude') ? 'claude' : t.model?.startsWith('agy') ? 'agy' : (S.settings as unknown as { lastHarness?: Harness }).lastHarness || 'claude');
 /** The tab's model id: what was picked, else the harness's first (the shared list, @shared/models, which chat uses too). */
 // any model the harness lists (live lists are longer than the bundled one); none set: the harness's default
 const modelOf = (t: Tab) => { const h = harnessOf(t), id = t.model?.split(':')[1] || ''; return id || defaultModel(h, t.machine).id; };
@@ -29,7 +34,9 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const was = useRef(focused);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const back = focused && !was.current; was.current = focused;
+    const back = focused && !was.current, left = !focused && was.current; was.current = focused;
+    // the keys went elsewhere (the sidebar, another pane): the composer lets go, so its cursor is not drawn beside theirs
+    if (left && root.current?.contains(document.activeElement) && document.activeElement?.closest('.comp')) (document.activeElement as HTMLElement).blur();
     // take the keys unless something else in this tab has them (a card, a picker). Focus left in another tab counts as
     // nothing: a file's editor keeps it while its tab hides, and the keys would then reach no field (i did nothing).
     const el = document.activeElement;
@@ -40,6 +47,9 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const missing = m && !m.has.includes(h);
   // the folder: the tab's, else the workspace's project when it is on this machine (as the mockup's new tab)
   const w = ws(), dir = t.dir || (w.machine === (t.machine || m?.id) ? w.dir : '') || '~';
+  // the folder's branch: picking one switches the folder's checkout; New worktree starts the thread in a new one
+  const re = useRepoLook(m?.id, dir), branch = branchOf(re);
+  const dirty = Object.keys(re?.repo?.changed || {}).length;
 
   const start = async () => {
     if (!m) return;
@@ -48,14 +58,18 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     const prompt = outgoing(draft), images = draft.images;
     const view = s.settings.defaultView;
     const model = t.model?.split(':')[1] || undefined;
-    const ultra = ultraOf(t.id);
+    const ultra = ultraOf(t.id), speed = speedOf(t.id);
     if (!t.dir) t.dir = dir;
-    const th = await A.startThread(t, h, view);
+    forgetField(t.id); forgetCodeField(t.id);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
+    let th: ThreadMeta;
+    try { th = await A.startThread(t, h, view); }
+    catch (e) { toast(`Couldn't start: ${String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, { icon: 'alert' }, 6000); return; }
     setDraft(blank());
     if (ultra) setUltra(th.id, true);
+    if (speed) setSpeed(th.id, speed);
     if (prompt) void api.threads.update(th.id, { title: prompt.replace(/\s+/g, ' ').slice(0, 60) });
     if (view === 'chat') {
-      if (prompt || images.length) void api.chat.send(th.id, { text: prompt, images, model, effort: t.effort, perm: t.perm, ...(h === 'claude' ? { ultra } : {}) }).catch(e => toast(`Couldn't start: ${(e as Error).message}`, { icon: 'alert' }, 6000));
+      if (prompt || images.length) void api.chat.send(th.id, { text: prompt, images, model, effort: t.effort, perm: t.perm, ...sessionFor(th) }).catch(e => toast(`Couldn't start: ${(e as Error).message}`, { icon: 'alert' }, 6000));
     } else {
       // the first prompt rides on the command line, so the TUI starts working on it straight away; images go to the
       // machine's inbox first and their paths into the prompt (G14)
@@ -118,7 +132,9 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
         <Chip icon={m?.ssh ? 'host' : 'laptop'} label={<>{m?.name}{m?.ssh && m.link !== 'up' && <> <Dot color={m.link === 'down' ? 'red' : 'amber'} /></>}</>} caret onClick={e => pickMachine(e.currentTarget)} title="Machine" />
         <Chip className="path" icon="folder" label={tildify(t.machine, dir)} caret onClick={e => pickDir(e.currentTarget)} title="Directory" />
         <span className="sp" />
-        <Chip icon="branch" lbl="lbl" on={!!t.worktree} label={t.worktree ? 'new worktree' : 'main'} title="Start in a new git worktree" onClick={() => { update(x => { t.worktree = !t.worktree; x.tick++; }); A.save(); }} />
+        {branch && <Chip className="bchip" icon="branch" lbl="lbl" on={!!t.worktree} caret title={`Branch, or a new worktree · ${kb(s.settings.leader)} g`}
+          label={<>{t.worktree ? <>New worktree <span className="dim">from {branch}</span></> : branch}{dirty > 0 && !t.worktree && <i className="bdot" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`} />}</>}
+          onClick={e => void openBranches({ machine: m!.id, dir, anchor: e.currentTarget.getBoundingClientRect(), place: 'bottom-end', worktree: { on: !!t.worktree, set: on => { update(x => { t.worktree = on; x.tick++; }); A.save(); } } })} />}
       </div>
       {missing && <div className="link-note"><Icon name="alert" /><span>{harnessName(h)} is not installed on {m?.name}.</span></div>}
       <div className="cards">

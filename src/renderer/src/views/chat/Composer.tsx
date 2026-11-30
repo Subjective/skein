@@ -1,32 +1,35 @@
 // One composer for threads, side chats, subagents and the edit-a-message box.
-// Text is a VimField; / anywhere a word starts opens the command menu, @ opens files; images come from
-// the + button, paste or drop; quoted selections sit in the text as chips (painted by the layer behind).
+// Text is a CodeField (the file editor's CodeMirror and Vim); / anywhere a word starts opens the command menu, @ opens
+// files; images come from the + button, paste or drop; quoted selections sit in the text as chips, one item each.
 // Below the text: attach, permissions, model and effort, context used, send / stop. j from the text's
 // last line (NORMAL) moves onto that row: h / l pick, enter presses, k goes back up.
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Harness, ThreadMeta } from '@shared/types';
-import { snapEffort } from '@shared/models';
+import { findModel, snapEffort, STANDARD_SPEED, type ModelDef } from '@shared/models';
 import type { Mode, Surface } from '../../input/dispatcher';
 import { registerTab } from '../../input/surfaces';
-import { tokAt } from '../../input/vimtext';
 import { api } from '../../api';
 import { machine, openLayer, toast, update } from '../../state/store';
 import * as A from '../../state/actions';
 import { openMenu } from '../../shell/overlays';
-import { harnessName } from '../../shell/meta';
+import { canBranch, HARNESSES, harnessName } from '../../shell/meta';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { placeBy } from '../../ui/place';
 import { animate, MOTION } from '../../ui/motion';
 import { Chip, cx, Icon, IconButton, SendButton } from '../../ui/primitives';
 import { FileIcon } from '../../ui/FileIcon';
-import { VimField, type VimFieldHandle } from '../../ui/VimField';
+import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
-import { effortId, effortLabel, harnessOptions, INSTALL, modelDef, modelId, modelLabel, OURS, permChoices, permLabel, permOf, permRow, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
-import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setUltra, syncQuotes, TK, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
+import { effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
+import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
 
-export interface ComposerHandle { focus(insert?: boolean): void; caret(): number; field(): VimFieldHandle | null }
+export interface ComposerHandle {
+  focus(insert?: boolean): void; caret(): number; field(): CodeFieldHandle | null
+  /** The row under the text (permissions, model, send) has the keys: a menu it opened keeps them there when it closes. */
+  onControls(): boolean;
+}
 
 export interface ComposerProps {
   tabId: string;
@@ -71,38 +74,17 @@ const wordAt = (text: string, pos: number): Pop => {
   return null;
 };
 
-/** The text behind the textarea, which draws it (the textarea's own glyphs are transparent so a quote can be blue):
- *  quotes as chips, plus the block cursor (.hc) or VISUAL's moving end (.vcur). `hot` is the quote under the pointer.
- *  With `icons`, the layer in front: only each quote's chat icon shows, so a block cursor or a selection never hides it. */
-function backLayer(text: string, cur: { hollow: number; vcur: number; op?: boolean } | null, hot = -1, icons = false): React.ReactNode[] {
-  let n = 0;
-  const chip = (t: string, key: string) => {
-    const i = n++, lead = t.indexOf(QI) === 1;
-    return <span key={key} className={cx('tok', i === hot && 'hot')}>{lead ? <>{TK}<span className="qi">{QI}{icons && <Icon name="chat" />}</span>{t.slice(1 + QI.length)}</> : t}</span>;
-  };
-  const part = (str: string, key: string) => {
-    const toks = str.match(TOK) || [];
-    return str.split(TOK).flatMap((x, i, a) => (i < a.length - 1 ? [x, chip(toks[i], key + i)] : [x]));
-  };
-  if (cur && cur.hollow >= 0) { const at = Math.min(cur.hollow, text.length); return [...part(text.slice(0, at), 'a'), <span key="hc" className={cx('hc', cur.op && 'op')}>{!icons && <i />}</span>, ...part(text.slice(at), 'b')]; }
-  if (cur && cur.vcur >= 0 && cur.vcur < text.length) return [...part(text.slice(0, cur.vcur), 'a'), <span key="vc" className={icons ? undefined : cx('vcur', cur.op && 'vop')}>{text[cur.vcur]}</span>, ...part(text.slice(cur.vcur + 1), 'b')];
-  return part(text, 'a');
-}
-
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(p, handle) {
-  const field = useRef<VimFieldHandle>(null);
+  const field = useRef<CodeFieldHandle>(null);
   const box = useRef<HTMLDivElement>(null);
   const cf = useRef<HTMLDivElement>(null);
-  const bk = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const props = useRef(p); props.current = p;
   const [pop, setPop] = useState<Pop>(null);
-  // the NORMAL cursor where there is no character, and VISUAL's moving end, drawn in the layer behind the text
-  const [cur, setCur] = useState<{ hollow: number; vcur: number; op?: boolean } | null>(null);
   const menu = useRef<Surface | undefined>(undefined);
   const h: Harness = p.thread.harness;
 
-  useImperativeHandle(handle, () => ({ focus: i => field.current?.focus(i), caret: () => field.current?.state().pos ?? 0, field: () => field.current }));
+  useImperativeHandle(handle, () => ({ focus: i => field.current?.focus(i), caret: () => field.current?.state().pos ?? 0, field: () => field.current, onControls: () => !!ctl.current.un }));
 
   const set = (d: Partial<Draft>) => {
     const next = { ...props.current.draft, ...d };
@@ -114,7 +96,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // ---- / and @ ----
   const onChange = (text: string) => {
     set({ text });
-    const pos = field.current?.el()?.selectionStart ?? text.length;
+    const pos = field.current?.state().pos ?? text.length;
     setPop(wordAt(text, pos));
   };
   const [files, setFiles] = useState<{ dir: string; list: { name: string; dir: boolean }[] }>({ dir: '', list: [] });
@@ -135,10 +117,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       // nothing typed: sections, as Codex's menu: the harness's everyday commands, Skein's own (side chats, subagents),
       // the skills, then the harness's other built-ins under More. Typing: one list of what matches, each row tagged
       // with where it comes from (Josh, 2026-11-20)
-      const hit = (c: Slash) => slashHit(c, pop.q) && !(p.bare && c.cmd === '/model');
+      const where = { bare: p.bare, side: !!p.thread.side, fresh: !!p.fresh };
+      const hit = (c: Slash) => slashHit(c, pop.q) && !slashHidden(c.cmd, h, where);
       const typed = pop.q.replace(/^[/$]/, '') !== '';
       const row = (tag?: string) => (c: Slash): MenuItem<string> => ({ label: c.cmd, display: c.display, hint: c.hint, icon: <Icon name={c.icon} />, data: c.cmd, ...(typed && tag ? { right: <span className="src">{tag}</span> } : {}) });
-      const cmds = slashes.commands.filter(hit), ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH : []).filter(hit), skills = slashes.skills.filter(hit), more = slashes.more.filter(hit);
+      const cmds = slashes.commands.filter(hit), ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH.filter(x => canBranch(p.thread.harness) || !x.cmd.startsWith('/side')) : []).filter(hit), skills = slashes.skills.filter(hit), more = slashes.more.filter(hit);
       const part = (label: string, xs: Slash[], tag?: string): MenuItem<string>[] => (xs.length ? [...(typed ? [] : [{ head: true, label }]), ...xs.map(row(tag))] : []);
       return typed ? [...part('', [...cmds, ...more]), ...part('', ours, 'Skein'), ...part('', skills, 'Skill')]
         : [...part(harnessName(h), cmds), ...part('Skein', ours), ...part('Skills', skills), ...part('More', more)];
@@ -154,29 +137,53 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const pick = (it: MenuItem<string>) => {
     const d = props.current.draft, f = pop; if (!f || !it.data) return;
     const pos = field.current?.state().pos ?? d.text.length;
-    if (f.kind === 'slash' && OURS.includes(it.data)) {   // ours: take the word out, keep the rest, act
+    if (f.kind === 'slash' && isOurs(it.data, h, whereNow())) {   // ours: take the word out, keep the rest, act
       const text = (d.text.slice(0, f.from) + d.text.slice(pos)).replace(/ {2,}/g, ' ');
-      set({ text }); field.current?.set(text); setPop(null);
-      const anchor = box.current!.getBoundingClientRect();
-      if (it.data === '/model') pickModel(anchor); else props.current.onCommand?.(it.data, anchor);
+      set({ text }); field.current?.set(text, f.from); setPop(null);
+      runOurs(it.data, '', f.from, text);
       return;
     }
     const ins = f.kind === 'slash' ? it.data + ' ' : '@' + it.data + (it.data.endsWith('/') ? '' : ' ');
     const text = d.text.slice(0, f.from) + ins + d.text.slice(pos);
-    set({ text }); field.current?.set(text);
-    const at = f.from + ins.length;
-    const el = field.current?.el(); if (el) el.setSelectionRange(at, at);
+    set({ text }); field.current?.set(text, f.from + ins.length);
     setPop(it.data.endsWith('/') && f.kind === 'at' ? { kind: 'at', from: f.from, q: it.data } : null);
   };
 
-  // one of our commands typed alone (the menu dismissed): enter runs it rather than sending it to the harness
+  // one of our commands typed (the menu dismissed): enter runs it rather than sending it to the harness. Alone, or
+  // with what /model, /effort and /plan take ('/model opus'); anything else with words after it goes as typed
+  const whereNow = () => ({ bare: props.current.bare, side: !!props.current.thread.side, fresh: !!props.current.fresh });
   const ourCommand = () => {
-    const c = props.current.draft.text.trim();
-    if (!OURS.includes(c) || (c !== '/model' && (props.current.bare || props.current.thread.side || props.current.fresh)) || (c === '/model' && props.current.bare)) return false;
-    set({ text: '' }); field.current?.set('');
-    const anchor = box.current!.getBoundingClientRect();
-    if (c === '/model') pickModel(anchor); else props.current.onCommand?.(c, anchor);
+    const m = /^(\/[\w-]+)(?:\s+([\s\S]*))?$/.exec(props.current.draft.text.trim());
+    if (!m || !isOurs(m[1], h, whereNow()) || (m[2] && !SLASH_ARGS.includes(m[1]))) return false;
+    // /plan <what>: Plan mode, with the request left to send in it
+    const rest = m[1] === '/plan' ? m[2] ?? '' : '';
+    set({ text: rest }); field.current?.set(rest);
+    runOurs(m[1], m[1] === '/plan' ? '' : m[2]?.trim() ?? '', 0, rest);
     return true;
+  };
+  /** Act on one of ours; `text` is the draft without it, `at` where it was (/mention starts an @ there). */
+  const runOurs = (cmd: string, arg: string, at: number, text: string) => {
+    const anchor = box.current!.getBoundingClientRect(), t = props.current.thread;
+    switch (cmd) {
+      case '/model': {
+        const d = arg ? findModel(h, arg, harnessOptions(h, t.machine).models) ?? findModel(h, arg) : undefined;
+        if (d) choose({ model: d.id }); else pickModel(anchor);
+        return;
+      }
+      case '/effort': {
+        const e = arg && efforts(h, t.model, t.machine).find(x => x.id === effortId(arg));
+        if (e) choose({ effort: e.id }); else pickModel(anchor);
+        return;
+      }
+      case '/permissions': case '/approvals': return pickPerm(anchor);
+      case '/plan': return choose({ perm: 'plan' });
+      case '/mention': {
+        const withAt = text.slice(0, at) + '@' + text.slice(at);
+        set({ text: withAt }); field.current?.set(withAt, at + 1); setPop({ kind: 'at', from: at, q: '' });
+        return;
+      }
+      default: props.current.onCommand?.(cmd, anchor);
+    }
   };
 
   // ---- pickers ----
@@ -187,12 +194,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const pickModel = (anchor: DOMRect) => {
     const th = props.current.thread;
     openModelPicker(anchor, {
-      groups: props.current.fresh ? ['claude', 'codex'] : [th.harness], machine: th.machine,
+      groups: props.current.fresh ? HARNESSES : [th.harness], machine: th.machine,
       value: () => {
         const t = props.current.thread, d = modelDef(t.harness, t.model, t.machine);
-        return { h: t.harness, model: modelId(t.harness, t.model, t.machine) || d.id, effort: effortId(t.effort) || d.effort || 'medium', ultra: ultraOf(t.id) };
+        return { h: t.harness, model: modelId(t.harness, t.model, t.machine) || d.id, effort: effortId(t.effort) || d.effort || 'medium', ultra: ultraOf(t.id), speed: speedOf(t.id) };
       },
-      set: v => { choose({ ...(v.h !== props.current.thread.harness ? { harness: v.h } : {}), model: v.model, effort: v.effort }); setUltra(th.id, v.ultra); },
+      set: v => { choose({ ...(v.h !== props.current.thread.harness ? { harness: v.h } : {}), model: v.model, effort: v.effort }); setUltra(th.id, v.ultra); setSpeed(th.id, v.speed); },
     });
   };
   // like Codex desktop's: each mode's icon, name and one line on what it allows, a check on the current one; the mode
@@ -255,7 +262,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       else if (k === 'k' || k === 'up') { if (ctl.current.r > 0) ctlMark(i, ctl.current.r - 1); else ctlEnd('normal'); }
       else if (k === 'i' || k === 'a') { const f = field.current; if (f) f.set(f.state().text); ctlEnd('insert'); }   // back at the END of the text (mockup keys.js)
       else if (k === 'esc') ctlEnd();
-      else if (k === 'enter' || k === 'space') { const b = buttons()[i]; ctlEnd(); b?.click(); }
+      // send leaves the row for the text (a resend closes an edit box itself); any other button opens its popup or
+      // file picker with the row kept under it, so the keys come back to this chip when that closes. Leaving first
+      // ran onLeave, which closed an edit box under its own permission or model menu.
+      else if (k === 'enter' || k === 'space') { const b = buttons()[i]; if (b?.classList.contains('send')) ctlEnd('normal'); b?.click(); }
       else return false;   // the app's NORMAL layer gets the rest (: H L | \ ?); the dispatcher drops what nobody takes
       return true;
     },
@@ -271,6 +281,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     ctlMark(0, 0); update(s => { s.tick++; });
   };
   useEffect(() => () => ctl.current.un?.(), []);
+  // a pick redraws the chip (a new label or tone) and React drops the class it did not set: mark it again
+  useLayoutEffect(() => { if (ctl.current.un) buttons()[ctl.current.i]?.classList.add('kcur'); });
 
   // ---- esc esc stops a running turn ----
   // While the turn runs, the first esc in NORMAL arms the stop button for 1.5 s and stays; a second esc in that time
@@ -304,18 +316,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (mode === 'NORMAL' && props.current.onNormalKey?.(k)) return true;
     // NORMAL has no paste event (the keys don't type): ctrl-v / cmd-v still attach an image on the clipboard
     if (mode === 'NORMAL' && (k === 'ctrl-v' || k === 'cmd-v')) { void pasteFromClipboard(); return true; }
-    // INSERT: a quote is one item. Arrows step over it, backspace / delete take it whole.
-    if (mode === 'INSERT' && (k === 'left' || k === 'right' || k === 'backspace' || k === 'delete')) {
-      const el = field.current?.el();
-      if (el && el.selectionStart === el.selectionEnd) {
-        const v = el.value, at = el.selectionStart, tk = tokAt(v, k === 'left' || k === 'backspace' ? at - 1 : at);
-        if (tk) {
-          if (k === 'left' || k === 'right') field.current!.set(v, k === 'left' ? tk[0] : tk[1]);
-          else { const text = v.slice(0, tk[0]) + v.slice(tk[1]); field.current!.set(text, tk[0]); set({ text }); }
-          return true;
-        }
-      }
-    }
     return false;
   };
   const popOpen = useRef(false); popOpen.current = open;
@@ -324,7 +324,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const taw = useRef<HTMLDivElement>(null);
   const [hot, setHot] = useState<{ i: number; id: string; right: number; top: number } | null>(null);
   const tokx = useRef<HTMLButtonElement>(null);
-  const tokUnder = (x: number, y: number) => [...(bk.current?.querySelectorAll('.tok') ?? [])].findIndex(sp => [...sp.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom));
+  // a chip may be drawn in pieces (a wrapped line, its icon): each piece carries its quote's index
+  const chipEls = (i?: number) => [...(taw.current?.querySelectorAll<HTMLElement>(i == null ? '.tok[data-q]' : `.tok[data-q="${i}"]`) ?? [])];
+  const tokUnder = (x: number, y: number) => { const el = chipEls().find(sp => [...sp.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)); return el ? Number(el.dataset.q) : -1; };
   useEffect(() => {
     const mv = (e: MouseEvent) => {
       const t = e.target as Node;
@@ -334,7 +336,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       setHot(cur => {
         if (!q) { if (cur) hoverQuote(null); return null; }
         if (cur?.id === q.id) return cur;
-        const rs = bk.current!.querySelectorAll('.tok')[i].getClientRects(), r = rs[rs.length - 1];
+        const rs = chipEls(i).flatMap(el => [...el.getClientRects()]), r = rs[rs.length - 1];
+        if (!r) return null;
         hoverQuote(q.id);
         return { i, id: q.id, right: r.right, top: r.top };
       });
@@ -358,11 +361,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     let n = 0; const again = () => { if (!revealQuote(q) && ++n < 20) setTimeout(again, 80); };
     setTimeout(again, 30);
   };
-  // a click never leaves the caret inside a quote (it goes to the nearer edge); a click on one goes to its source
+  // a click on a quote goes to its source (the field keeps the caret at the quote's nearer edge)
   const onTawUp = (e: React.MouseEvent) => {
-    const el = field.current?.el(); if (!el || e.button !== 0 || el.selectionStart !== el.selectionEnd) return;
-    const v = el.value, a = el.selectionStart, tk = tokAt(v, a);
-    if (tk && a > tk[0]) field.current!.set(v, a - tk[0] < tk[1] - a ? tk[0] : tk[1]);
+    if (e.button !== 0 || e.detail > 1) return;
     const i = tokUnder(e.clientX, e.clientY), q = i >= 0 ? props.current.draft.quotes[i] : undefined;
     if (q) goQuote(q);
   };
@@ -376,13 +377,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     ctxClose.current = openLayer(close => <ContextUsage button={button} ctx={t.ctx ?? 0} tokens={t.ctxTokens} onClose={close} />, () => { ctxClose.current = null; });
   };
 
-  // the layer behind the text paints quote chips
-  const fk = useRef<HTMLDivElement>(null);
-  const paintBk = () => { const el = field.current?.el(); if (!el) return; for (const b of [bk.current, fk.current]) if (b) b.scrollTop = el.scrollTop; };
-  useEffect(paintBk);
-  // the textarea also scrolls on its own (the wheel, typing past the bottom, a motion revealing the cursor): the layer follows
-  useEffect(() => { const el = field.current?.el(); if (!el) return; el.addEventListener('scroll', paintBk); return () => el.removeEventListener('scroll', paintBk); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const th = p.thread, ctx = th.ctx;
   const hasText = !!p.draft.text.trim() || p.draft.images.length > 0;
   return (
@@ -394,18 +388,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         ))}</div>
       )}
       <div className="taw" ref={taw} onMouseUp={onTawUp}>
-        <div ref={bk} className="bk" aria-hidden="true">{backLayer(p.draft.text, cur, hot?.i)}{'\u200b'}</div>
-        <VimField ref={field} tabId={p.tabId} value={p.draft.text} onChange={onChange} onCursor={setCur} placeholder={p.placeholder || 'Send follow-up'}
+        <CodeField ref={field} tabId={p.tabId} id={`${p.tabId}|${p.persist ?? 'edit'}`} className="cf-text" value={p.draft.text} onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
           autoFocus={p.autoFocus} onEnter={() => { if (open) return; if (ourCommand()) return; p.onSend(); }} onLeave={() => { setPop(null); p.onLeave?.(); }}
           onLeaveUp={() => p.onLeaveUp?.()} onLeaveDown={toControls} onKey={onKey} local={() => popOpen.current}
+          chips={{ re: TOK, lead: QI, hot: hot?.i ?? -1 }}
           startMode={p.startMode} onPaste={e => { const fs = clipImages(e.clipboardData); if (fs.length) { e.preventDefault(); addFiles(fs); } }} />
-        {p.draft.text.includes(TK) && <div ref={fk} className="fk" aria-hidden="true">{backLayer(p.draft.text, cur, -1, true)}{'\u200b'}</div>}
       </div>
       <div className="cf" ref={cf}>
         <IconButton icon="plus" label="Attach image · or paste one" onMouseDown={e => e.preventDefault()} onClick={() => file.current?.click()} />
         {!p.bare && <Chip icon={permRow(h, th.perm)?.icon ?? 'shield'} className={cx(permRow(h, th.perm)?.warn && 'warn')} lbl="lbl" label={permLabel(h, th.perm)} title="Permissions" onClick={e => pickPerm(e.currentTarget.getBoundingClientRect())} />}
         <span className="sp" />
-        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model)}</span><span className="lbl dim">{effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model).ultra ? ' · Ultracode' : ''}</span></>}
+        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
           onClick={e => pickModel(e.currentTarget.getBoundingClientRect())} />}
         {p.showContext && ctx != null && (
           <button type="button" className="ib" aria-label={`Context usage: ${ctx}% used`} title={`Context usage: ${ctx}% used, ${100 - ctx}% available`}
@@ -464,9 +457,17 @@ function ContextUsage({ button, ctx, tokens: tk, onClose }: { button: HTMLElemen
 // left / right in either mode; a row of its own: j past the last model or k from the top lands on it, enter there
 // keeps the current model), and Ultracode where the model has it. A machine without the harness dims its
 // models and offers to copy the install command.
-export interface ModelChoice { h: Harness; model: string; effort: string; ultra: boolean }
+export interface ModelChoice { h: Harness; model: string; effort: string; ultra: boolean; /** ChatSend.speed; unset: the model's default */ speed?: string }
 export interface ModelTarget { groups: Harness[]; machine?: string; value(): ModelChoice; set(v: ModelChoice): void }
-type Row = { k: 'model'; h: Harness; id: string } | { k: 'install'; h: Harness } | { k: 'ultra' } | { k: 'effort' };
+type Row = { k: 'model'; h: Harness; id: string } | { k: 'install'; h: Harness } | { k: 'ultra' } | { k: 'speed'; id: string } | { k: 'effort' };
+
+/** The speed tier a model runs at: the one set, else the model's default; undefined at standard speed. */
+const speedIn = (d: ModelDef, speed?: string) => { const s = speed ?? d.speed; return d.speeds?.find(x => x.id === s); };
+/** The chip's note for a faster tier: ' · Fast' (Claude Code's "Fast mode" shortened, as Ultracode is). */
+const speedTag = (d: ModelDef, speed?: string) => { const x = speedIn(d, speed); return x ? ' · ' + x.label.replace(/ mode$/, '') : ''; };
+/** The speed to keep on a model change: the same tier if the new model has it; a faster tier it lacks drops to
+ *  standard (so the harness doesn't keep running one the model can't); otherwise the new model's default. */
+const speedFor = (d: ModelDef, speed?: string) => (!speed || d.speeds?.some(x => x.id === speed) ? speed : speed === STANDARD_SPEED ? undefined : STANDARD_SPEED);
 
 export function openModelPicker(anchor: DOMRect, target: ModelTarget) {
   openLayer(close => <ModelPicker anchor={anchor} target={target} close={close} />);
@@ -519,6 +520,9 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
     if (es.length) out.push({ label: 'Effort', block: <EffortTrack stops={es.map(e => effortLabel(e))} i={ei} onTo={effortTo} preview={!!pv} />, data: { k: 'effort' }, pin: true });
     else if (anyEfforts.length) out.push({ label: 'Effort', block: <EffortTrack stops={anyEfforts.map(e => effortLabel(e))} i={-1} onTo={() => {}} none={`${shown.label} has no effort levels`} />, data: { k: 'effort' }, pin: true, dis: true });
     if (shown.ultra) out.push({ label: 'Ultracode', right: <span className={cx('sw', v.ultra && 'on')} />, data: { k: 'ultra' }, pin: true });
+    // the model's faster tiers, a switch each (one at most is on); like Ultracode, the picked model's state
+    const on = speedIn(shown, pv ? speedFor(shown, v.speed) : v.speed)?.id;
+    for (const x of shown.speeds ?? []) out.push({ label: x.label, hint: x.hint, right: <span className={cx('sw', on === x.id && 'on')} />, data: { k: 'speed', id: x.id }, pin: true });
     return out;
   }, [v, pv, ...opts]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -529,9 +533,10 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
         const r = it.data; if (!r) return;
         if (r.k === 'install') { void navigator.clipboard?.writeText(INSTALL[r.h]).catch(() => {}); toast(`Copied ${INSTALL[r.h]}`, { icon: 'copy' }); return; }
         if (r.k === 'ultra') { if (def.ultra) put({ ...cur.current, ultra: !cur.current.ultra }); return; }
+        if (r.k === 'speed') { if (def.speeds?.some(x => x.id === r.id)) put({ ...cur.current, speed: speedIn(def, cur.current.speed)?.id === r.id ? STANDARD_SPEED : r.id }); return; }
         if (r.k === 'effort') return;   // enter on the effort row: the current model and effort stand (h / l already set it)
         const d = modelDef(r.h, r.id, target.machine), p = pvRef.current;
-        put({ h: r.h, model: r.id, effort: p && p.h === r.h && p.id === r.id ? p.effort : snapEffort(cur.current.effort, d), ultra: d.ultra ? cur.current.ultra : false });
+        put({ h: r.h, model: r.id, effort: p && p.h === r.h && p.id === r.id ? p.effort : snapEffort(cur.current.effort, d), ultra: d.ultra ? cur.current.ultra : false, speed: speedFor(d, cur.current.speed) });
         setPv(null);
       }} />
   );
@@ -570,16 +575,3 @@ export function clipImages(dt: DataTransfer | null): File[] {
   return out;
 }
 
-/** The composer of a subagent the harness takes no messages for: the same shape, grayed out, saying why. */
-export function LockedComposer({ note }: { note: string }) {
-  return (
-    <div className="comp locked" aria-disabled="true" title={note}>
-      <div className="taw"><textarea disabled rows={1} placeholder={note} aria-label={note} /></div>
-      <div className="cf">
-        <IconButton icon="plus" label="Attach image" disabled tabIndex={-1} />
-        <span className="sp" />
-        <SendButton disabled tabIndex={-1} />
-      </div>
-    </div>
-  );
-}

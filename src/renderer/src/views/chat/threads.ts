@@ -58,7 +58,7 @@ const addThread = (t: ThreadMeta) => update(s => { if (!s.threads.some(x => x.id
 /** A side chat about the reply `at`: a real fork, kept with its thread (G8). */
 export async function newSide(th: ThreadMeta, at?: string, title?: string): Promise<string> {
   const sc = await api.threads.create({ harness: th.harness, machine: th.machine, dir: th.dir, model: th.model, effort: th.effort, perm: th.perm, view: 'chat', side: true, parent: { id: th.id, at } });
-  const named = title ? await api.threads.update(sc.id, { title }) : sc;
+  const named = title ? await api.threads.update(sc.id, { title, named: true }) : sc;
   addThread({ ...named, side: true, parent: named.parent || { id: th.id, at } });
   return sc.id;
 }
@@ -85,7 +85,7 @@ export function chooseSide(th: ThreadMeta, anchor: DOMRect, at: string | undefin
     const sc = thread(id); if (!sc) return;
     openMenu<string>({ ...placement, className: 'composer-menu', search: { prefix: 'Rename', placeholder: 'Side chat name', value: sc.title },
       items: q => [{ label: q.trim() || sc.title, icon: createElement(Icon, { name: 'chat' }), data: q.trim() }],
-      onPick: (_, q) => { if (q.trim()) void api.threads.update(sc.id, { title: q.trim() }); } });
+      onPick: (_, q) => { if (q.trim()) void api.threads.update(sc.id, { title: q.trim(), named: true }); } });
     // the old name selected, so typing replaces it
     requestAnimationFrame(() => { const i = document.querySelector<HTMLInputElement>('.menu:last-of-type .m-s input'); i?.select(); });
   };
@@ -171,16 +171,20 @@ export function quoteSelection(side: boolean): boolean {
   const threadId = lt?.thread || allTabs(ws()).find(x => x.tab.id === tabId)?.tab.thread || quoteTarget()?.thread;
   lt?.reader().clear(); s.removeAllRanges();
   const q: Quote = { id: 'q' + Date.now(), text, src: key, ...(src && src.contains(r.endContainer) ? offsetsIn(src, r) : {}) };
+  const th = thread(threadId), kind = allTabs(ws()).find(x => x.tab.id === tabId)?.tab.kind;
+  // Add to Chat goes to the thread itself: from a side chat or a subagent popup, the parent thread's composer
   if (!side) {
-    if (lt) quoteToTab(tabId, q);
+    if (th?.side && th.parent) quoteInto(th.parent.id, q);
+    else if (lt && kind !== 'sub') quoteToTab(tabId, q);
     else if (threadId) quoteInto(threadId, q);
     else { toast('Open a thread first'); return true; }
     return true;
   }
-  const th = thread(threadId); if (!th) { toast('Open a thread first'); return true; }
-  const main = th.side && th.parent ? thread(th.parent.id) || th : th;
+  if (!th) { toast('Open a thread first'); return true; }
+  // Add to Side Chat in a side chat is this side chat; elsewhere it picks one of the thread's (or a new one)
+  if (th.side) { if (lt) quoteToTab(tabId, q); return true; }
   const at = /^ev:[^:]+:(.+)$/.exec(key)?.[1];
   const rect = r.getBoundingClientRect();
-  chooseSide(main, rect, at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
+  chooseSide(th, rect, at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
   return true;
 }

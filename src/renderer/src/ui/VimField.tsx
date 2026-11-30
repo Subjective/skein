@@ -13,7 +13,7 @@ import { init, opPending, setText, step, tokAt, typed, vrange, type Effect, type
 import { opCursor } from './opcursor';
 import { S, toast, update } from '../state/store';
 import { cx } from './primitives';
-import { revealCaret } from './caret';
+import { caretBox, posAt, revealCaret } from './caret';
 
 export interface VimFieldHandle { focus(insert?: boolean): void; set(text: string, pos?: number): void; state(): TextState; el(): HTMLTextAreaElement | null; /** Put the cursor at an offset, in NORMAL or with a VISUAL selection (a reader handing over to the editor). */ at(pos: number, vis?: { anchor: number; mode: 'VISUAL' | 'V-LINE' }): void }
 
@@ -45,7 +45,13 @@ export interface VimFieldProps {
   onCursor?: (c: { hollow: number; vcur: number; op?: boolean } | null) => void;
 }
 
-const history = new Map<string, { text: string; undo: TextState['undo']; redo: TextState['redo'] }>();
+// A field's text state outlives a remount (a split, a tab moved or popped out, the view switched), per tab: its undo
+// history, and NORMAL, so coming back to a tab never switches it to INSERT on its own. `live` holds the mounted fields,
+// because a remount renders the new field before the old one unmounts; `history` the ones that went away.
+const live = new Map<string, Set<{ current: TextState }>>();
+const history = new Map<string, TextState>();
+/** A tab's field starts over (the launcher became a brand-new thread, whose composer opens in INSERT). */
+export const forgetField = (tabId: string) => { live.delete(tabId); history.delete(tabId); };
 
 // The last mousedown anywhere (capture), so a field focused because of a click elsewhere (a sidebar row opening a
 // thread) can tell it was the mouse, not the keys.
@@ -55,16 +61,21 @@ if (typeof document !== 'undefined') document.addEventListener('mousedown', e =>
 export const recentMouse = (ms = 500): Element | null => (Date.now() - down.at < ms ? down.on : null);
 /** A mousedown on any of these keeps a typing field in INSERT (the mockup's app.js 2038: fields, menus, dialogs, the
  *  composer and its controls, the edit box, the quote bar); terminals and pages keep their own keys (rule 11). */
-const KEEPS = '[data-input], input, textarea, select, [contenteditable], .menu, .scrim, .comp, .newp, .m-edit, .seltb, .xterm, webview, iframe';
+export const KEEPS = '[data-input], input, textarea, select, [contenteditable], .menu, .scrim, .comp, .newp, .m-edit, .seltb, .xterm, webview, iframe';
 
 export const VimField = forwardRef<VimFieldHandle, VimFieldProps>(function VimField(p, handle) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const st = useRef<TextState>(null as unknown as TextState);
-  if (!st.current) {   // undo history outlives a remount (tab moved, popped out, view switched), per field
-    const kept = history.get(p.tabId), fresh = init(p.value, p.startMode || 'INSERT');
-    st.current = kept && kept.text === p.value ? { ...fresh, undo: kept.undo, redo: kept.redo } : fresh;
+  if (!st.current) {
+    const kept = [...(live.get(p.tabId) || [])].map(r => r.current).find(k => k.text === p.value) ?? history.get(p.tabId);
+    const same = kept && kept.text === p.value ? kept : undefined;
+    const fresh = init(p.value, same && same.mode !== 'INSERT' ? 'NORMAL' : p.startMode || 'INSERT');   // a selection comes back as NORMAL
+    st.current = same ? { ...fresh, undo: same.undo, redo: same.redo } : fresh;
   }
-  useEffect(() => () => { history.set(props.current.tabId, { text: st.current.text, undo: st.current.undo, redo: st.current.redo }); }, []);
+  useEffect(() => {
+    const id = props.current.tabId, set = live.get(id) || new Set(); set.add(st); live.set(id, set);
+    return () => { set.delete(st); if (!set.size && live.get(id) === set) live.delete(id); history.set(id, st.current); };
+  }, []);
   const props = useRef(p); props.current = p;
   const first = useRef(p.value);
 
@@ -123,6 +134,20 @@ export const VimField = forwardRef<VimFieldHandle, VimFieldProps>(function VimFi
     }
   };
 
+  /** ctrl-d / ctrl-u (NORMAL, VISUAL): as in Vim, the draft scrolls half the field's height and the cursor goes as
+   *  far, keeping its place in the field; where it can't scroll (a short draft, or its end) the cursor makes up the
+   *  rest. Measured on screen lines, so a long wrapped paragraph pages like any other text. */
+  const half = (d: number) => {
+    const el = ta.current, s = st.current; if (!el) return;
+    const by = Math.round(el.clientHeight / 2), from = caretBox(el, s.pos), before = el.scrollTop;
+    el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, before + d * by));
+    const y = from.top + from.height / 2 + d * by - (el.scrollTop - before);   // where the cursor's line goes, on screen
+    let pos = posAt(el, from.left, y);
+    if (s.mode === 'NORMAL' && s.text[pos] === '\n' && pos > 0 && s.text[pos - 1] !== '\n') pos--;   // NORMAL sits on a character
+    const tok = tokAt(s.text, pos); if (tok) pos = tok[0];
+    apply({ ...s, pos, pending: '', col: undefined }, []);
+  };
+
   const surface: Surface = {
     kind: 'field',
     mode: () => (S.settings.vim ? st.current.mode : 'INSERT'),
@@ -135,6 +160,7 @@ export const VimField = forwardRef<VimFieldHandle, VimFieldProps>(function VimFi
         if (k === 'esc') { if (!vim) { props.current.onLeave?.(); return true; } const r = step(s, 'esc'); apply(r.s, r.fx); return true; }
         return false;
       }
+      if ((k === 'ctrl-d' || k === 'ctrl-u') && /^\d*$/.test(s.pending)) { half(k === 'ctrl-d' ? 1 : -1); return true; }
       // one register for every field (input/register); p / P with it empty put the system clipboard
       const shared = getReg();
       const before = { ...s, reg: shared };

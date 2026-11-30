@@ -501,7 +501,26 @@ test('sidebar: a click gives it the keys, the view toggle says click to switch, 
   await p.locator('.pane').first().click({ position: { x: 300, y: 300 } });
   assert.equal(await p.evaluate(() => window.__skein.S.sideFocus), false);
   assert.match(await p.locator('#side .s-top button').nth(2).getAttribute('title'), /click to switch/);
-  assert.equal(await p.locator('#side .s-arch').count(), 1);
+  assert.equal(await p.locator('#side .s-h', { hasText: 'Archived' }).count(), 1);
+});
+
+test('sidebar: Archived is a section heading like the rest: folded at first, reached and opened with the keys', async p => {
+  await p.evaluate(() => window.__skein.api.threads.update('t4', { archived: true }));
+  await p.waitForFunction(() => window.__skein.S.threads.find(t => t.id === 't4').archived); await settle(p);
+  const head = p.locator('#side .s-h', { hasText: 'Archived' });
+  assert.match(await head.getAttribute('class'), /\bshut\b/, 'folded at first');
+  const look = e => { const c = getComputedStyle(e); return [c.paddingLeft, c.fontSize, c.color, c.height].join(); };
+  assert.equal(await head.evaluate(look), await p.locator('#side .s-h').first().evaluate(look), 'styled like the other headings');
+  assert.equal(await head.evaluate(e => e.firstElementChild.textContent), 'Archived', 'the label leads, the chevron trails');
+  await head.click(); await settle(p);
+  await keys(p, 'G');
+  assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), 't4', 'G reaches the archived thread once it is open');
+  await keys(p, 'h');
+  assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), 'fold:h:archived', 'h goes up to its heading');
+  await keys(p, 'h');
+  assert.match(await head.getAttribute('class'), /\bshut\b/, 'h again folds it');
+  await keys(p, 'l');
+  assert.doesNotMatch(await head.getAttribute('class'), /\bshut\b/, 'l opens it');
 });
 
 test('new thread: machine and folder menus open above their chips; the folder is the shared folder field', async p => {
@@ -755,7 +774,7 @@ test('stepping tabs keeps the mode: H / L land in NORMAL even on a composer left
   assert.equal(await p.locator('.pane .tb .tab').count(), 3);
   // every composer left in INSERT: type in each, then leave it with the leader's tab key, which works while typing
   await p.locator('.pane .tb .tab', { hasText: 'Fix session-restore race' }).click(); await settle(p, 300);
-  await p.locator('.pane.focus .comp textarea:visible').first().click();
+  await p.locator('.pane.focus .comp .cm-content:visible').first().click();
   for (let i = 0; i < 3; i++) {
     await p.keyboard.type('draft ');
     assert.equal(await mode(p), 'INSERT');
@@ -770,6 +789,27 @@ test('stepping tabs keeps the mode: H / L land in NORMAL even on a composer left
   await keys(p, 'i'); assert.equal(await mode(p), 'INSERT', 'i types into the composer');
 });
 
+for (const [os, prev, next] of [['mac', 'Meta+Shift+BracketLeft', 'Meta+Shift+BracketRight'], ['win', 'Control+PageUp', 'Control+PageDown']]) test(`tab keys (${os}): ${prev} / ${next} step tabs like H / L, from NORMAL and while typing`, async p => {
+  const side = t => p.locator('#side').getByText(t, { exact: true }).first().click().then(() => settle(p, 600));
+  const plus = () => p.locator('.pane [aria-label="New tab"]').first().click().then(() => settle(p, 400));
+  await side('Fix session-restore race'); await plus(); await side('Tidy PowerShell profile');
+  const on = () => p.locator('.pane .tb .tab.on').innerText();
+  assert.equal(await on(), 'Tidy PowerShell profile');
+  await keys(p, 'Escape'); assert.equal(await mode(p), 'NORMAL');
+  await keys(p, prev); await settle(p, 500);
+  assert.equal(await on(), 'Fix session-restore race', `${prev} from NORMAL`);
+  await keys(p, next); await settle(p, 500);
+  assert.equal(await on(), 'Tidy PowerShell profile', `${next} from NORMAL`);
+  // while typing: the chord switches tabs and types nothing
+  await p.locator('.pane.focus .comp .cm-content:visible').first().click();
+  await p.keyboard.type('draft'); assert.equal(await mode(p), 'INSERT');
+  await keys(p, prev); await settle(p, 500);
+  assert.equal(await on(), 'Fix session-restore race', `${prev} from INSERT`);
+  await keys(p, next); await settle(p, 500);
+  assert.equal(await on(), 'Tidy PowerShell profile', `${next} from INSERT`);
+  assert.equal(await p.locator('.pane.focus .comp .cm-content:visible').first().innerText(), 'draft', 'nothing typed into the draft');
+}, { os });
+
 test('i on a new-thread tab reached by L from a file left in its editor: the composer takes the keys and i types', async p => {
   // the file's editor keeps the focus while its tab hides; the new tab must take it, or i reaches no field (Josh, 2026-11-23)
   await keys(p, 'Escape'); await keys(p, 'Control+p'); await settle(p, 300);
@@ -783,5 +823,18 @@ test('i on a new-thread tab reached by L from a file left in its editor: the com
   assert.equal(await mode(p), 'NORMAL');
   await keys(p, 'i'); assert.equal(await mode(p), 'INSERT');
   await p.keyboard.type('hey');
-  assert.equal(await p.locator('.pane.focus .comp textarea:visible').first().inputValue(), 'hey');
+  assert.equal(await p.locator('.pane.focus .comp .cm-content:visible').first().inputValue(), 'hey');
+});
+
+test('sidebar from a new-thread tab: alt-h shows a cursor at once and the composer lets go; esc gives it back in NORMAL', async p => {
+  await keys(p, 'Escape'); await settle(p);
+  assert.equal(await mode(p), 'NORMAL');
+  await keys(p, 'Alt+h'); await settle(p);
+  assert.deepEqual(await p.$$eval('#side .cur', es => es.map(e => e.textContent.trim())), ['New thread'], 'one cursor in the sidebar, on its first row');
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.comp') != null), false, 'the composer does not keep its cursor');
+  await keys(p, 'j'); await settle(p);
+  assert.match(await p.$eval('#side .cur', e => e.textContent), /Pinned/, 'j goes on from there');
+  await keys(p, 'Escape'); await settle(p, 200);
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.comp') != null), true, 'the composer has the keys again');
+  assert.equal(await mode(p), 'NORMAL');
 });

@@ -1,7 +1,7 @@
 # Skein: how Vim mode works
 
 One model for every part of the app, so a key means the same thing wherever you are.
-This is the reference for the mockup ([mockups/](../mockups/)) and for the Electron build.
+This is the reference for the app.
 
 ## 1. Five kinds of surface
 
@@ -89,7 +89,9 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     keys belong to the program (rule 11).
 15. **Leaving and coming back keeps your place.** Opening a popup remembers where the keyboard was in the
     pane (the reading cursor, or the composer's mode and position). Closing the popup, or `ctrl-o`, puts it
-    back there; `ctrl-i` returns to where you were in the popup.
+    back there; `ctrl-i` returns to where you were in the popup. The same holds coming back to a chat from the sidebar
+    or another pane: a reading cursor comes back where it was (the composer keeps its own mode and caret). Stepping
+    tabs with `H` / `L` still carries the mode you came from, and opening a thread again starts it ready to type.
 16. **A row of buttons can stand in for a field.** Where a pane has nothing to type into (the chat view of a
     Claude Code thread its terminal is driving, the terminal of one that is still waiting to open, a failed
     upload, an SSH dialog's buttons) the row takes the keys: `h` / `l` move, `enter` presses, `esc` presses its
@@ -156,12 +158,12 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 
 | Surface | Kind | Opens in | Notes |
 |---|---|---|---|
-| Composer, edit box | Field | INSERT | `enter` sends from INSERT or NORMAL. While a turn runs `enter` queues and `mod-enter` steers (Settings swaps them); after a stop, `enter` with nothing typed continues a Codex turn |
+| Composer, edit box | Field (the code editor, rule 23) | INSERT | The same CodeMirror Vim as an open file, so motions, text objects, operators, `.` and registers behave as there. `enter` sends from INSERT or NORMAL. While a turn runs `enter` queues and `mod-enter` steers (Settings swaps them); after a stop, `enter` with nothing typed continues a Codex turn |
 | Queued messages (above the composer) | List | NORMAL | `k` from the composer's first line lands on the last row; `j` / `k` move (`gg` / `G`), `j` past the last row is the composer, `k` past the first reads the thread. `h` / `l` ring the row's buttons and `enter` / `space` press (Steer first); `s` steers (Send now when idle), `x` / `dd` delete (Undo in the toast), `e` / `i` / `a` / `c` edit in place (`enter` saves, `esc` `esc` keeps it), `K` / `J` move the row, `.` opens ⋯, `r` resumes a queue a stop paused |
 | Terminal (TUI or shell) | Terminal | TERMINAL | rule 11; leader `[` for its scrollback |
 | Mirror bar, handoff card, upload error, SSH dialog buttons, move dialog | List (one row) | NORMAL | rule 16 |
 | SSH sign-in (passphrase, code) | Field | INSERT | `enter` connects; `esc` NORMAL on the buttons, `esc` again cancels |
-| Composer controls (attach, permissions, model, send; machine, directory) | List | NORMAL | `j` from the text's last line; `h` `l` along, `enter` presses, `k` back to the text |
+| Composer controls (attach, permissions, model, send; machine, directory) | List | NORMAL | `j` from the text's last line; `h` `l` along, `enter` presses (a menu it opens closes back onto the same control, and an edit box stays open), `k` back to the text |
 | Menu search field | Field | INSERT (NORMAL in menus that open on a pick, like a folder's crumbs) | Typing filters the list. In composer menus, moving the pointer over a result selects it (other menus keep the keyboard's selection under the pointer). Arrow keys continue from that result and Enter or Tab opens it; in NORMAL `space` picks and leaves the menu open; `ctrl-h` / `ctrl-l` are left / right. With nothing to pick, a menu without a search field closes and lets the key through. In NORMAL the field keeps its cursor and is a Field wherever that does not clash with the list: `j` `k` `gg` `G` (with counts) move the list, `enter` picks, `q` / `esc` close; `h` `l` `w` `b` `e` `0` `$` move the field's cursor, `x` `dw` `D` `C` `~` `p` `u` edit it, `i` `a` `I` `A` (and `/`) type again. A menu's own keys come first: a folder field's `h` / `l` go up and into folders, the workspace list's `d` closes a workspace. A menu without a search field keeps `h` / `l` for its items' values (the model picker's effort, rule 3) and `l` picks. |
 | Model picker | Field + list | INSERT | A menu search field over the models. The effort track is a row of its own: `j` past the last model and `k` from the top (wrapping) land on it, and it shows the hovered-row highlight; there `h` / `l` change the effort and `j` / `k` move off it. `h` / `l` (and left / right while typing) change the effort from any row too. `enter` on any row, the effort row included, picks the highlighted model (on the effort row, the current one) with the current effort and closes. The pointer works the track as before (click or drag a stop). |
 | Side chat or subagent popup | Field | INSERT | opens ready to type into its composer |
@@ -176,11 +178,12 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 | Folder fields (workspace menu, a machine's +, a new thread's directory) | List + Field | INSERT | known folders and the machines to browse; type a path (`~/...`, `/...`, or in the workspace menu `machine:~/...`) to list that folder; `tab` (or `l` / right in NORMAL) goes into the folder under the cursor (on a row with nothing to go into, `tab` moves on), `h` back up, `enter` chooses it |
 | Sidebar | List (a pane) | NORMAL | leader `h` / `alt-h` from the leftmost pane focuses it (opening it if hidden); `j` `k` move over sections, projects and threads; `h` / `l` fold and unfold (`h` on a thread goes to its project); `enter` / `o` opens in the last pane, `shift-enter` / `O` in a split; `c` new thread in the project, `p` pin, `x` archive, `m` move to another project or machine (a menu of projects on every machine plus Other folder…, then a confirm dialog whose buttons are a row, rule 16; the mouse drags the row onto a project or a machine heading); `l`, leader `l` or `esc` back to the panes. A click in the sidebar gives it the keys (opening a thread hands them to the thread); a click in the panes takes them back. In app NORMAL with nothing to type into, `j` / `k` (and the arrows) move its cursor among threads without focusing it and `enter` / `o` (`O` in a split) open the thread there, as the mockup; a chat's own app-NORMAL keys (`k` reader, `enter` composer, `y` / `n`) come first. Switching workspace clears the cursor |
 | Workspaces (a whole layout per project) | Layout | any | `ctrl-tab` most recent first, release to switch; leader `w` or `:workspace` to search, create, rename (`r`), close (`d`) |
+| Where the tab runs (status bar) | List (a popup) | any | leader `g` or `:branch` opens the branch picker above the status bar's branch (type to filter or to name a new branch; `:branch name` switches or creates straight away); leader `m` or `:moveto` opens the thread's move menu above its machine and folder, as `m` in the sidebar. A click on either opens the same popup. On a new thread's page leader `g` opens its branch chip's picker instead, whose first row starts the thread in a new worktree |
 | Panes, tabs, popups | Layout | any | `\|` `\` split, `H` `L` tabs, `g t` / `g T` tabs, `g v` chat or terminal, `/` the palette, leader for the rest: `o` focuses each popup in turn then the panes, `d` docks the focused popup as a tab, `r` rotates the split, `<` `>` resize side by side and `+` `-` stacked, `esc` reads a terminal's scrollback (elsewhere: NORMAL), `space` NORMAL. `ctrl-w` in NORMAL arms the leader (`ctrl-w v`, `ctrl-w q` ...); `:only` has no default key. `ctrl-o` from a popup goes back to the pane it came from, leaving it open; `ctrl-i` goes forward to that same popup |
 
 ## 5. Keyboard by OS
 
-One table, read by the input layer before anything else (`mockups/platform.js`, `?os=mac|win` in the mockup).
+One table, read by the input layer before anything else (`src/renderer/src/input/platform.ts`).
 
 | Kind of key | Windows | Mac | Why |
 |---|---|---|---|
@@ -188,6 +191,7 @@ One table, read by the input layer before anything else (`mockups/platform.js`, 
 | Vim's own ctrl keys: jump list, window prefix, list movement | `ctrl-o` `ctrl-i` `ctrl-w` `ctrl-n/p/j/k` | `⌃O` `⌃I` `⌃W` `⌃N/P/J/K` | they are Vim keys, not app shortcuts; cmd-w keeps its Mac meaning (close tab) |
 | Leader | `ctrl-space` | `⌃Space` | macOS can claim ⌃Space for input sources; Settings offers `ctrl-\` instead |
 | Pane focus | `alt-h/j/k/l` | `⌥H/J/K/L` | read by physical key (`e.code`), since ⌥H types ˙ |
+| Tabs (as well as `H` `L`, in every mode) | `ctrl-pageup` `ctrl-pagedown` | `⌘⇧[` `⌘⇧]` | each OS's usual tab keys; not `ctrl-tab` on Windows, which is the workspace switcher |
 | Workspaces | `ctrl-tab` | `⌃Tab` | |
 | Sidebar | leader `b` | leader `b`, `⌘B` | `⌘B` as in Codex and Cursor; not `ctrl-b` on Windows, which is Vim's page up |
 
@@ -199,7 +203,7 @@ The Electron build must also drop the default menu accelerators that would swall
 - **Search in the chat transcript matches within one run of text.** A phrase split by formatting (inline code,
   bold, a link) is not found as a whole; each part is.
 - **Search is literal.** No regular expressions, no `*` / `#` (search for the word under the cursor), no `:s`.
-- **One register outside the code editor.** Composers and other fields have no named registers, no explicit `"+` / `"*`, and `p` in VISUAL does not replace the selection; the code editor (an open file) has all of these, as Vim does. Moving the composer and the edit box onto the code editor is the next step.
+- **One register outside the code editor.** The small fields (a menu's search, a dialog, the queue's edit row) have no named registers, no explicit `"+` / `"*`, and `p` in VISUAL does not replace the selection; the code editor has all of these, as Vim does, and every composer and the edit box are the code editor.
 - **Counts stop at the edges they knew before**: `5j` past a reader's last line goes to the field below (rule 7)
   like `j` does, and a count before `G` in the chat transcript is ignored.
 - **App NORMAL `k` in a chat** enters the transcript reader (and `enter` goes back to the composer), so there only

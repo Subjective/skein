@@ -5,27 +5,29 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Density, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
+import type { KeyLike } from '../../input/keys';
 import { registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
 import { machine, S, thread, toast, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Dot, Icon, Spinner } from '../../ui/primitives';
-import { harnessName, setSubNames } from '../../shell/meta';
-import { openMenu, setSetting } from '../../shell/overlays';
-import { clipImages, Composer, LockedComposer, type ComposerHandle } from './Composer';
+import { canBranch, harnessName, setSubNames } from '../../shell/meta';
+import { dispatchKey } from '../../shell/keyboard';
+import { openMenu, openPalette, setSetting } from '../../shell/overlays';
+import { clipImages, Composer, type ComposerHandle } from './Composer';
 import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
-import { fixError, Transcript, type TranscriptCtx } from './Transcript';
+import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
-import { answer as answerReq, blank, bump, log, outgoing, pending, rewindTo, saveDraft, startChat, tabChat, tokenOf, ultraFor, useChat, type Draft } from './state';
+import { answer as answerReq, blank, bump, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
 import { QueueTray, type QueueTrayHandle } from './QueueTray';
-import { chooseSide, forkAt, newSide, openSide, openSub, quoteInto, quoteToTab, registerChatTab, subList } from './threads';
+import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
 import { rawAt } from './markdown';
 import { chatLink, OS_OPENS } from './links';
-import { openFile as openFileAt, splitClick } from '../tools/open';
+import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
 import { recentMouse } from '../../ui/VimField';
 import './chat.css';
 
@@ -191,13 +193,21 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
 
   // focus follows the pane: a newly focused chat types into its composer (side chats and subagents open in INSERT)
   const wasFocused = useRef(false);
+  /** The reader had the keys when something else took them: closing an overlay (a menu, the palette, file search, the
+   *  keyboard sheet, rule 15), or coming back from the sidebar or another pane, puts the reading cursor back where it
+   *  was rather than handing the keys to the composer. Not after H / L (stepping tabs carries the mode you came from),
+   *  a click (it places the keys itself) or opening the thread again (it opens ready to type). */
+  const readingUnder = useRef<false | 'layer' | 'away'>(false);
   useLayoutEffect(() => {
     // back to the thread from a side chat's anchor line comes up in NORMAL (the mockup's D3); a thread opened from
     // the sidebar still opens ready to type (VIM-MODEL: the composer is a Field, INSERT). Stepping tabs with H / L
     // never changes the mode: the composer takes the keys in NORMAL
     const by = recentMouse(), listed = !!by?.closest?.('.sc-anchor');
-    if (focused && !wasFocused.current && !reader.on && qref.current == null) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
+    const u = readingUnder.current, back = u === 'layer' || (u === 'away' && !by && A.steppedInsert() === undefined && !A.justOpened()); if (focused) readingUnder.current = false;
+    const onRow = !!(composer.current?.onControls() || editor.current?.onControls());   // its menu closed: the row keeps the keys
+    if (focused && !wasFocused.current && !reader.on && qref.current == null && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
     if (!focused && wasFocused.current) {
+      readingUnder.current = reader.on && (S.layers.length ? 'layer' : 'away');
       const el = document.activeElement as HTMLElement | null;
       if (el && scroller.current?.parentElement?.contains(el)) el.blur();
       reader.clear();
@@ -215,11 +225,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // while a turn runs, enter queues (or steers, by the setting) and mod-enter does the other; subagents only steer
   const send = (alt?: boolean) => {
     const d = tc.draft, text = outgoing(d);
-    if (!text && !d.images.length) { if (canContinue) { stick.current = true; void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...ultraFor(th) }); } return; }
+    if (!text && !d.images.length) { if (canContinue) { stick.current = true; void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) }); } return; }
     stick.current = true;
     const queue = running && t.kind !== 'sub' && ((S.settings.followUp ?? 'queue') === 'queue') !== !!alt;
     const sent = t.kind === 'sub' ? api.chat.send(th.id, { text, images: d.images, sub: t.sub })
-      : api.chat.send(th.id, { text, images: d.images, model: th.model, effort: th.effort, perm: th.perm, ...ultraFor(th), ...(queue ? { queue } : {}) });
+      : api.chat.send(th.id, { text, images: d.images, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th), ...(queue ? { queue } : {}) });
     // refused (the terminal is mid-turn, another process has the thread): the message comes back to the composer
     void sent.catch(e => {
       if (!outgoing(tc.draft) && !tc.draft.images.length) { tc.draft = d; bump(); }
@@ -254,7 +264,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     openMenu<() => void>({ anchor, place: 'top-end', items: [
       { label: 'Edit message', icon: <Icon name="pencil" />, kbd: 'e', data: () => requestAnimationFrame(() => tray.current?.edit(id)) },
       { label: 'Move to top', icon: <Icon name="up" />, dis: i === 0, data: () => void api.chat.orderQueue(th.id, [id, ...queue.filter(x => x.id !== id).map(x => x.id)]) },
-      { label: 'Open in side chat', icon: <Icon name="chat" />, dis: !!th.side, data: () => void newSide(th, lastText()).then(sid => { void api.chat.dropQueued(th.id, id); openSide(sid); void api.chat.send(sid, { text: m.text, images: m.images }); }) },
+      { label: 'Open in side chat', icon: <Icon name="chat" />, dis: !!th.side || !canBranch(th.harness), data: () => void newSide(th, lastText()).then(sid => { void api.chat.dropQueued(th.id, id); openSide(sid); void api.chat.send(sid, { text: m.text, images: m.images }); }) },
       { label: steer ? 'Turn on queueing' : 'Turn off queueing', hint: steer ? 'Enter queues while a turn runs' : 'Enter steers while a turn runs', icon: <Icon name="queue" />, data: () => void setSetting({ followUp: steer ? 'queue' : 'steer' }) },
     ], onPick: it => it.data?.() });
   };
@@ -267,18 +277,31 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const e = lg.events.find(x => x.id === id); if (!e || e.t !== 'user') return;
     reader.clear();
     tc.edit = { event: id, draft: { ...blank(), text: e.text.replace(/\s+$/, ''), images: e.images || [] } }; bump();
+    // the box takes the keys a frame from now: keys typed before then (the w of c w) wait for it, then go in
+    const held: KeyLike[] = [];
+    const unhold = registerTab(t.id, { kind: 'field', mode: () => offset === undefined || insert ? 'INSERT' : 'NORMAL', local: () => true, key: (_k, ev) => { held.push(keyCopy(ev)); return true; } });
+    const replay = () => {
+      for (const ev of held) {
+        if (dispatchKey(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) continue;
+        if (ev.key.length === 1) document.execCommand('insertText', false, ev.key);   // INSERT: the field types it
+        else if (ev.key === 'Backspace') document.execCommand('delete');
+      }
+    };
     requestAnimationFrame(() => {
+      unhold();
       const f = editor.current?.field(); if (!f) return;
-      if (offset === undefined) { f.focus(true); return; }
+      if (offset === undefined) { f.focus(true); replay(); return; }
       const raw = f.state().text, at = offset;   // an offset in the raw text (rawAt)
-      if (insert) { f.focus(true); f.set(raw, Math.min(at, raw.length)); return; }
+      if (insert) { f.focus(true); f.set(raw, Math.min(at, raw.length)); replay(); return; }
       // NORMAL never rests past the end of a line (the mockup's Vim.block)
       let pos = Math.min(at, raw.length);
       if (pos > 0 && (pos === raw.length || raw[pos] === '\n') && raw[pos - 1] !== '\n') pos--;
       f.focus(false); f.set(raw, pos);
       if (key) tabSurface(t.id)?.key(key, { key, code: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
+      replay();
     });
   };
+  const keyCopy = (e: KeyLike): KeyLike => ({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey });
   // a double-click on your own message: the first click opened the edit box; the second (and a third) select the
   // word (the line) there in VISUAL instead of landing on whatever the box put under the pointer (the model chip)
   /** The raw-text offset of the character under a point in your message's text, if the point is on it. */
@@ -326,6 +349,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const cancelEdit = () => {
     const id = tc.edit?.event; tc.edit = undefined; bump();
     requestAnimationFrame(() => {
+      // you already went on to a field (the composer) in the frame the box took to close: it keeps the keys
+      const on = document.activeElement;
+      if (on?.matches('textarea, input, [contenteditable]') && !on.closest('.m-edit')) return;
       const root = read.current, el = id && root?.querySelector(`.m-user[data-ev="${CSS.escape(id)}"] .mt`);
       if (root && el) { reader.root = root; reader.at(el); } else composer.current?.focus(false);
     });
@@ -334,7 +360,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const ed = tc.edit; if (!ed) return;
     const text = outgoing(ed.draft); if (!text && !ed.draft.images.length) return;
     rewindTo(th.id, ed.event);
-    void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...ultraFor(th) });
+    void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) });
     tc.edit = undefined; bump(); stick.current = true; composer.current?.focus(true);
   };
   const laterSides = useMemo(() => {
@@ -364,6 +390,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (cmd === '/subagents') return subList(th, lg.events, anchor);
     if (cmd === '/side') return void sideFromDraft();
     if (cmd === '/sidechats') return chooseSide(th, anchor, lastText(), openSide);
+    if (cmd === '/clear' || cmd === '/new') return void A.freshThread(th);
+    if (cmd === '/diff') return openTool('changes', t);
+    if (cmd === '/resume') return openPalette();
   };
 
   // ---- reader entry from the composer: k on its first line, gg ----
@@ -390,7 +419,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     return false;
   };
 
-  const ctx: TranscriptCtx = {
+  // one object, updated in place, so the transcript's handlers stay current when it is not drawn again (transcriptDeps)
+  const ctx = Object.assign(useRef({} as TranscriptCtx).current, {
     thread: th, src: t.kind === 'sub' ? `sub:${t.sub}` : `ev:${th.id}`, main: t.kind !== 'sub' && !th.side, density,
     editing: tc.edit?.event,
     editBox: tc.edit && (
@@ -400,16 +430,16 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
         {laterSides > 0 && <div className="edit-note"><Icon name="branch" /><span>Resending keeps {laterSides === 1 ? 'the side chat' : `the ${laterSides} side chats`} from later replies, unlinked</span></div>}
       </>
     ),
-    onEdit: t.kind === 'sub' || mirror ? undefined : (id, x, y) => {
+    onEdit: t.kind === 'sub' || mirror || !canBranch(th.harness) ? undefined : (id, x, y) => {
       const own = x === undefined ? null : read.current?.querySelector(`.m-user[data-ev="${CSS.escape(id)}"] .mt`);
       startEdit(id, own ? offsetAt(own, x!, y!) : undefined, undefined, true);
     },
-    onSide: t.kind === 'sub' || th.side ? undefined : at => void newSide(th, at).then(openSide),
-    onFork: t.kind === 'sub' || th.side ? undefined : at => void forkAt(th, at),
+    onSide: t.kind === 'sub' || th.side || !canBranch(th.harness) ? undefined : at => void newSide(th, at).then(openSide),
+    onFork: t.kind === 'sub' || th.side || !canBranch(th.harness) ? undefined : at => void forkAt(th, at),
     onOpenSub: id => openSub(th, id),
     onOpenSide: id => openSide(id),
     onFix: e => fixError(th, e, () => A.setView(t, 'term')),
-  };
+  } satisfies TranscriptCtx);
 
   // the mouse (as the mockup): a click in the transcript moves the reader's cursor there (NORMAL), a drag selects
   // (VISUAL), a triple click selects lines. A click outside a message being edited cancels the edit first. A click
@@ -493,7 +523,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           )}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
-            : <Transcript events={events} c={ctx} running={!!running} since={since.current} />}
+            : <Transcript events={events} c={ctx} running={!!running} since={since.current} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
       {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}
@@ -515,7 +545,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
               : <><Button small onClick={() => A.setView(t, 'term')}>Show terminal</Button>
                 <Button small variant="primary" title="Continue here. The terminal picks up what you send when you open it again" onClick={() => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); }}>Take back</Button></>}
           </div>
-        ) : locked ? <LockedComposer note="Follow-ups aren't available for this subagent" /> : (
+        ) : locked ? null : (
           <>
           <QueueTray ref={tray} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
@@ -528,14 +558,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onLeaveUp={() => { if (toQueue()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => setQcur(null)} canContinue={canContinue} />
           </>
-        )}
-        {t.kind === 'sub' && sub && (
-          <div className="under"><span className="u" title="Subagent of this thread"><Icon name={th.harness} />{th.title}</span><span className="sp" />
-            <span className="u">{sub.status === 'running' ? <><Spinner />running{sub.dur ? ' ' + sub.dur : ''}</> : <><Icon name="check" />finished{sub.dur ? ' in ' + sub.dur : ''}</>}</span></div>
-        )}
-        {th.side && parent && (
-          <div className="under"><span className="u"><Icon name={th.harness} />{parent.title}</span><span className="sp" />
-            <Button small variant="ghost" icon="up" title="Quote the last answer into the thread's composer" onClick={() => sendToThread(th, lg.events)}>Send to thread</Button></div>
         )}
       </div></div>
       {sel && <SelBar tab={t} text={sel} onDone={() => { setSel(null); reader.clear(); }} />}
@@ -569,11 +591,3 @@ function mergeTurns(kept: ThreadEvent[], live: ThreadEvent[]): ThreadEvent[] {
   return out;
 }
 
-/** Side chat → thread: its last answer becomes a quote in the parent's composer. */
-function sendToThread(th: ThreadMeta, events: ThreadEvent[]) {
-  const last = [...events].reverse().find(e => e.t === 'text');
-  if (!last || last.t !== 'text' || !th.parent) return;
-  // the whole reply is the quote, so it points at all of that reply's text
-  const src = `ev:${th.id}:${last.id}`, el = document.querySelector(`[data-src="${src}"]`);
-  quoteInto(th.parent.id, { id: 'q' + Date.now(), text: last.text.replace(/[`*]/g, ''), src, ...(el ? { start: 0, len: (el.textContent || '').length } : {}) });
-}

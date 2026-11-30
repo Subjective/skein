@@ -1,9 +1,6 @@
-# Skein: handoff
+# Skein: decisions
 
-## What this is
-
-A desktop app (Electron) to run and view Claude Code and Codex agents, local and over SSH.
-The app is in `src/`; the interactive HTML mockup it follows is in `mockups/`. How to build: [README.md](README.md).
+The code map and the decisions behind it. Keyboard rules are in [VIM-MODEL.md](VIM-MODEL.md).
 
 ## The app (`src/`)
 
@@ -12,17 +9,19 @@ The app is in `src/`; the interactive HTML mockup it follows is in `mockups/`. H
 | `src/shared/api.ts` | The only contract between renderer and main: `SkeinApi` (request / response) and `SkeinEvent` (pushes). The preload builds `window.skein` from it. Replacing Electron (Tauri fallback) means reimplementing this transport only. |
 | `src/shared/types.ts` | Machine, ThreadMeta, ThreadEvent (normalized chat events), Settings |
 | `src/main/` | Electron shell only: window, our own menu (G3), IPC wiring. `services.ts` implements `SkeinApi` over `src/core`. |
-| `src/core/` | Node-only, no Electron: `store` (node:sqlite metadata), `machines` (local + SSH probe), `exec` (local spawn / system ssh with ControlMaster), `pty` (node-pty), `discover` (sessions in ~/.claude and ~/.codex), `threads`, `files`, `git`, `images` (inbox), `forward` (ssh port forwards for Browser tabs), `chat` (the seam for the chat drivers) |
+| `src/core/` | Node-only, no Electron: `store` (node:sqlite metadata), `machines` (local + SSH probe), `exec` (local spawn / system ssh with ControlMaster), `pty` (node-pty), `discover` (sessions the harnesses list), `threads`, `files`, `git`, `images` (inbox), `forward` (ssh port forwards for Browser tabs), `chat` (the seam for the chat drivers) |
 | `src/renderer/src/input/` | The input layer: `keys` (one key name form), `platform` (per-OS keys, `kb()`), `keymap` (commands, default bindings, vimrc), `dispatcher` (the single keydown handler), `vimtext` (the Vim engine for fields), `surfaces` (who owns the keyboard), `readerkeys` (counts and search matching every reader shares, pure), `register` (the one unnamed register, clipboard fallback) |
 | `src/renderer/src/state/` | `store` (one mutable state + version), `layout` (pane tree, pure), `actions` (what commands do) |
-| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (every editable text but code), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
+| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs, the queue's edit row), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
 | `src/renderer/src/shell/` | App frame: Sidebar, Workspace (panes, tabs, popups), StatusBar, Launcher (new tab), overlays (palette, : line, settings, keyboard sheet), commands |
 | `src/renderer/src/views/` | `terminal/` (xterm.js with WebGL and image addons, scrollback reader, image paste, Claude handoff), `chat/`, `tools/` |
-| `src/renderer/src/styles/` | `skein.css` is the mockup's stylesheet, the source of the look. `app.css` adds only what the real app needs. |
+| `build/`, `resources/icon.png` | The app icon (the drawn knot). electron-builder reads `build/icon.png` (macOS) and `build/icon.ico` (Windows); the window uses `resources/icon.png` on Windows and Linux. `build/icon-source/` holds the SVG sources: the full icon and the one-color knot, large and small (16 to 32px), as layers for Icon Composer. |
+| `src/renderer/src/styles/` | `skein.css` is the source of the look. `app.css` adds only what the real app needs. |
 
 Rules for new UI: use the `ui/` components (never hand-written buttons or menus), give the surface a kind
 (field, reader, list, terminal) and register it with `input/surfaces`, add commands to `keymap.ts` COMMANDS
 and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and the : line all see them.
+
 
 ### Decisions made during the build (2026-11-20)
 
@@ -33,11 +32,15 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - Claude Code threads get their session id up front (`--session-id`), and the terminal resumes it if the
   transcript exists, so a thread knows its session before the first turn.
 - A new thread's first prompt is passed on the TUI's command line.
-- Code is edited in CodeMirror 6 with `@replit/codemirror-vim` (experimental branch, phase 1: the open file). The
-  dispatcher keeps priority; the editor reads every other key from the DOM event (a surface may answer `'native'`),
-  so IME, keyboard layouts and Vim's own insert-mode keys work as CodeMirror intends. Phase 2 moves the composer and
-  the edit box onto it, after which `vimtext` / `VimField` remain only for one-line fields.
-- Existing sessions are discovered from `~/.claude/projects` and `~/.codex/sessions` (local only for now).
+- Code and messages are edited in CodeMirror 6 with `@replit/codemirror-vim`: the open file (`CodeEditor`) and every
+  composer, the edit box included (`CodeField`). The dispatcher keeps priority; the editor reads every other key from
+  the DOM event (a surface may answer `'native'`), so IME, keyboard layouts and Vim's own insert-mode keys work as
+  CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
+  `vimtext` / `VimField` remain for the small fields (menu search, the queue's edit row, dialogs, the vimrc editor).
+- Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
+  its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
+  Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.
+  A harness title replaces Skein's until you rename the thread in Skein.
 - Terminal copy and paste on Windows follow Windows Terminal: `ctrl-c` copies when text is selected (otherwise
   it goes to the program), `ctrl-v` and `ctrl-shift-v` paste. Every paste checks the clipboard for an image first,
   so `ctrl-v` with a screenshot pastes its inbox path (G14) the same way locally and over SSH.
@@ -131,28 +134,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
     when that machine knows it, else takes its most recent one; a machine without the harness switches the model
     and says which. A thread dropped on a machine heading with a same-named repo goes straight to the Move dialog.
   - App NORMAL `j` / `k` / `enter` / `o` drive the sidebar cursor without focusing the sidebar (`cursorKey`); a
-    chat's own app-NORMAL keys come first. The palette lists archived threads and side chats; popping a tab out
+    chat's own app-NORMAL keys come first. A held key moves the cursor only when its first press did, so holding `j`
+    to the end of a chat's reader stops there instead of running on into the sidebar. The palette lists archived threads and side chats; popping a tab out
     activates the tab before it; switching or creating a workspace clears the sidebar cursor; a dragged project
     shows its folder and name under the pointer.
 
-## Read first
-
-1. [VIM-MODEL.md](docs/VIM-MODEL.md): the rules every keyboard behaviour must follow, and its list of known gaps. Update it with any new behaviour.
-2. Open the [home scene](mockups/index.html?scene=home) in a browser. Scenes are listed by the layers button at the bottom right.
-
-## Code map (`mockups/`, plain JS, no build)
-
-| File | Holds |
-|---|---|
-| `platform.js` | `OS` (mac or win, `?os=` overrides) and `kb()`, which writes a key the way that OS does |
-| `data.js` | Mock machines, folders, models, threads (each a list of events) |
-| `app.js` | State `S`, pane tree `P`, tabs `T`, sidebar, `Menu`, workspaces `WS`, folders `Dirs`, actions `act`, scenes |
-| `keys.js` | The single keydown handler, `Vim` (composer modes), `Ctl` (composer controls), leader keys |
-| `annot.js` | `Reader` (cursor and visual mode over read-only text), `Annot` (quote a selection into a chat) |
-| `view-chat.js`, `view-terminal.js`, `view-tools.js` | The three renderings: chat, terminal, and changes / files / file / vimrc |
-| `styles.css` | Tokens, then components, then appended overrides. Later rules win. |
-
-URL parameters: `scene`, `theme=dark|light`, `side=grouped|recent`, `vim=on|off`, `os=mac|win`.
 
 ## Design decisions that are settled
 
@@ -180,6 +166,14 @@ URL parameters: `scene`, `theme=dark|light`, `side=grouped|recent`, `vim=on|off`
   (`/exit`) gives the thread back to chat. A small orange dot on the
   chat | terminal toggle marks the view that drives. **Codex** needs none of this: both views attach to one
   app-server (`codex --remote`), so both are live.
+- **Antigravity** (`agy`, Google's CLI for Gemini and other models): chat drives `agy acp`, the Agent Client
+  Protocol, one process per machine (`core/harness/agy/`). The terminal opens the same conversation with
+  `agy --conversation <id>`, in a process of its own. History is `session/load` in a second agy process, so a
+  replay never reaches a live chat; discovery is `session/list`. Models, thinking levels and modes come from the
+  answers to session calls (ACP can't list them otherwise), so pickers show the bundled list until a thread opens.
+  agy resets a resumed session's model, so the driver sets the thread's own again before the next prompt. agy can't
+  steer, fork or rewind: a message sent mid-turn waits in Skein's queue, and side chats, Fork and editing an earlier
+  message aren't offered. A thread moves between folders on its machine only.
 - **Images** (G14): chat, side chats and subagents send a structured attachment, nothing is copied. A terminal
   gets a file path: saved to `~/.skein/inbox/` locally, or uploaded to the remote's `~/.skein/inbox/` first over
   SSH (progress shows over the terminal, in the app's font), then the path is pasted and the TUI shows
@@ -195,6 +189,11 @@ URL parameters: `scene`, `theme=dark|light`, `side=grouped|recent`, `vim=on|off`
   row. In a terminal the TUI prints its own error; a crashed process shows its exit line and Restart.
 - **Missing harness** (G6): the model picker dims models a machine can't run and offers the install command;
   choosing such a machine for a new thread switches to a model it has, and says so.
+- **Fast mode**: a switch in the model picker under Ultracode, only for models the harness says have it (Claude
+  Code: ModelInfo `supportsFastMode`, sent with `applyFlagSettings({ fastMode })`, which is also the SDK's opt-in;
+  Codex: `model/list` `serviceTiers`, sent as `turn/start` `serviceTier`, `default` for standard speed). Kept per
+  thread for the session, like Ultracode; the chip adds "· Fast". If Claude Code says fast mode didn't run, the
+  thread gets one notice with the reason.
 - **Focused pane** (G11): its active tab is solid with a short underline; other panes' tabs are outlined.
 - **Narrow windows** (G10): below 900 px the sidebar hides itself and floats over the panes when opened;
   tabs that don't fit scroll inside the bar with a fade at the edge (B8).
@@ -219,6 +218,10 @@ URL parameters: `scene`, `theme=dark|light`, `side=grouped|recent`, `vim=on|off`
 - **Pane menu** (the chevron at a tab bar's right): only the active tab's thread, within this workspace: its
   side chats and subagents, then its open tabs (plus Changes / Files / Browser / Shell when not open), then pane
   actions. Other threads' tabs are left to ctrl-k.
+- **Side chat and subagent popups** (owner, 2026-11-27): no footer. The duration is in the turn's "Worked for" fold,
+  and a subagent that takes no follow-ups (Claude Code) has no composer. In a side chat the selection bar's Add to
+  Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
+  Add to Chat goes to its thread.
 - **Timeline preview**: a tick shows the message and the reply's first prose (or its first step, or Working…).
 - **The sidebar is a pane** (owner, 2026-11-20): leader h / alt-h from the leftmost pane focuses it; keys in
   VIM-MODEL section 4. A subagent popup opens in INSERT, like a side chat.
@@ -235,46 +238,32 @@ URL parameters: `scene`, `theme=dark|light`, `side=grouped|recent`, `vim=on|off`
   `/`, not only at the start. Picking one replaces just that word. `/model` and `/sidechats` mid-message take
   their word out, keep the rest of the draft, and open their picker. A word like `/usr/bin` that matches no
   command opens nothing. A terminal prompt keeps / at the start only, because the TUI owns its line.
+- **Harness commands in chat** (owner, 2026-11-26): every command the / menu lists does something in the chat.
+  The harness answers what it can (Claude Code: /compact, /context, /usage, /init, skills). Skein acts on the
+  ones a harness only answers in its terminal UI: /model, /effort, /permissions, /approvals and /plan set the
+  thread or open its picker; /clear (Claude) and /new (Codex) start a new thread with the same harness, folder
+  and settings in the same tab; /diff opens Changes; /mention starts an @; /resume opens the thread search.
+  The drivers call the harness's API for the rest: Codex /compact (`thread/compact/start`), /review
+  (`review/start`, the uncommitted changes or the words after it), /init (a prompt to write AGENTS.md, shown as
+  /init); /status for both and Claude's /mcp are answered in the chat from the SDK and app-server.
 
-## Flows to look at (scenes)
-
-`file`, `changes` (an open file and the diff) · `move` (moving a thread) · `handoff`, `mirror`, `codex` (who drives a thread) · `paste`, `pasteLocal`, `pasteSsh`, `pasteFail` (images) ·
-`reconnect`, `sshAuth`, `hostKey` (SSH) · `approvals`, `errors`, `missing` · `mac` reloads as a Mac. Resize the
-window under 900 px for the narrow layout.
+- **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
+  Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
+  and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader
+  `m` / `:moveto`. The bar shows the folder's live branch (`git` on the folder's machine, read when the tab or
+  the thread's state changes and when the window regains focus; no polling of its own), not the transcript's.
+  The mode pill and the workspace name stay as they were.
+- **New thread's branch chip** (owner, 2026-11-25): it showed a fixed "main" and toggled a worktree flag nothing
+  used. It now shows the folder's branch (hidden outside a repo) and opens the branch picker; picking a branch
+  switches the folder's checkout, as in Codex. The picker's first row, New worktree, makes the chip read "New
+  worktree from <branch>"; sending runs `git worktree add -b skein/<6 hex>` from HEAD into
+  `~/.skein/worktrees/<repo>/<name>` on the thread's machine (`core/git` addWorktree) and starts the thread there,
+  in the same subfolder. Worktrees are never removed by Skein.
 
 ## What the owner consistently asks for
 
 - Remove anything redundant or explanatory: no key hints inside menus, labels or helper sentences that an icon or the layout already conveys.
 - One behaviour everywhere. If a key or control works differently in two places, expect it to be questioned.
-- Design questions ("should X...?") want a recommendation, built into the mockup, with the trade-off stated.
+- Design questions ("should X...?") want a recommendation with the trade-off stated.
 - Reports that say what was checked and how. Scripted tests are not the same as trying it by hand; say which.
 
-## How to work on it
-
-- **Verify every change** with a scripted test in headless Edge (Chrome headless is blocked by policy):
-  replace the boot script in a copy of `index.html` (`_debug.html`), dispatch synthetic key events, write
-  results into a `<pre>`, read it back with `--dump-dom`. Screenshot when the change is visual.
-- **Pass `theme`, `side` and `vim` explicitly** in test URLs; the browser profile's localStorage leaks otherwise.
-- **Check a class name is unused before adding it.** Collisions have broken layout several times
-  (`.row`, `.col`, `.sw`, `.done`).
-- **Escapes get mangled** in shell heredocs and `node -e` (`\n`, regex classes, invisible U+2063). Write
-  patch scripts to a file, use `String.fromCharCode(10)`, and use function replacements in `String.replace`.
-- Deleting files is blocked for the agent; ask the owner. `shots/` and `screenshots/` are stale.
-
-## Not verified
-
-- Real mouse feel: tab dragging, popup drag and resize, double-click selection, hover states.
-- Real clipboard image paste; `ctrl-tab` (a browser takes it, so only the scene shows the switcher).
-- A real Mac keyboard. `?os=mac` draws the Mac chrome and reads cmd as the app modifier, but it was checked with
-  synthetic key events in headless Chromium, not by hand.
-- Whether `claude --resume` picks up an SDK session cleanly mid-way, and how long the handoff takes.
-- Assumptions for the build: xterm.js + node-pty for terminals, Claude Agent SDK and Codex app-server for
-  chat, Windows OpenSSH for SSH, and whether either harness lets you message a subagent directly.
-
-## Open
-
-- Gaps listed at the end of [VIM-MODEL.md](docs/VIM-MODEL.md) (search across formatting in chat, literal search only, one register, ...).
-- Whether `y` / `n` should answer a request from the composer or only on the request card.
-- File editing has no undo and no unsaved-changes warning. Folder browsing has no loading state.
-- Place memory covers popups only, not tab or workspace switches.
-- Closing a workspace does not confirm when shells are running in it.

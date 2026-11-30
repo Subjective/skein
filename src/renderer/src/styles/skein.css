@@ -167,11 +167,6 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .row-actions button { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--fg-3); }
 .row-actions button:hover { color: var(--fg); background: var(--active); }
 .row-actions svg.i { width: 14px; height: 14px; }
-.s-arch { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; margin-top: 10px; color: var(--fg-3); font-size: 12.500px; border-radius: 8px; cursor: pointer; }
-.s-arch.expanded .ch { transform: rotate(90deg); }
-.s-arch:hover { background: var(--hover); }
-.s-arch svg.i { width: 12px; height: 12px; }
-.s-arch span:nth-child(2) { flex: 1; }
 .s-foot { height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; }
 .mbtn { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; color: var(--fg-3); }
 .mbtn:hover { background: var(--hover); color: var(--fg); }
@@ -342,6 +337,7 @@ pre.out { margin: 3px 0 8px; padding: 8px 12px; font: var(--mono-w) 12px/1.600 v
 .appr .why { font-size: 12.500px; }
 .empty { display: grid; place-items: center; padding: 72px 0; color: var(--fg-4); }
 .empty svg.i-claude { color: var(--fg-4); }
+.empty svg.i { --brand: 0; }
 
 /* timeline: one tick per message you sent; length peaks at the reading position, or at the hovered tick */
 .ticks { position: absolute; left: 8px; top: 42%; transform: translateY(-50%); display: flex; flex-direction: column; z-index: 2; max-height: 72%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
@@ -455,6 +451,7 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .drop { display: flex; flex-direction: column; background: var(--bg); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--line-2); overflow: hidden; }
 .drop .dz { flex: 1; display: grid; place-items: center; color: var(--fg-4); }
 .drop .dz svg.i-claude { color: var(--fg-4); }
+.drop .dz svg.i { --brand: 0; }
 
 /* the side chat popup floats: no backdrop, drag by the header, close with x */
 .peek { position: absolute; z-index: 20; width: min(500px, calc(100% - 40px)); height: min(540px, calc(100% - 80px)); }
@@ -526,18 +523,18 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .appr.plan .ah { gap: 8px; }
 .appr.plan .ah .dim { font-weight: 400; font-size: 12px; }
 
-/* composer text layer: the layer behind draws the words (the textarea's own are transparent, its caret and
-   selection still show), so a quoted selection can sit among them as blue text after a chat icon, as Cursor's.
-   The layer in front (.fk) holds only the icons, so a block cursor or a selection over a quote never hides one. */
+/* composer text: the code editor's field (ui/editor/CodeField), in the composer's type. A quoted selection sits
+   among the words as one item, blue text after a chat icon, as Cursor's. */
 .taw { position: relative; }
-.taw textarea { position: relative; display: block; scrollbar-width: none; }
-.comp .taw textarea { color: transparent; }
-:where(.comp .taw) textarea { caret-color: var(--fg); }   /* INSERT; Vim's own caret rules still win */
-.bk, .fk { position: absolute; inset: 0; padding: 4px 2px; overflow: hidden; pointer-events: none; color: var(--fg); font: 14.500px/1.500 var(--sans); white-space: pre-wrap; overflow-wrap: break-word; }
-.fk { z-index: 1; color: transparent; }
-.bk .tok { color: var(--blue); border-radius: 6px; transition: background var(--ease), box-shadow var(--ease); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.bk .tok.hot { background: var(--quote-hot); box-shadow: 0 0 0 2px var(--quote-hot); }
-.fk .tok { color: transparent; }
+.comp .cf-text { width: 100%; color: var(--fg); font: 14.500px/1.500 var(--sans); }
+.comp .cf-text .cm-scroller { max-height: 180px; }
+.comp .cf-text .cm-content { min-height: 30px; box-sizing: border-box; }
+.newp .comp .cf-text .cm-content { min-height: 54px; }
+.comp .tok { color: var(--blue); border-radius: 6px; transition: background var(--ease), box-shadow var(--ease); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.comp .tok.hot { background: var(--quote-hot); box-shadow: 0 0 0 2px var(--quote-hot); }
+/* NORMAL's cursor on a quote: the whole item is the block */
+.comp .tok.on { background: var(--fg); color: var(--bg); box-shadow: 0 0 0 1px var(--fg); }
+.comp .tok.on .qi svg.i { color: var(--bg); }
 .qi { position: relative; }
 .qi svg.i, .qtok svg.i { position: absolute; left: 0; top: 50%; width: 14px; height: 14px; margin-top: -7px; color: var(--blue); stroke-width: 1.800; }
 .tokx { position: fixed; z-index: 30; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--fg); color: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); animation: pop .16s cubic-bezier(.2, .9, .3, 1.3); }
@@ -562,12 +559,6 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 /* composer */
 .compw { flex: none; padding: 2px 0 10px; }
 .comp { display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 8px 14px; background: var(--comp); border: 1px solid var(--comp-line); border-radius: 22px; box-shadow: var(--comp-shadow); }
-.comp textarea { width: 100%; min-height: 30px; max-height: 180px; padding: 4px 2px; background: none; border: 0; outline: 0; resize: none; color: var(--fg); font: 14.500px/1.500 var(--sans); }
-.comp textarea::placeholder { color: var(--fg-3); }
-/* a subagent that takes no follow-ups: the composer's shape, grayed out, with the reason as its text */
-.comp.locked { background: var(--hover); box-shadow: none; cursor: not-allowed; }
-.comp.locked textarea { cursor: not-allowed; }
-.comp.locked .cf { opacity: .4; pointer-events: none; }
 .cf { display: flex; align-items: center; gap: 2px; margin-left: -6px; min-width: 0; }
 .cf .ib { border-radius: 50%; }
 .chip { height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 999px; color: var(--fg-2); font-size: 13px; white-space: nowrap; transition: background var(--ease), color var(--ease); }
@@ -594,7 +585,6 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 /* new session: an empty pane is the composer */
 .newp { flex: 1; min-height: 0; overflow: auto; display: grid; align-items: center; padding: 20px 0 8vh; }
 .newp .col { width: min(640px, calc(100% - 48px)); gap: 20px; }
-.newp .comp textarea { min-height: 54px; }
 .btn.go { align-self: center; height: 38px; padding: 0 18px; }
 
 /* narrow panes drop labels before they drop function */
@@ -691,7 +681,7 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .mach .has { display: grid; }
 .mach .has svg.i { width: 13px; height: 13px; color: var(--fg-2); }
 .mach .has svg.i-claude { color: var(--claude); }
-.mach .has.no svg.i { color: var(--fg-4); opacity: .5; }
+.mach .has.no svg.i { color: var(--fg-4); opacity: .5; --brand: 0; }
 .mach .lat { min-width: 44px; text-align: right; }
 
 .scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; padding-top: 13vh; background: var(--scrim); }
@@ -750,7 +740,7 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .s-meta { display: inline-flex; align-items: center; gap: 10px; }
 .s-meta .has svg.i { width: 15px; height: 15px; color: var(--fg-2); }
 .s-meta .has svg.i-claude { color: var(--claude); }
-.s-meta .has.no svg.i { color: var(--fg-4); opacity: .45; }
+.s-meta .has.no svg.i { color: var(--fg-4); opacity: .45; --brand: 0; }
 
 /* a lifted tab: on a layer above the app, at the size it had in the bar */
 .tab.lift { position: fixed; left: 0; top: 0; z-index: 90; max-width: none; flex: none; pointer-events: none; background: var(--seg-on); color: var(--fg); box-shadow: 0 8px 24px rgba(0, 0, 0, .35), 0 0 0 1px var(--line-2); }
@@ -890,6 +880,22 @@ textarea.vn.op::selection { background: transparent; color: inherit; }
 /* workspaces: the name sits in the status bar (as a tmux session's does); the menu and the ctrl-tab switcher show each one's layout */
 #status .wsb { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 7px; margin: 0 -4px; border-radius: 5px; color: var(--fg); font-size: 12px; font-weight: 600; }
 #status .wsb:hover { background: var(--hover); }
+/* where the focused tab runs: the machine and folder open the move menu, the branch the branch picker */
+#status .loc { gap: 0; }
+#status .sb-loc, #status .sb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+#status .sb { height: 20px; padding: 0 6px; border-radius: 5px; color: inherit; font-size: 12px; transition: background var(--ease), color var(--ease); }
+#status .sb-loc:first-child { margin-left: -6px; }
+#status span.sb-loc { padding: 0 6px; }
+#status .sb .dim { transition: color var(--ease); }
+#status .sb:hover { background: var(--hover); color: var(--fg); }
+#status .sb:hover .dim { color: var(--fg-2); }
+#status .sb[aria-expanded="true"] { background: var(--active); color: var(--fg); }
+#status .sb[aria-expanded="true"] .dim { color: var(--fg-2); }
+/* the bar clips an outside ring: keyboard focus draws inside the control */
+#status .sb:focus-visible, #status .wsb:focus-visible { outline: 0; box-shadow: inset 0 0 0 1.500px var(--fg-3); }
+.bdot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--amber); display: inline-block; vertical-align: middle; }
+.menu.branches .bdot { margin-right: 8px; }
+.chip .bdot { margin: -2px 0 0 7px; }
 .wdot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--amber); }
 .wmini { width: 30px; height: 20px; display: flex; }
 .wmini span { display: flex; gap: 1.500px; min-width: 0; min-height: 0; }
@@ -920,6 +926,10 @@ textarea.vn.op::selection { background: transparent; color: inherit; }
 
 /* Reveal reply actions in place. Touch users can tap them directly. */
 .reply { display: flex; flex-direction: column; gap: inherit; }
+/* a reply off screen is not laid out or painted: a long thread stays as quick to read and scroll as a short one */
+/* content-visibility clips paint at the reply's edge. The action row sits 5px left of that edge and its ring
+   reaches 3px past a button, so the clip margin leaves room for both */
+.chat .col[data-read] > .reply { content-visibility: auto; contain-intrinsic-block-size: auto 400px; overflow-clip-margin: 12px; }
 .reply:not(:hover):not(:focus-within) > .m-acts:not(.rowcur) .dim { opacity: 0; }
 @media (hover: hover) {
   .reply:has(~ .reply > .m-acts):not(:hover):not(:focus-within) > .m-acts:not(.rowcur) { opacity: 0; }

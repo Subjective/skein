@@ -45,6 +45,8 @@ const KROWS = '.af, .m-acts';
 const BLOCKS = '[data-src], .ag, .sc-link, .sc-anchor';
 /** The margin reveal keeps between the cursor and the transcript's edges. */
 const MARGIN = 24;
+/** How near a long message's fold (its cut-off bottom) a line must come before the message opens to show it. */
+const FOLD = 32;
 /** What bounds a selection: one message, a whole reply (everything up to the next message of yours) or one of
  * your bubbles. Code blocks, paragraphs and tool rows inside a reply are not bounds of their own. */
 export const SEL_BLOCK = '[data-read] > *';
@@ -106,6 +108,21 @@ export class Reader {
     if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more')) return false;
     return true;
   }
+  /** The text of the messages on screen or a screen away: what a line on screen can be found in, without measuring
+   *  every line of a long transcript. */
+  private near(band: { lo: number; hi: number }): Text[] {
+    const h = band.hi - band.lo, out: Text[] = [];
+    for (const el of this.root!.children) { const r = el.getBoundingClientRect(); if (r.bottom >= band.lo - h && r.top <= band.hi + h) out.push(...this.texts(el)); }
+    return out;
+  }
+  /** The first (or last) of `texts(el)`, without walking all of them: a long transcript has thousands. */
+  private edgeText(el: Node, last: boolean): Text | null {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    if (last) { let n: Node = el; while (n.lastChild) n = n.lastChild; w.currentNode = n; }
+    for (let n: Node | null = last ? w.currentNode : w.nextNode(); n; n = last ? w.previousNode() : w.nextNode())
+      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n)) return n as Text;
+    return null;
+  }
   texts(el: Node): Text[] {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), out: Text[] = [];
     let n: Node | null;
@@ -164,6 +181,7 @@ export class Reader {
     }
     this.own();
     this.draw();
+    this.watch(root);
   }
   private own() {
     if (!this.offDown) {   // any mousedown outside the quote bar ends reading (the mockup's Reader.off); a click on the text starts it again on mouseup
@@ -172,7 +190,48 @@ export class Reader {
     }
     this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); update(s => { s.tick++; }); }
   /** Stop drawing; the composer or something else takes the keys. */
+  /** Text under the cursor that changes in place (a running turn's timer ticking) collapses the drawn range to
+   *  nothing, so the cursor vanished: draw it again on the new text, where it was, without scrolling. */
+  private watch(root: HTMLElement) {
+    this.seen?.disconnect();
+    this.seen = new MutationObserver(rs => {
+      const f = this.f, a = this.a; if (!this.on || !f || !a) return;
+      if (!f.n.isConnected || !a.n.isConnected) { this.lost(); return; }
+      if (!rs.some(r => r.target === f.n || r.target === a.n)) return;
+      for (const p of [f, a]) p.o = Math.max(0, Math.min(p.o, p.n.data.length - 1));
+      if (!this.alive()) return;
+      this.still = true; try { this.draw(); } finally { this.still = false; }
+    });
+    this.seen.observe(root, { characterData: true, childList: true, subtree: true });
+  }
+  private seen: MutationObserver | null = null;
+  /** Where the cursor is as a message and a character offset in its text (set on each draw), so a cursor whose text
+   *  is replaced (a streaming reply rendered again, a running turn's "Working" line swapped for its work) goes back to
+   *  the same character. */
+  private place: { el: Element; off: number } | null = null;
+  private mark() {
+    const f = this.f, el = f?.n.parentElement?.closest('[data-read] > *');
+    this.place = null; if (!f || !el) return;
+    let off = 0; for (const n of this.texts(el)) { if (n === f.n) { this.place = { el, off: off + f.o }; return; } off += n.data.length; }
+  }
+  /** The text under the cursor went away while it was drawn: the same character if its message is still there, else
+   *  the conversation's last line; in NORMAL (a selection that lost its end ends), without scrolling. */
+  private lost() {
+    const root = this.root; if (!root?.isConnected) return;
+    let p: Pt | null = null;
+    const pl = this.place;
+    if (pl && pl.el.isConnected && root.contains(pl.el)) {
+      const ns = this.texts(pl.el); let off = pl.off;
+      for (const n of ns) { if (off < n.data.length) { p = { n, o: off }; break; } off -= n.data.length; }
+      if (!p && ns.length) { const n = ns[ns.length - 1]; p = { n, o: Math.max(0, n.data.trimEnd().length - 1) }; }
+    }
+    if (!p) { const ns = this.texts(root), n = ns[ns.length - 1]; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
+    if (!p) return;
+    Object.assign(this, { f: p, a: p, mode: 'n', bound: null });
+    this.still = true; try { this.draw(); } finally { this.still = false; }
+  }
   clear() {
+    this.seen?.disconnect(); this.seen = null;
     if (!this.on) return;
     this.mem = this.f;   // where k from the field below (or leader [) comes back to
     HL?.delete('vcur');
@@ -225,13 +284,14 @@ export class Reader {
     // a cursor below the fold of a long message opens it (Show more) before it is brought into view
     const node = at instanceof Range ? at.startContainer : at, clip = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.m-clip.shut');
     const low = at instanceof Element && at.matches('.m-pic') ? at.getBoundingClientRect().top + 32 : at.getBoundingClientRect().bottom;   // a picture is on screen once its top is
-    if (clip && low > clip.getBoundingClientRect().bottom - 32) clip.dispatchEvent(new Event('skein-open'));
+    if (clip && low > clip.getBoundingClientRect().bottom - FOLD) clip.dispatchEvent(new Event('skein-open'));
     if (this.still) return;
     const root = this.root, sc = this.scroller(); if (!root || !sc) return;
-    const ns = this.texts(root), f = this.f;
-    if (f && this.mode === 'n' && ns.length) {
-      if (f.n === ns[0] || this.row && this.row.contains(ns[0])) { sc.scrollTop = 0; return; }
-      if (f.n === ns[ns.length - 1] || this.row && this.row.contains(ns[ns.length - 1])) { sc.scrollTop = sc.scrollHeight; return; }
+    const f = this.f, first = f && this.mode === 'n' ? this.edgeText(root, false) : null;
+    if (f && first) {
+      const last = this.edgeText(root, true)!;
+      if (f.n === first || this.row && this.row.contains(first)) { sc.scrollTop = 0; return; }
+      if (f.n === last || this.row && this.row.contains(last)) { sc.scrollTop = sc.scrollHeight; return; }
     }
     const r = at.getBoundingClientRect(), b = sc.getBoundingClientRect(), m = MARGIN;
     if (r.top < b.top + m || r.height > b.height - 2 * m) sc.scrollTop += r.top - b.top - m;
@@ -248,7 +308,7 @@ export class Reader {
     if (this.row) {
       this.row.classList.add('rowcur'); HL?.delete('vcur'); s.removeAllRanges();
       if (this.row.matches(KROWS) && !this.row.querySelector('.kcur')) (this.row.querySelector('.primary') || this.row.querySelector('button'))?.classList.add('kcur');
-      this.reveal(this.row); this.host.selection?.(null); update(x => { x.tick++; }); return;
+      this.reveal(this.row); this.mark(); this.host.selection?.(null); update(x => { x.tick++; }); return;
     }
     if (mode === 'n') { if (HL) s.removeAllRanges(); else s.setBaseAndExtent(f.n, f.o, f.n, end(f)); }
     else {
@@ -266,6 +326,7 @@ export class Reader {
     }
     { const c = document.createRange(); c.setStart(f.n, f.o); c.setEnd(f.n, end(f)); this.reveal(c); }
     if (HL) { const c = document.createRange(); c.setStart(f.n, f.o); c.setEnd(f.n, end(f)); HL.set('vcur', new Highlight(c)); }
+    this.mark();
     this.host.selection?.(mode === 'n' ? null : s.toString());
     update(x => { x.tick++; });
   }
@@ -311,52 +372,88 @@ export class Reader {
     while (sp(q)) { q = step(q, d); if (!q) return null; }
     for (;;) { r = step(q, d); if (!r || sp(r) || gap(q, r)) return q; q = r; }
   }
-  /** Up or down a line by geometry, which works on any static text. */
-  /** ctrl-d / ctrl-u: the thread scrolls half its height and the cursor goes as many lines, staying where it was on
-   *  screen (as in Vim). At the end of the thread the cursor goes on to the last (or first) line. */
-  private half(d: number) {
-    const sc = (this.root!.closest('.thread') as HTMLElement) || this.root!;
-    const top = () => { const f = this.f!, r = document.createRange(); r.setStart(f.n, f.o); r.setEnd(f.n, Math.min(f.o + 1, f.n.data.length)); return (this.row && this.mode === 'n' ? this.row.getBoundingClientRect() : r.getClientRects()[0])?.top ?? 0; };
-    const at = top(), before = sc.scrollTop;
-    sc.scrollTop += d * Math.round(sc.clientHeight / 2);
-    const moved = sc.scrollTop !== before;
-    let prev: number | null = null;
-    for (let i = 0; i < 400; i++) {
-      const y = top();
-      if (moved && (d > 0 ? y >= at - 2 : y <= at + 2)) {
-        // a tall row overshoots: the step before may be nearer where the cursor was
-        if (prev != null && Math.abs(prev - at) < Math.abs(y - at)) { const keep = sc.scrollTop; this.vert(-d); sc.scrollTop = keep; }
-        break;
-      }
-      prev = y;
-      const keep = sc.scrollTop;
-      if (!this.vert(d)) break;
-      if (moved) sc.scrollTop = keep;   // the screen moved once; the cursor follows it, not the other way round
-    }
+  /** ctrl-d / ctrl-u: the thread scrolls half its height and the cursor stays where it was on screen (as in Vim), on
+   *  whatever line is there now. Near the end of the thread, where it can't scroll the whole way, the cursor makes up
+   *  the rest, so at the very end it goes on toward the last (or first) line. It never steps line by line, so a tall
+   *  block (a picture, a long message, a folded group) can't hold it back, and the screen is not scrolled back to it. */
+  private half(d: number): boolean {
+    const sc = this.scroller() || this.root!, b = sc.getBoundingClientRect(), band = { lo: b.top + MARGIN, hi: b.bottom - MARGIN };
+    const f = this.f!, fr = document.createRange(); fr.setStart(f.n, f.o); fr.setEnd(f.n, Math.min(f.o + 1, f.n.data.length));
+    const cur = this.row && this.mode === 'n' ? seen(this.row) : fr.getClientRects()[0] ?? fr.getBoundingClientRect();
+    const x = this.row && this.mode === 'n' ? (this.x ?? cur.left + 12) : cur.left + 2;
+    const at = Math.min(Math.max(cur.top, band.lo), band.hi), step = Math.round(sc.clientHeight / 2), before = sc.scrollTop;
+    sc.scrollTop += d * step;
+    const y = Math.min(Math.max(at + d * step - (sc.scrollTop - before), band.lo), band.hi);   // what the scroll did not cover
+    const to = this.lineAt(y, x, band);
+    if (to) this.f = to.p;
+    return !!to?.seen;
   }
+  /** The line of text (or row) nearest a height on screen, preferring one that shows; seen when it does. */
+  private lineAt(y: number, x: number, band: { lo: number; hi: number }, all = false): { p: Pt; seen: boolean } | null {
+    let best: { n: Text; q: DOMRect; row: Element | null } | null = null, bd = Infinity, bs = false;
+    const rows = new Set<Element>();
+    for (const n of all ? this.texts(this.root!) : this.near(band)) {
+      const row = this.mode === 'n' ? n.parentElement?.closest(ROWS) ?? null : null;
+      if (row) { if (rows.has(row)) continue; rows.add(row); }
+      const p = { n, o: n.data.length - n.data.trimStart().length }; if (!this.ok(p) || folded(n)) continue;
+      const r = document.createRange(); r.selectNodeContents(n);
+      const clip = n.parentElement?.closest('.m-clip.shut'), cut = clip ? clip.getBoundingClientRect().bottom - 8 : Infinity;
+      const qs = row ? [seen(row)] : [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0 && q.top < cut);
+      for (const q of qs) {
+        if (q.height <= 0) continue;
+        // on screen: wholly, or for a row taller than the screen (a big picture), across the middle of it
+        const shows = q.height > band.hi - band.lo ? q.bottom > band.lo && q.top < band.hi : q.top >= band.lo - MARGIN && q.bottom <= band.hi + MARGIN, dist = y < q.top ? q.top - y : y > q.bottom ? y - q.bottom : 0;
+        if ((shows && !bs) || (shows === bs && dist < bd)) { best = { n, q, row }; bd = dist; bs = shows; }
+      }
+    }
+    if (!all && !bs) return this.lineAt(y, x, band, true);   // no line on screen: the nearest one, wherever it is
+    if (!best) return null;
+    const { n, q, row } = best;
+    if (row) { const p = this.firstText(row); return p && { p, seen: bs }; }
+    const c = bs ? caretAt(Math.min(Math.max(x, q.left + 1), q.right - 1), (Math.max(q.top, band.lo) + Math.min(q.bottom, band.hi)) / 2) : null;
+    return { p: { n, o: Math.min(c && c.startContainer === n ? c.startOffset : lineStart(n, q), n.data.length - 1) }, seen: bs };
+  }
+  /** Up or down a line by geometry, which works on any static text. */
   private vert(d: number): boolean {
     const f = this.f!, root = this.root!;
     const fr = document.createRange(); fr.setStart(f.n, f.o); fr.setEnd(f.n, Math.min(f.o + 1, f.n.data.length));
-    const row = this.mode === 'n' ? this.row : null, rect = row ? seen(row) : fr.getClientRects()[0]; if (!rect) return false;
+    const row = this.mode === 'n' ? this.row : null, box = () => row ? seen(row) : fr.getClientRects()[0];
+    const sc = (root.closest('.thread') as HTMLElement) || root;
+    let rect = box(); if (!rect) return false;
+    // a cursor off screen (Show more opened a tall message above or around it) comes back into view first: the probe
+    // only reaches lines on screen, and finding none would leave the reader for the composer
+    const sb = sc.getBoundingClientRect();
+    if (rect.top > sb.bottom - MARGIN || rect.bottom < sb.top + MARGIN) {
+      sc.scrollTop += rect.top > sb.bottom - MARGIN ? rect.bottom - sb.bottom + MARGIN : rect.top - sb.top - MARGIN;
+      rect = box(); if (!rect) return false;
+    }
     const x = row ? (this.x ?? rect.left + 12) : rect.left + 2; if (!row) this.x = x;
-    const sc = (root.closest('.thread') as HTMLElement) || root, lh = row ? 18 : Math.max(14, rect.height);
+    const lh = row ? 18 : Math.max(14, rect.height);
     const probe = (y: number) => {
+      // nearest the cursor's column first, so the first line found is the one to land on
       const b = sc.getBoundingClientRect(), xs = [x]; for (let px = b.left + 10; px < b.right - 4; px += 18) xs.push(px);
-      let best: Range | null = null, bd = Infinity;
+      xs.sort((p, q) => Math.abs(p - x) - Math.abs(q - x));
       for (const px of xs) {
         const c = caretAt(px, y);
         if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim()) continue;
         if (row && row.contains(c.startContainer)) continue;
         const cr = c.getClientRects()[0];
         if (cr && ((!row && Math.abs(cr.top - rect.top) < 3) || y < cr.top - 3 || y > cr.bottom + 3)) continue;
-        const dist = Math.abs(px - x); if (dist < bd) { bd = dist; best = c; } if (px === x) break;
+        // going up into a long message that is cut short (k from its Show more): the lines fading out at its fold
+        // would open it (reveal), so the cursor goes on to the last line above the fade and the message stays shut
+        const clip = d < 0 && cr ? c.startContainer.parentElement?.closest('.m-clip.shut') : null;
+        if (clip && cr && cr.bottom > clip.getBoundingClientRect().bottom - FOLD) continue;
+        return c;
       }
-      return best;
+      return null;
     };
+    // `moved`: how far the probe has scrolled the transcript, so each step goes on from where the last one looked (the
+    // cursor's rect is from before the scroll); without it every step past the edge scrolled again and lines were skipped
+    let moved = 0;
     for (let i = 1; i <= 16; i++) {
-      let y = d > 0 ? rect.bottom + i * lh * 0.55 - 3 : rect.top - i * lh * 0.55 + 3;
+      let y = (d > 0 ? rect.bottom + i * lh * 0.55 - 3 : rect.top - i * lh * 0.55 + 3) - moved;
       const b = sc.getBoundingClientRect();
-      if (y > b.bottom - 4 || y < b.top + 4) { const before = sc.scrollTop; sc.scrollTop += d * lh * 4; y -= sc.scrollTop - before; if (y > b.bottom - 4 || y < b.top + 4) return false; }
+      if (y > b.bottom - 4 || y < b.top + 4) { const before = sc.scrollTop; sc.scrollTop += d * lh * 4; moved += sc.scrollTop - before; y -= sc.scrollTop - before; if (y > b.bottom - 4 || y < b.top + 4) return false; }
       const c = probe(y); if (!c) continue;
       return this.land(c.startContainer, c.startOffset);
     }
@@ -522,7 +619,9 @@ export class Reader {
         // nothing to unfold: a row that names a file (Read) opens it; a button row is pressed
         const link = row.querySelector<HTMLElement>('.flink'), b = row.matches('button') ? row as HTMLButtonElement : row.querySelector('button');
         if (link) { this.clear(); getSelection()?.removeAllRanges(); link.click(); }
-        else if (b) { const keep = row.matches('.m-more'); if (!keep) this.clear(); b.click(); if (keep && this.on && this.alive()) this.draw(); }   // Show more / less stays on its row
+        // Show more / less stays on its row. Otherwise the reader lets go after the press, not before: a popup the press
+        // opens (a subagent, a side chat) notes the reading cursor as the place to come back to (rule 15)
+        else if (b) { const keep = row.matches('.m-more'); b.click(); if (keep && this.on && this.alive()) this.draw(); else if (!keep && this.on) this.clear(); }
         else row.querySelector<HTMLElement>('[data-zoom]')?.click();   // an image opens large
         return true;
       }
@@ -552,8 +651,10 @@ export class Reader {
       case '0': case 'home': this.go('backward', 'lineboundary'); break;
       case '$': case 'end': this.go('forward', 'lineboundary'); break;
       case 'k': case 'up': this.vert(-1); break;
-      case 'ctrl-d': case 'pagedown': this.half(1); break;
-      case 'ctrl-u': case 'pageup': this.half(-1); break;
+      case 'ctrl-d': case 'pagedown': case 'ctrl-u': case 'pageup': {   // the screen already moved: don't move it back
+        this.still = this.half(k === 'ctrl-d' || k === 'pagedown' ? 1 : -1);
+        try { return settle(); } finally { this.still = false; }
+      }
       case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit(); return true; } break;
       case 'v': case 'V':
         if (this.mode === 'n') this.a = this.f;
@@ -588,6 +689,20 @@ export function onText(x: number, y: number): boolean {
     for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return true;
   }
   return false;
+}
+/** Inside a shut fold (and not on the summary that folds it): the browser still gives such text boxes, but it is
+ *  not on screen. */
+function folded(n: Node): boolean {
+  for (let d = n.parentElement?.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])'))
+    if (![...d.children].some(c => c.matches('summary') && c.contains(n))) return true;
+  return false;
+}
+/** The first character of a text node on the line of a box (one of its getClientRects). */
+function lineStart(n: Text, line: DOMRect): number {
+  const r = document.createRange(); let lo = 0, hi = n.data.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; r.setStart(n, m); r.setEnd(n, m + 1); if ((r.getClientRects()[0]?.bottom ?? 0) <= line.top + 1) lo = m + 1; else hi = m; }
+  while (lo < n.data.length - 1 && !n.data[lo].trim()) lo++;
+  return lo;
 }
 /** A row's box as far as it shows: a picture in a long message that is cut short ends at the fold. */
 function seen(row: Element): DOMRect {
