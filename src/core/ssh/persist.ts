@@ -11,6 +11,8 @@ export const CONF_DIR = '.skein';
 const TMUX_CONF = `${CONF_DIR}/tmux.conf`;
 const SCREENRC = `${CONF_DIR}/screenrc`;
 
+export const ESCAPE_MS = 200;
+
 /** "tmux 3.3a" -> 3.3 */
 export const tmuxVersion = (v: string) => { const m = /(\d+)\.(\d+)/.exec(v); return m ? +m[1] + +m[2] / 10 : 0; };
 
@@ -21,7 +23,10 @@ export function tmuxConf(version: number): string {
     'set -g status off',
     version >= 3.0 ? 'set -g prefix None' : 'set -g prefix M-F12',
     'unbind-key -a',
-    'set -s escape-time 0',
+    // how long tmux waits for the rest of an escape sequence. At 0, a mouse report or terminal reply that
+    // arrives in pieces (ssh.exe on Windows sends one character at a time, then network jitter) is typed into
+    // the program as text ("3;63M" after a click). 200 ms covers jitter and only delays a lone Escape key.
+    `set -s escape-time ${ESCAPE_MS}`,
     'set -g mouse off',
     'set -g set-titles off',
     'set -g history-limit 0',
@@ -41,7 +46,9 @@ export const SCREEN_CONF = ['# Written by Skein', 'startup_message off', 'hardst
 
 /** A sh snippet that writes the configs (run once per connection, cheap and idempotent). */
 export function writeConfScript(tmuxV: number): string {
-  return `mkdir -p ~/${CONF_DIR} && cat > ~/${TMUX_CONF} <<'SKEIN_EOF'\n${tmuxConf(tmuxV)}SKEIN_EOF\ncat > ~/${SCREENRC} <<'SKEIN_EOF'\n${SCREEN_CONF}SKEIN_EOF\n`;
+  return `mkdir -p ~/${CONF_DIR} && cat > ~/${TMUX_CONF} <<'SKEIN_EOF'\n${tmuxConf(tmuxV)}SKEIN_EOF\ncat > ~/${SCREENRC} <<'SKEIN_EOF'\n${SCREEN_CONF}SKEIN_EOF\n` +
+    // a tmux server already running read its config when it started: give it the new escape time too
+    `tmux -L skein set -s escape-time ${ESCAPE_MS} 2>/dev/null; true\n`;
 }
 
 /** Session name for a thread: letters, digits, dash. */
