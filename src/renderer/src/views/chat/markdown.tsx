@@ -81,7 +81,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     if (l.startsWith('>')) {
       const q: string[] = [], a = i;
       while (i < lines.length && lines[i].startsWith('>')) q.push(lines[i++].replace(/^>\s?/, ''));
-      blocks.push(<blockquote key={k++} data-ml={ml(a, i - 1)}>{inline(q.join(' '))}</blockquote>);
+      blocks.push(<blockquote key={k++} data-ml={ml(a, i - 1)}>{q.map((x, j) => <Fragment key={j}>{j > 0 && <br />}{inline(x)}</Fragment>)}</blockquote>);
       continue;
     }
     const p: string[] = [], a = i;

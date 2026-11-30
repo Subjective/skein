@@ -2249,6 +2249,46 @@ await test('quote chip: removed from the keyboard, icon and all (x in NORMAL, d 
   assert.ok((await composer(p).inputValue()).endsWith('why'));
 });
 
+await test('quote chip: sent, it shows as a quote and its source stops lighting up; edited, it is a chip again', async p => {
+  await quoteFirst(p);
+  const hl = () => p.evaluate(() => CSS.highlights.get('note')?.size ?? 0);
+  assert.equal(await hl(), 1, 'the source lights up while the quote waits');
+  await composer(p).pressSequentially('why?');
+  await composer(p).press('Enter');
+  const sent = p.locator('.pane.focus .m-user', { hasText: 'why?' });
+  await sent.waitFor();
+  await settle(p);
+  assert.equal(await sent.locator('blockquote').count(), 1, 'the sent message shows the quote as a quote');
+  assert.equal(await hl(), 0, 'once sent, the source is no longer lit');
+  await sent.locator('p', { hasText: 'why?' }).click();
+  const box = p.locator('.pane.focus .m-edit .cm-content');
+  await box.waitFor();
+  assert.equal(await box.locator('.tok').count(), 1, 'the edit box has the quote as a chip');
+  assert.ok((await box.inputValue()).endsWith('why?'));
+});
+
+await test('quote chip: Add to Chat with the edit box open goes into the edit box; sent, its source stops lighting up', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.locator('.pane.focus .m-user').first().click();
+  const box = p.locator('.pane.focus .m-edit .cm-content');
+  await box.waitFor();
+  await p.evaluate(() => {
+    const el = document.querySelector('.pane.focus .m-asst p, .pane.focus .m-asst li').firstChild; const r = document.createRange();
+    r.setStart(el, 0); r.setEnd(el, 20); getSelection().removeAllRanges(); getSelection().addRange(r);
+  });
+  await p.keyboard.press(`${mod}+l`);
+  await settle(p);
+  const hl = () => p.evaluate(() => CSS.highlights.get('note')?.size ?? 0);
+  assert.equal(await box.locator('.tok').count(), 1, 'the chip is in the edit box');
+  assert.equal(await composer(p).inputValue(), '', 'the thread composer is untouched');
+  assert.equal(await hl(), 1);
+  await box.press('Enter');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit'));
+  await settle(p);
+  assert.equal(await p.locator('.pane.focus .m-user blockquote').count(), 1, 'the resent message shows the quote');
+  assert.equal(await hl(), 0, 'once sent, the source is no longer lit');
+});
+
 await test('quote chip: two chips each get an icon, in order', async p => {
   await quoteFirst(p);
   await p.evaluate(() => {
