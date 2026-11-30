@@ -9,13 +9,14 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatSend } from '../../../shared/api';
-import { effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
+import { EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
 import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { which } from '../../shell';
-import { contextLine, errorKind, statusText, throttle, tidy } from '../common';
+import { contextLine, errorKind, statusRows, throttle, tidy } from '../common';
+import { commandKind, type CommandInfo } from '../../../shared/commands';
 import { codexHistory, continuedId } from './history';
 import { agentStates, commandStep, INIT_PROMPT, itemEvents, ReviewItems, turnError } from './items';
 import type { QueuedSubmission } from './protocol/v2/QueuedSubmission';
@@ -243,7 +244,9 @@ export class CodexDriver implements ChatDriver {
     const rpc = this.rpc!, threadId = this.t.sessionId!;
     // the app-server has no slash commands (Codex's TUI acts on them): these call what it has instead
     const cmd = !msg.retry && !msg.rewind && !msg.resume && !images?.length ? /^\/(compact|review|status)(?:\s+([\s\S]+))?$/.exec(text.trim()) : null;
-    if (cmd) return this.command(cmd[1] as 'compact' | 'review' | 'status', cmd[2]?.trim());
+    // an info command sent as a message (the composer opens its popup instead): answered there, not here
+    if (cmd?.[1] === 'status') return;
+    if (cmd) return this.command(cmd[1] as 'compact' | 'review', cmd[2]?.trim());
 
     if (msg.retry) {
       const last = this.lastUser ?? (await codexHistory(rpc, threadId)).events.filter((e): e is Extract<ThreadEvent, { t: 'user' }> => e.t === 'user').pop();
@@ -297,10 +300,10 @@ export class CodexDriver implements ChatDriver {
 
   /** /compact (thread/compact/start), /review [what to look at] (review/start: the uncommitted changes, or your
    *  instructions), /status (the thread's settings, account/read and account/rateLimits/read). */
-  private async command(name: 'compact' | 'review' | 'status', args?: string) {
+  private async command(name: 'compact' | 'review', args?: string) {
     const rpc = this.rpc!, threadId = this.t.sessionId!, id = 'cmd-' + randomUUID();
-    this.ev({ t: 'user', id, text: '/' + name + (args ? ' ' + args : ''), at: Date.now() });
-    if (name === 'status') { this.ev({ t: 'text', id: 'st-' + id, text: await this.statusText(rpc) }); return; }
+    // /compact changes the thread: its notice ("Context compacted") is all it shows; /review is a prompt
+    if (name === 'review') this.ev({ t: 'user', id, text: '/' + name + (args ? ' ' + args : ''), at: Date.now() });
     if (this.turn) { this.ev({ t: 'notice', id: 'n-' + id, text: `/${name} can run when this turn ends` }); return; }
     this.status('running');
     try {
@@ -313,8 +316,11 @@ export class CodexDriver implements ChatDriver {
     }
   }
 
-  private async statusText(rpc: Rpc): Promise<string> {
-    const t = this.t;
+  /** /status, for the popup over the composer: the thread's settings, account/read and account/rateLimits/read. */
+  async info(cmd: string): Promise<CommandInfo> {
+    if (commandKind('codex', cmd) !== 'info') throw new Error(`${cmd.trim()} isn't an info command`);
+    if (!(await this.ensure())) throw new Error("Codex couldn't open this thread");
+    const rpc = this.rpc!, t = this.t;
     const ask = <T>(method: string, params: object) => Promise.race([rpc.request<T>(method, params), new Promise<undefined>(r => setTimeout(() => r(undefined), 10_000))]).catch(() => undefined);
     const [acct, lim] = await Promise.all([
       ask<{ account: { type: string; email?: string | null; planType?: string } | null }>('account/read', {}),
@@ -326,15 +332,15 @@ export class CodexDriver implements ChatDriver {
       if (!w) return undefined;
       const span = w.windowDurationMins ? (w.windowDurationMins >= 1440 ? `${Math.round(w.windowDurationMins / 1440)}-day` : `${Math.round(w.windowDurationMins / 60)}-hour`) + ' limit' : 'Limit';
       const at = w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-      return `${span}: ${Math.round(w.usedPercent)}% used${at ? `, resets ${at}` : ''}`;
+      return [span, `${Math.round(w.usedPercent)}% used${at ? `, resets ${at}` : ''}`] as [string, string];
     };
-    return statusText([
-      ['Model', t.model ? modelLabel('codex', t.model) : 'Default'], ['Effort', effortId(t.effort)], ['Permissions', perm],
+    return { title: 'Status', rows: statusRows([
+      ['Model', t.model ? modelLabel('codex', t.model) : 'Default'], ['Effort', EFFORTS.find(x => x.id === effortId(t.effort))?.label ?? effortId(t.effort)], ['Permissions', perm],
       ['Folder', t.dir], ['Thread', t.sessionId],
       ['Account', a && (a.type === 'chatgpt' ? [a.email, a.planType].filter(Boolean).join(' · ') : a.type === 'apiKey' ? 'API key' : a.type)],
       ['Context', contextLine(t.ctxTokens)],
-      ['Usage', [win(lim?.rateLimits?.primary), win(lim?.rateLimits?.secondary)].filter(Boolean).join('; ')],
-    ]);
+      ...[win(lim?.rateLimits?.primary), win(lim?.rateLimits?.secondary)].filter((w): w is [string, string] => !!w),
+    ]) };
   }
 
   // ---- the queue: Codex's own (thread/queue/*), mirrored into ThreadMeta.queue on every thread/queue/changed ----

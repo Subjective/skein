@@ -106,7 +106,8 @@ export type ThreadEvent =
   | { t: 'image'; id: string; src: string; cap?: string }
   | { t: 'approval'; id: string; request: ApprovalRequest }
   | { t: 'error'; id: string; kind: 'crash' | 'rate' | 'auth' | 'missing' | 'other'; text: string }
-  | { t: 'notice'; id: string; text: string }       // compaction, model switch, moved-from
+  /** A muted line: compaction, a settings change ('sliders'), an approval answered, moved-from. */
+  | { t: 'notice'; id: string; text: string; icon?: 'sliders' }
   | { t: 'interrupted'; id: string }
   | { t: 'worked'; id: string; ms: number };
 

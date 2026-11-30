@@ -75,5 +75,23 @@ export const COMMANDS: Record<Harness, { commands: HarnessCommand[]; skills: Har
   },
 };
 
+/** What a command's answer is, where Skein runs it in the chat (DECISIONS "Command answers"):
+ *  - info: a look at how things are now. It opens in a popup over the composer and stays out of the transcript.
+ *  - notice: it changes the thread. No message of yours; the thread gets one muted line saying what happened.
+ *  Other commands and skills are prompts: your message, then the model's reply. */
+export const COMMAND_KIND: Record<Harness, Record<string, 'info' | 'notice'>> = {
+  claude: { status: 'info', mcp: 'info', context: 'info', usage: 'info', cost: 'info', compact: 'notice' },
+  codex: { status: 'info', compact: 'notice' },
+  agy: {},
+};
+/** The kind of a typed command ('/status', '/compact now'), when it is one of those. */
+export const commandKind = (h: Harness, text: string): 'info' | 'notice' | undefined => {
+  const m = /^\/([\w-]+)(?:\s|$)/.exec(text.trim());
+  return m && Object.hasOwn(COMMAND_KIND[h], m[1]) ? COMMAND_KIND[h][m[1]] : undefined;
+};
+
+/** What an info command answers: label / value rows, or the harness's own text (Markdown, or aligned plain text). */
+export interface CommandInfo { title: string; rows?: [string, string][]; text?: string; empty?: string }
+
 export const bundledCommands = (h: Harness, error?: string): HarnessCommands =>
   ({ ...COMMANDS[h], source: 'bundled', ...(error ? { error } : {}) });

@@ -1,8 +1,9 @@
 // The implementation of SkeinApi: thin glue from IPC to the core modules. No Electron imports here except
 // through the `shell` argument, so the same object could sit behind another transport.
+import { randomUUID } from 'node:crypto';
 import type { SkeinApi } from '../shared/api';
 import { bundledCommands } from '../shared/commands';
-import { bundledOptions } from '../shared/models';
+import { bundledOptions, SettingsNotices } from '../shared/models';
 import type { Machine, Settings } from '../shared/types';
 import { unimplemented, type ChatDriver, type Harnesses } from '../core/chat';
 import { emit } from '../core/events';
@@ -56,6 +57,12 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   // While Skein's chat driver runs a turn (and a few seconds after, for trailing writes), the transcript's new lines
   // are ours: the driver pushes them itself. Other writers are followed from the transcript (core/follow).
   const ownUntil = new Map<string, number>();
+  // Every chat push goes through here, so a settings notice knows whether it is still the thread's last line
+  const settings = new SettingsNotices((thread, e, replace) => chatEvent(thread, e, replace), randomUUID);
+  const chatEvent = (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => {
+    settings.seen(thread, event.id);
+    emit({ type: 'chat', thread, event, replace });
+  };
   const host = {
     machine: (id: string) => machines.get(id),
     thread: (id: string) => threads.get(id),
@@ -63,7 +70,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       if (patch.status) ownUntil.set(id, patch.status === 'running' || patch.status === 'wait' ? Infinity : Date.now() + 5000);
       threads.update(id, patch);
     },
-    event: (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => emit({ type: 'chat', thread, event, replace }),
+    event: (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => chatEvent(thread, event, replace),
   };
   const driver = (id: string) => {
     let d = drivers.get(id);
@@ -79,7 +86,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     thread: id => threads.list().find(t => t.id === id),
     bySession: sid => threads.bySession(sid),
     owner: id => ((ownUntil.get(id) ?? 0) > Date.now() ? 'driver' : ptys.hasThread(id) ? 'pty' : null),
-    event: (thread, event, replace) => emit({ type: 'chat', thread, event, replace }),
+    event: (thread, event, replace) => chatEvent(thread, event, replace),
     activity: (id, a) => {
       const t = threads.list().find(x => x.id === id); if (!t) return;
       const patch: Partial<import('../shared/types').ThreadMeta> = t.external ? {} : { external: Date.now() };
@@ -190,7 +197,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         catch (e) { log('chat', 'start failed', (e as Error).message); return t; }
       },
       update: async (id, patch) => {
-        return threads.update(id, patch);
+        const before = threads.get(id), now = threads.update(id, patch);
+        if (patch.model !== undefined || patch.effort !== undefined || patch.perm !== undefined) settings.changed(before, now);
+        return now;
       },
       history: async id => {
         const t = threads.get(id), evs = await historyOf(id);
@@ -231,6 +240,15 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
           await handoff.beforeSend(id);
         }
         return driver(id).send(msg);
+      },
+      info: async (id, cmd) => {
+        const t = threads.get(id), d = driver(id);
+        if (!d.info) throw new Error(`${cmd} isn't available here`);
+        if (t.harness === 'claude') {
+          if (t.drive === 'term') throw new Error('The terminal is driving this thread. Take it back to ask from chat.');
+          await handoff.beforeSend(id);
+        }
+        return d.info(cmd);
       },
       interrupt: id => driver(id).interrupt(),
       answer: (id, req, opt) => driver(id).answer(req, opt),

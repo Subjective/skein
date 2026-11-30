@@ -7,6 +7,7 @@
 //   tool, edit, todo, sub   the tool_use id
 //   a subagent's prompt      `p-${tool_use id}` (the first message of its own transcript)
 import { dur as fmtDur } from '../../../shared/duration';
+import { commandKind } from '../../../shared/commands';
 import type { StepKind, ThreadEvent } from '../../../shared/types';
 import { clip, countDiff, errorKind, replaceDiff, textOf, tidy } from '../common';
 
@@ -137,6 +138,8 @@ export class ClaudeFold {
   private tools = new Map<string, ToolEvent>();
   private subs = new Map<string, { ev: SubEvent; fold: ClaudeFold; started: number }>();
   private last: string | null = null;
+  /** The last prompt was an info or notice command (shared/commands COMMAND_KIND). */
+  command: 'info' | 'notice' | undefined;
 
   /** promptId: this fold reads a subagent's transcript, whose first prompt is the task it was given: that event
    *  takes this id, so the prompt shown when it started (live) and the one read back (history) are one event. */
@@ -179,6 +182,9 @@ export class ClaudeFold {
     const p = promptOf(m);
     if (p === 'interrupted') { this.put({ t: 'interrupted', id: m.uuid ?? 'i' + this.now() }, m.uuid); return; }
     if (!p) { if (m.uuid) this.last = m.uuid; return; }
+    // an info command (/context) shows nothing; one that changes the thread (/compact) only its notice
+    this.command = p.images.length ? undefined : commandKind('claude', p.text);
+    if (this.command) { if (m.uuid) this.last = m.uuid; return; }
     const id = this.promptId ?? m.uuid ?? 'u' + this.now();
     this.promptId = undefined;
     this.before.set(id, m.parentUuid ?? this.last);
@@ -186,8 +192,12 @@ export class ClaudeFold {
   }
 
   notice(id: string, text: string) { this.put({ t: 'notice', id, text }); }
-  /** A reply that isn't the model's (a local command's output). */
-  say(id: string, text: string) { this.put({ t: 'text', id, text }); }
+  /** What a local command printed (Claude Code answered it, not the model): nothing for an info command, whose
+   *  answer was its popup; a line is a notice; more than a line reads as a reply. */
+  said(id: string, text: string) {
+    if (this.command === 'info' || !text) return;
+    if (text.includes('\n')) this.put({ t: 'text', id, text }); else this.notice(id, tidy(text, 200));
+  }
   worked(id: string, ms: number) { this.put({ t: 'worked', id, ms }); }
   error(id: string, kind: ErrorKindArg, text: string) { this.put({ t: 'error', id, kind, text }); }
 

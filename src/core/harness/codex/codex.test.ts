@@ -364,16 +364,16 @@ describe('Codex slash commands', () => {
   };
   const calls = (srv: ReturnType<typeof fakeServer>) => srv.got.map(g => g.method).filter(m => !/^(initialize|initialized|thread\/resume|thread\/queue\/list)$/.test(m));
 
-  it('compacts with thread/compact/start rather than sending /compact to the model', async () => {
+  it('compacts with thread/compact/start rather than sending /compact to the model, leaving only its notice', async () => {
     const { srv, h, d } = setup();
     await d.send({ text: '/compact' });
     expect(calls(srv)).toEqual(['thread/compact/start']);
-    expect(h.view()).toMatchObject([{ t: 'user', text: '/compact' }]);
+    expect(h.view()).toEqual([]);
     srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'c-1' } });
     srv.notify('item/completed', { threadId: 'cx-1', turnId: 'c-1', item: { type: 'contextCompaction', id: 'cc' } });
     srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'c-1', status: 'completed', error: null, durationMs: 10 } });
     await until(() => h.thread('t1').status === 'idle');
-    expect(h.view().map(e => e.t)).toEqual(['user', 'notice']);
+    expect(h.view()).toMatchObject([{ t: 'notice', text: 'Context compacted' }]);
   });
 
   it('reviews the uncommitted changes, or what /review is told, showing only the review', async () => {
@@ -406,20 +406,25 @@ describe('Codex slash commands', () => {
     expect(turnEvents(turns as never).events.map(e => [e.t, 'text' in e ? e.text : ''])).toEqual([['user', '/review only the parser'], ['notice', 'Reviewing'], ['text', 'Fine.'], ['user', '/init']]);
   });
 
-  it('sends /init as a prompt to write AGENTS.md, and answers /status itself', async () => {
+  it('sends /init as a prompt to write AGENTS.md, and answers /status for its popup, outside the transcript', async () => {
     const { srv, h, d } = setup();
     await d.send({ text: '/init' });
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/start', params: { input: [{ type: 'text', text: INIT_PROMPT }] } });
     expect(h.view().at(-1)).toMatchObject({ t: 'user', text: '/init' });
     srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'completed', error: null, durationMs: 10 } });
     await until(() => h.thread('t1').status === 'idle');
-    await d.send({ text: '/status' });
+    const before = h.view().length;
+    const st = await d.info('/status');
     expect(calls(srv).slice(-2).sort()).toEqual(['account/rateLimits/read', 'account/read']);
-    const st = h.view().at(-1) as { t: string; text: string };
-    expect(st.t).toBe('text');
-    expect(st.text).toContain('**Permissions:** ');
-    expect(st.text).toContain('a@b.c · pro');
-    expect(st.text).toContain('5-hour limit: 23% used');
+    expect(st.title).toBe('Status');
+    expect(st.rows).toContainEqual(['Account', 'a@b.c · pro']);
+    expect(st.rows).toContainEqual(['5-hour limit', '23% used']);
+    expect(st.rows?.map(r => r[0])).toContain('Permissions');
+    // typed and sent anyway (the composer opens the popup instead): nothing reaches Codex or the transcript
+    const n = srv.got.length;
+    await d.send({ text: '/status' });
+    expect(srv.got.length).toBe(n);
+    expect(h.view().length).toBe(before);
     expect(h.thread('t1').status).toBe('idle');
   });
 });

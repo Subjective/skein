@@ -47,15 +47,16 @@ describe('Claude history', () => {
 
   it('folds messages into events with stable ids', () => {
     const { events, fold } = parseClaudeTranscript(transcript);
-    expect(events.map(e => e.t)).toEqual(['user', 'thinking', 'text', 'tool', 'edit', 'text', 'worked', 'user', 'notice', 'user', 'interrupted']);
+    // /compact shows as its notice only (shared/commands COMMAND_KIND)
+    expect(events.map(e => e.t)).toEqual(['user', 'thinking', 'text', 'tool', 'edit', 'text', 'worked', 'notice', 'user', 'interrupted']);
     expect(events[0]).toMatchObject({ t: 'user', id: 'u1', text: 'Fix the failing test' });
     expect(events[1]).toMatchObject({ id: 'm1:0', text: 'Look at the test first.' });
     expect(events[2]).toMatchObject({ id: 'm1:1', text: 'Running the tests.' });
     expect(events[3]).toMatchObject({ t: 'tool', id: 'tu1', name: 'Bash', kind: 'command', arg: 'npm test', out: '1 failing', status: 'done' });
     expect(events[4]).toMatchObject({ t: 'edit', id: 'tu2', path: '/p/a.ts', add: 2, del: 1, status: 'done' });
     expect(events[6]).toMatchObject({ t: 'worked', ms: 9000 });
-    expect(events[7]).toMatchObject({ t: 'user', text: '/compact keep tests' });
-    expect(events[9]).toMatchObject({ t: 'user', id: 'u3', text: 'Now add a test', images: ['data:image/png;base64,AAA'] });
+    expect(events[7]).toMatchObject({ t: 'notice', text: 'Context compacted' });
+    expect(events[8]).toMatchObject({ t: 'user', id: 'u3', text: 'Now add a test', images: ['data:image/png;base64,AAA'] });
     // Fork points and rewind points.
     expect(fold.uuidOf.get('m1:1')).toBe('a2');
     expect(fold.uuidOf.get('tu1')).toBe('r1');
@@ -109,19 +110,61 @@ function fakeSdk(turn: (msg: SDKUserMessage, opts: Options, n: number) => AsyncG
 const result = (ms = 1500): SDKMessage => ({ type: 'result', subtype: 'success', duration_ms: ms, is_error: false, result: 'ok' } as never);
 
 describe('Claude driver', () => {
-  it('answers /status and /mcp itself (Claude Code only answers them in its terminal UI), sending nothing', async () => {
+  it('answers /status and /mcp for their popup from what the SDK reports, sending nothing and showing nothing', async () => {
     let turns = 0;
     const sdk = fakeSdk(async function* () { turns++; yield result(); });
     const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111', model: 'opus', perm: 'acceptEdits' }]);
     const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    const st = await d.info('/status'), mcp = await d.info(' /mcp ');
     await d.send({ text: '/status' });
-    await d.send({ text: ' /mcp ' });
     await tick(30);
     expect(turns).toBe(0);
-    const v = h.view().map(e => [e.t, 'text' in e ? e.text : '']);
-    expect(v.map(x => x[1].split('\n')[0])).toEqual(['/status', '- **Model:** Opus 5.5', '/mcp', '- **linear:** connected · 2 tools']);
-    expect(v[1][1]).toContain('**Account:** a@b.c · max');
-    expect(v[3][1]).toContain('- **figma:** needs auth');
+    expect(h.view()).toEqual([]);
+    expect(st).toMatchObject({ title: 'Status' });
+    expect(st.rows).toContainEqual(['Model', 'Opus 5.5']);
+    expect(st.rows).toContainEqual(['Account', 'a@b.c · max']);
+    expect(mcp.rows).toEqual([['linear', 'connected · 2 tools'], ['figma', 'needs auth']]);
+    await d.release();
+  });
+
+  it("asks Claude Code its own info commands (/context, /usage) in a turn the transcript doesn't show", async () => {
+    const synthetic = (text: string): SDKMessage => ({ type: 'assistant', uuid: 's-' + text.length, parent_tool_use_id: null, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text }] } } as never);
+    const sent: string[] = [];
+    const sdk = fakeSdk(async function* (m) {
+      const c = m.message.content, text = typeof c === 'string' ? c : (c as { text?: string }[]).map(b => b.text ?? '').join(''); sent.push(text);
+      if (text === '/usage') { yield synthetic('Estimated cost:  $0.01\nTotal duration:  6s'); yield result(0); return; }
+      yield { type: 'assistant', uuid: 'a', parent_tool_use_id: null, message: { id: 'm', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] } } as never;
+      yield result();
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: 'hello' });
+    const usage = await d.info('/usage');
+    expect(sent).toEqual(['hello', '/usage']);
+    expect(usage).toEqual({ title: 'Usage', text: 'Estimated cost:  $0.01\nTotal duration:  6s' });
+    await tick(20);
+    expect(h.view().map(e => e.t)).toEqual(['user', 'text', 'worked']);
+    expect(h.thread('t1').status).toBe('idle');
+    await d.release();
+  });
+
+  it("shows /compact as its notice alone, and what Claude Code answers a command itself as a notice, not a reply", async () => {
+    const synthetic = (text: string): SDKMessage => ({ type: 'assistant', uuid: 's1', parent_tool_use_id: null, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text }] } } as never);
+    const sdk = fakeSdk(async function* (m) {
+      const c = m.message.content, text = typeof c === 'string' ? c : (c as { text?: string }[]).map(b => b.text ?? '').join('');
+      if (text === '/compact') yield { type: 'system', subtype: 'compact_boundary', uuid: 'cb' } as never;
+      else yield synthetic('Added /p/docs as a working directory');
+      yield result(0);
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: '/compact' });
+    await tick(20);
+    await d.send({ text: '/add-dir /p/docs' });
+    await tick(20);
+    expect(h.view().map(e => [e.t, 'text' in e ? e.text : ''])).toEqual([
+      ['notice', 'Context compacted'], ['user', '/add-dir /p/docs'], ['notice', 'Added /p/docs as a working directory'],
+    ]);
     await d.release();
   });
 
@@ -346,12 +389,18 @@ describe('Claude subagents', () => {
     expect(running).toMatchObject({ status: 'running', agent: 'a08' });
   });
 
-  it("history: a local command (/context, /usage) reads back as the command and its output", () => {
+  it("history: an info command (/context) leaves nothing; another local command's line reads back as a notice", () => {
+    const cmd = (uuid: string, parentUuid: string | null, name: string) => ({ type: 'user', uuid, parentUuid, message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args></command-args>` } });
+    const out = (uuid: string, parentUuid: string, text: string) => ({ type: 'system', subtype: 'local_command', uuid, parentUuid, content: `<local-command-stdout>${text}</local-command-stdout>` });
     const rows = [
-      { type: 'user', uuid: 'c1', parentUuid: null, message: { role: 'user', content: '<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>' } },
-      { type: 'system', subtype: 'local_command', uuid: 'c2', parentUuid: 'c1', content: '<local-command-stdout>## Context Usage\n32k / 200k</local-command-stdout>' },
+      cmd('c1', null, 'context'), out('c2', 'c1', '## Context Usage\n32k / 200k'),
+      cmd('c3', 'c2', 'add-dir'), out('c4', 'c3', 'Added /p/docs'),
+      cmd('c5', 'c4', 'help'), out('c6', 'c5', 'Commands:\n/clear'),
     ];
-    expect(parseClaudeTranscript(rows).events).toEqual([{ t: 'user', id: 'c1', text: '/context' }, { t: 'text', id: 'lc-c2', text: '## Context Usage\n32k / 200k' }]);
+    expect(parseClaudeTranscript(rows).events).toEqual([
+      { t: 'user', id: 'c3', text: '/add-dir' }, { t: 'notice', id: 'lc-c4', text: 'Added /p/docs' },
+      { t: 'user', id: 'c5', text: '/help' }, { t: 'text', id: 'lc-c6', text: 'Commands:\n/clear' },
+    ]);
   });
 
   it("history: a subagent's own transcript folds into its turns, its prompt under the id the live stream gives it", () => {

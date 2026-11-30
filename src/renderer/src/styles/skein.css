@@ -975,6 +975,20 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #context-usage .cu-bar i { display: block; height: 100%; width: calc(var(--p) * 1%); min-width: 6px; border-radius: 3px; background: var(--c); transition: width var(--ease), background-color var(--ease); }
 #context-usage .cu-bar b { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg-4); }
 #context-usage .cu-f { margin-top: 8px; font-size: 12px; color: var(--fg-3); }
+/* an info command's answer (/status, /context): views/chat/CommandInfo */
+#command-info { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; max-width: calc(100vw - 16px); padding: 0; color: var(--fg-2); background: var(--pop); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); font-size: 12.5px; overflow: hidden; animation: fadeUp .16s ease both; }
+#command-info .ci-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px; font-weight: 500; }
+#command-info .ci-b { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 10px; outline: none; }
+#command-info .ci-note { color: var(--fg-3); padding: 2px 0; }
+#command-info .ci-rows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+#command-info .ci-rows > div { display: contents; }
+#command-info .ci-rows dt { color: var(--fg-3); }
+#command-info .ci-rows dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; }
+#command-info .ci-pre { margin: 0; font: var(--mono-w) 12px/1.6 var(--mono); color: var(--fg); white-space: pre-wrap; user-select: text; }
+#command-info .ci-md { font-size: 12.5px; line-height: 1.55; color: var(--fg); user-select: text; }
+#command-info .ci-md > :first-child { margin-top: 0; }
+#command-info .ci-md table { font-size: 12px; }
+#command-info .ci-md th, #command-info .ci-md td { padding: 4px 10px; }
 .ring.warn, #context-usage .cu-bar.warn { --c: var(--amber); }
 .ring.full, #context-usage .cu-bar.full { --c: var(--red); }
 
@@ -1101,8 +1115,6 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .note-row svg.i { width: 15px; height: 15px; }
 .err-row { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 7%, transparent); font-size: 13px; }
 .err-row svg.i { color: var(--red); }
-.err-row.info { border-color: var(--line-2); background: none; color: var(--fg-2); }
-.err-row.info svg.i { color: var(--fg-3); }
 .err-row .btn.sm { margin: 0; }
 
 /* G6: a model the machine cannot run */
