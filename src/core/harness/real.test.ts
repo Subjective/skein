@@ -1,5 +1,8 @@
 // Against the real Claude Code CLI and account: opt in with SKEIN_REAL_CLAUDE=1 (spends a few cents of Haiku).
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ThreadEvent } from '../../shared/types';
 import { createHarnesses } from '.';
@@ -56,5 +59,20 @@ describe.skipIf(!process.env.SKEIN_REAL_CLAUDE)('real Claude Code', () => {
     await d.release();
     const kept = await hs.subHistory!(h.thread('t1'), h.host.machine('local'), { id: sub.id });
     expect(kept.map(e => e.id)).toEqual(live.map(e => e.id));
+  }, 300_000);
+
+  it('a switch to Auto mode applies in the running turn, and sends a waiting prompt back to be decided again', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'skein-mode-'));
+    const h = fakeHost([{ id: 't1', harness: 'claude', sessionId: randomUUID(), dir, perm: 'default' }]);
+    const d = createHarnesses().driver(h.thread('t1'), h.host);
+    await d.send({ text: 'Use the Bash tool to run exactly: touch one.txt. Then, as a separate Bash call, run exactly: touch two.txt. Then reply done.' });
+    await until(() => h.view().some(e => e.t === 'approval'), 90_000);
+    h.host.update('t1', { perm: 'auto' });
+    await d.modeChanged!();
+    await until(() => h.thread('t1').status === 'idle' || h.thread('t1').status === 'error', 120_000);
+    expect(h.view().some(e => e.t === 'notice' && e.text.startsWith('Switched to Auto mode'))).toBe(true);
+    expect(h.view().filter(e => e.t === 'approval')).toHaveLength(0);
+    expect(existsSync(join(dir, 'one.txt')) && existsSync(join(dir, 'two.txt'))).toBe(true);
+    await d.release();
   }, 300_000);
 });

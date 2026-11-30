@@ -13,6 +13,7 @@ import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '
 import type { ChatDriver, ChatHost } from '../../chat';
 import type { Rpc } from '../codex/rpc';
 import { errorKind, tidy } from '../common';
+import { log } from '../../log';
 import type { AgyServers, ConfigOption, ContentBlock, Opened, PermissionRequest, Update } from './acp';
 import { AgyFold, callEvents, shortPath } from './fold';
 import { agyOptions } from './options';
@@ -155,6 +156,15 @@ export class AgyDriver implements ChatDriver {
     if (!p) return;
     const opt = p.req.options.find(o => o.id === optionId);
     this.settle(requestId, p, { outcome: { outcome: 'selected', optionId } }, `${opt?.primary ? 'Allowed' : opt?.label ?? 'Answered'}: ${p.arg}`);
+  }
+
+  /** The mode changes in the session now, in a running turn too (ACP session/set_mode). A prompt already waiting
+   *  stays: ACP has no way to send the call back to be decided again. */
+  async modeChanged(): Promise<void> {
+    const mode = permId('agy', this.t.perm), sessionId = this.t.sessionId;
+    if (!mode || mode === this.live.mode || !this.rpc?.alive || !this.loaded || !sessionId) return;
+    try { await this.rpc.request('session/set_mode', { sessionId, modeId: mode }); this.live.mode = mode; }
+    catch (e) { log('agy', 'mode', e); }
   }
 
   /** Create (or resume) the session now, so its id is known before either view uses it. */

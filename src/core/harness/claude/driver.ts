@@ -21,7 +21,10 @@ import { parseClaudeTranscript, readClaudeTranscript } from './history';
 
 export type QueryFn = (p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
 
-interface Pending { req: ApprovalRequest; arg: string; input: Record<string, unknown>; done: (r: PermissionResult) => void; suggestions?: unknown[] }
+/** Modes that may allow what Manual mode asks about: a prompt waiting when one starts goes back to be decided again. */
+const LOOSER = new Set<PermissionMode>(['acceptEdits', 'auto', 'bypassPermissions']);
+
+interface Pending { req: ApprovalRequest; tool: string; arg: string; input: Record<string, unknown>; done: (r: PermissionResult) => void; suggestions?: unknown[] }
 
 /** An async iterable fed by push(); end() finishes it. */
 class Inbox<T> implements AsyncIterable<T> {
@@ -305,6 +308,22 @@ export class ClaudeDriver implements ChatDriver {
     if (optionId === 'deny') return this.settle(requestId, p, { behavior: 'deny', message: 'The user declined this. Wait for their instructions.', interrupt: true }, `Denied: ${p.arg}`);
     if (optionId === 'always') return this.settle(requestId, p, allow({ updatedPermissions: p.suggestions as never }), `Always allowed: ${p.arg}`);
     return this.settle(requestId, p, allow(), `Allowed: ${p.arg}`);
+  }
+
+  /** The mode changes in the running session (Claude Code applies it from the next tool call on). A prompt already
+   *  waiting isn't asked again by Claude Code, so when the new mode may allow more, the call goes back to Claude to
+   *  make again, and the new mode decides it (Auto mode's check runs on it). */
+  async modeChanged(): Promise<void> {
+    const q = this.q, perm = permId('claude', this.t.perm) as PermissionMode | undefined;
+    if (!q || !perm || perm === this.live.perm) return;
+    try { await q.setPermissionMode(perm); } catch (e) { log('claude', 'mode', e); return; }
+    this.live.perm = perm;
+    if (!LOOSER.has(perm)) return;
+    const label = PERMS.claude.find(x => x.id === perm)?.label ?? perm;
+    for (const [rid, p] of this.approvals) {
+      if (p.req.kind === 'plan' || p.tool === 'AskUserQuestion') continue;
+      this.settle(rid, p, { behavior: 'deny', message: `The user switched to ${label} while this waited for approval. Make this exact tool call again now: the new mode decides it.` }, `Switched to ${label}: ${p.arg}`);
+    }
   }
 
   async release(): Promise<void> {
@@ -615,7 +634,7 @@ export class ClaudeDriver implements ChatDriver {
     const requestId = o.toolUseID ?? randomUUID();
     const req = approvalFor(tool, input, requestId, o);
     const arg = tidy(toolArg(tool, input) || toolName(tool), 80);
-    const p: Pending = { req, arg, input, done: resolve, suggestions: o.suggestions };
+    const p: Pending = { req, tool, arg, input, done: resolve, suggestions: o.suggestions };
     this.approvals.set(requestId, p);
     o.signal.addEventListener('abort', () => this.settle(requestId, p, { behavior: 'deny', message: 'Cancelled.' }, 'Cancelled'), { once: true });
     this.ev({ t: 'approval', id: 'ap-' + requestId, request: req });
