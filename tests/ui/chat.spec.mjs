@@ -291,7 +291,7 @@ await test('edit and resend: click a message, esc cancels, enter rewinds and res
 await test('edit: the / menu in the edit box opens under it, inside the window, and moving through it shifts nothing', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await p.locator('.pane.focus .m-user').first().click();
-  const box = p.locator('.pane.focus .m-edit textarea');
+  const box = p.locator('.pane.focus .m-edit .cm-content');
   await box.waitFor();
   await box.fill('/');
   const menu = p.locator('.menu.composer-menu');
