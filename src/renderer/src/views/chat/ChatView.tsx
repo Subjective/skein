@@ -104,8 +104,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   mirrorRef.current = outside ? takeOver : mirror && !taking ? () => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); } : null;
   const [sel, setSel] = useState<string | null>(null);
   const qref = useRef<number | null>(null);   // the queue row with the keys (QueueTray), for rule 15's place / restore
-  const since = useRef(Date.now());
-  useEffect(() => { if (running) since.current = Date.now(); }, [running]);
+  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
+  // running render, which would hand that render the previous turn's start (or the time the chat opened)
+  const [since, setSince] = useState(Date.now);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
   // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
   useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
   useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -523,7 +526,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           )}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
-            : <Transcript events={events} c={ctx} running={!!running} since={since.current} deps={transcriptDeps(ctx)} />}
+            : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
       {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}

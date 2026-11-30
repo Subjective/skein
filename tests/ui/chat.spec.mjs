@@ -38,6 +38,16 @@ await test('send: message, streamed reply, worked row; empty send is disabled', 
   await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
 });
 
+await test('send: the Working line counts from the send, not from when the chat opened or the last turn began', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await settle(p, 3500);   // the chat has been open a while: the old timer started here, so it showed 3s at once
+  await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
+  const t = p.locator('.pane.focus .live .dim');
+  await t.waitFor();
+  assert.equal(await t.textContent(), '0s');
+  await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 });
+});
+
 await test('/ menu: lists commands, filters, picks one in place', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).pressSequentially('/co');
