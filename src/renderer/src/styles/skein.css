@@ -997,6 +997,11 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #context-usage.parts { width: min(280px, calc(100vw - 16px)); }
 #context-usage .cu-bar s { display: flex; gap: 2px; height: 100%; text-decoration: none; }
 #context-usage .cu-bar s u, #context-usage .cu-l u { display: block; flex: none; min-width: 3px; height: 100%; border-radius: 3px; background: var(--pc); transition: width var(--ease); }
+#context-usage .cu-bar s u, #context-usage .cu-l li { transition: width var(--ease), opacity var(--ease); }
+#context-usage .cu-bar s u { position: relative; }
+#context-usage .cu-bar s u::after { content: ''; position: absolute; inset: -6px 0; } /* an easier target than the thin bar */
+#context-usage[data-hot] .cu-bar s u:not(.hot), #context-usage[data-hot] .cu-l li:not(.hot) { opacity: .3; }
+#context-usage .cu-l li.hot span { color: var(--fg); }
 #context-usage .cu-l { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; }
 #context-usage .cu-l li { display: flex; align-items: center; gap: 8px; }
 #context-usage .cu-l u { width: 9px; height: 9px; border-radius: 2.5px; }

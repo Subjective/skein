@@ -447,6 +447,8 @@ function ContextUsage({ button, thread, onClose }: { button: HTMLElement; thread
   const ref = useRef<HTMLElement>(null);
   const th = useApp().threads.find(x => x.id === thread), ctx = th?.ctx ?? 0, tk = th?.ctxTokens;
   const parts = tk?.parts?.length ? tk.parts : undefined;
+  // a part pointed at (a segment or its legend row, or j / k through the legend) stands out and the rest fade
+  const [hot, setHot] = useState<string>();
   useLayoutEffect(() => {
     const el = ref.current as (HTMLElement & { showPopover?(): void; hidePopover?(): void }) | null; if (!el) return;
     try { el.showPopover?.(); } catch { /* already open */ }
@@ -457,17 +459,24 @@ function ContextUsage({ button, thread, onClose }: { button: HTMLElement; thread
     el.style.top = (at.side === 'top' ? r.top - 6 - Math.min(el.offsetHeight, at.maxHeight ?? Infinity) : r.bottom + 6) + 'px';
     if (at.maxHeight != null) { el.style.maxHeight = at.maxHeight + 'px'; el.style.overflow = 'auto'; }
   }, [!!parts]); // eslint-disable-line react-hooks/exhaustive-deps
-  useDialogSurface({ onEsc: onClose, key: k => { if (k === 'enter' || k === 'space' || k === 'q') { onClose(); return true; } return false; } });
+  useDialogSurface({ onEsc: onClose, key: k => {
+    if (k === 'enter' || k === 'space' || k === 'q') { onClose(); return true; }
+    const d = k === 'j' || k === 'down' ? 1 : k === 'k' || k === 'up' ? -1 : 0;
+    if (!d || !parts) return false;
+    const i = parts.findIndex(x => x.id === hot);
+    setHot(parts[i < 0 ? (d > 0 ? 0 : parts.length - 1) : (i + d + parts.length) % parts.length].id);
+    return true;
+  } });
   const pct = (n: number) => (tk?.max ? Math.min(100, (n / tk.max) * 100) : 0);
   return (
-    <section id="context-usage" ref={ref} className={cx(parts && 'parts')} popover="auto" aria-label="Context usage" onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
+    <section id="context-usage" ref={ref} className={cx(parts && 'parts')} data-hot={hot} popover="auto" aria-label="Context usage" onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
       <div className="cu-h">Context<span>{tk ? <>{tokens(tk.used)}<em> / {tokens(tk.max)}</em></> : ctx + '%'}</span></div>
       <div className={cx('cu-bar', !parts && fill(ctx))} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ctx} aria-label="Context used"
         aria-valuetext={tk ? `${tokens(tk.used)} of ${tokens(tk.max)} tokens` : `${ctx}%`} style={{ ['--p' as string]: Math.min(100, ctx) }}>
-        {parts ? <s>{parts.map(x => <u key={x.id} className={ctxPart(x.id)} style={{ width: pct(x.tokens) + '%' }} />)}</s> : <i />}
+        {parts ? <s onMouseLeave={() => setHot(undefined)}>{parts.map(x => <u key={x.id} className={cx(ctxPart(x.id), x.id === hot && 'hot')} style={{ width: pct(x.tokens) + '%' }} onMouseEnter={() => setHot(x.id)} />)}</s> : <i />}
         {tk?.compactAt != null && <b style={{ left: `${pct(tk.compactAt)}%` }} />}
       </div>
-      {parts && <ul className="cu-l">{parts.map(x => <li key={x.id}><u className={ctxPart(x.id)} /><span>{CTX_NAMES[x.id] ?? x.name}</span><em>{tokens(x.tokens)}</em></li>)}</ul>}
+      {parts && <ul className="cu-l" onMouseLeave={() => setHot(undefined)}>{parts.map(x => <li key={x.id} className={cx(x.id === hot && 'hot')} onMouseEnter={() => setHot(x.id)}><u className={ctxPart(x.id)} /><span>{CTX_NAMES[x.id] ?? x.name}</span><em>{tokens(x.tokens)}</em></li>)}</ul>}
       {tk?.compactAt != null && <div className="cu-f">Auto-compacts at {tokens(tk.compactAt)}</div>}
     </section>
   );

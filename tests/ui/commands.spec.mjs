@@ -51,6 +51,19 @@ await test('/context opens the context popup over the ring, split by what fills 
   const r = await p.locator('.pane.focus .cf button[aria-label^="Context usage"]').boundingBox(), b = await pop.boundingBox();
   assert.ok(Math.abs((r.x + r.width / 2) - (b.x + b.width / 2)) < 1.5, 'centered over the ring');
   assert.equal(await transcript(p), before, 'nothing added to the transcript');
+  // pointing at a part (its row or its segment) brings out the pair and fades the rest; j / k step through them
+  const faded = () => pop.locator('.cu-l li, .cu-bar s u').evaluateAll(els => els.filter(e => getComputedStyle(e).opacity !== '1').length);
+  await pop.locator('.cu-l li', { hasText: 'Tools' }).hover();
+  await p.waitForFunction(() => document.querySelector('#context-usage')?.dataset.hot === 'system_tools');
+  assert.equal(await pop.locator('.hot').count(), 2, 'the row and its segment');
+  await pop.locator('.cu-bar s u.cp-messages').hover();
+  await p.waitForFunction(() => document.querySelector('#context-usage')?.dataset.hot === 'messages');
+  await p.mouse.move(0, 0);
+  await p.waitForFunction(() => !document.querySelector('#context-usage')?.dataset.hot);
+  await keys(p, 'j j');
+  assert.equal(await pop.getAttribute('data-hot'), 'system_tools');
+  await p.waitForTimeout(300);
+  assert.equal(await faded(), 12, 'the other six rows and segments fade');
   await p.keyboard.press('Escape');
   await pop.waitFor({ state: 'detached' });
 });
