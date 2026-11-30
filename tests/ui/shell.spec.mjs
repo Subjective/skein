@@ -501,7 +501,26 @@ test('sidebar: a click gives it the keys, the view toggle says click to switch, 
   await p.locator('.pane').first().click({ position: { x: 300, y: 300 } });
   assert.equal(await p.evaluate(() => window.__skein.S.sideFocus), false);
   assert.match(await p.locator('#side .s-top button').nth(2).getAttribute('title'), /click to switch/);
-  assert.equal(await p.locator('#side .s-arch').count(), 1);
+  assert.equal(await p.locator('#side .s-h', { hasText: 'Archived' }).count(), 1);
+});
+
+test('sidebar: Archived is a section heading like the rest: folded at first, reached and opened with the keys', async p => {
+  await p.evaluate(() => window.__skein.api.threads.update('t4', { archived: true }));
+  await p.waitForFunction(() => window.__skein.S.threads.find(t => t.id === 't4').archived); await settle(p);
+  const head = p.locator('#side .s-h', { hasText: 'Archived' });
+  assert.match(await head.getAttribute('class'), /\bshut\b/, 'folded at first');
+  const look = e => { const c = getComputedStyle(e); return [c.paddingLeft, c.fontSize, c.color, c.height].join(); };
+  assert.equal(await head.evaluate(look), await p.locator('#side .s-h').first().evaluate(look), 'styled like the other headings');
+  assert.equal(await head.evaluate(e => e.firstElementChild.textContent), 'Archived', 'the label leads, the chevron trails');
+  await head.click(); await settle(p);
+  await keys(p, 'G');
+  assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), 't4', 'G reaches the archived thread once it is open');
+  await keys(p, 'h');
+  assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), 'fold:h:archived', 'h goes up to its heading');
+  await keys(p, 'h');
+  assert.match(await head.getAttribute('class'), /\bshut\b/, 'h again folds it');
+  await keys(p, 'l');
+  assert.doesNotMatch(await head.getAttribute('class'), /\bshut\b/, 'l opens it');
 });
 
 test('new thread: machine and folder menus open above their chips; the folder is the shared folder field', async p => {
