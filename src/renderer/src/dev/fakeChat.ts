@@ -165,11 +165,13 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       const t = th(thread), name = cmd.trim().replace(/^\//, '');
       await new Promise(r => setTimeout(r, 250));
       if (commandKind(t.harness, cmd) !== 'info') throw new Error(`${cmd} isn't an info command`);
-      if (name === 'mcp') return { title: 'MCP servers', rows: [['linear', 'connected · 12 tools'], ['figma', 'needs auth']] };
-      if (name === 'usage' || name === 'cost') return { title: 'Usage', text: 'Estimated cost:        $0.4182\nTotal duration (API):  2m 14s\nTotal duration (wall): 18m 3s\nTotal code changes:    86 lines added, 12 lines removed\nUsage by model:\n    claude-opus-5-5:  41.2k input, 6.8k output, 312k cache read, 22k cache write ($0.41)' };
-      if (name === 'context') return { title: 'Context', text: '## Context Usage\n\n**Model:** claude-opus-5-5  \n**Tokens:** 64.2k / 200k (32%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 3.1k | 1.6% |\n| System tools | 14.7k | 7.4% |\n| Messages | 46.4k | 23.2% |\n| Free space | 102.8k | 51.4% |\n| Autocompact buffer | 33k | 16.5% |' };
+      if (name === 'mcp') return { title: 'MCP servers', rows: [['linear', 'connected · 12 tools', 'ok'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] };
+      if (name === 'usage' || name === 'cost') return { title: 'Usage', rows: [['Cost', '$0.42'], ['API time', '2m 14s'], ['Wall time', '18m 3s'], ['Code changes', '+86 −12 lines'], ['Opus 5.5', '375.2k in · 6.8k out']],
+        limits: [{ label: '5-hour limit', pct: 41, resets: Date.now() + 2.5 * 3600_000 }, { label: 'Weekly limit', pct: 73, resets: Date.now() + 3 * 86400_000 }] };
+      if (name === 'context') return { title: 'Context' };
       const rows: [string, string][] = [['Model', t.model ?? 'Default'], ['Effort', t.effort ?? 'medium'], ['Permissions', t.perm ?? 'Default'], ['Folder', t.dir], [t.harness === 'codex' ? 'Thread' : 'Session', t.sessionId ?? '']];
-      return { title: 'Status', rows: [...rows, ['Account', t.harness === 'codex' ? 'dev@example.com · pro' : 'dev@example.com · max'], ['Context', '64.2k / 200k tokens (32%)'], ...(t.harness === 'codex' ? [['5-hour limit', '23% used, resets Mon 4:00 PM'] as [string, string]] : [])] };
+      return { title: 'Status', rows: [...rows, ['Account', t.harness === 'codex' ? 'dev@example.com · pro' : 'dev@example.com · max'], ['Context', '64.2k / 200k tokens (32%)']],
+        ...(t.harness === 'codex' ? { limits: [{ label: '5-hour limit', pct: 23, resets: Date.now() + 3 * 3600_000 }, { label: 'Weekly limit', pct: 92, resets: Date.now() + 4 * 86400_000 }] } : {}) };
     },
     send: async (thread: string, m: ChatSend) => {
       if (m.rewind) { const list = ev(thread), i = list.findIndex(x => x.id === m.rewind); if (i >= 0) list.splice(i); }

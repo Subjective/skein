@@ -10,7 +10,7 @@ import { findModel, snapEffort, STANDARD_SPEED, type ModelDef } from '@shared/mo
 import type { Mode, Surface } from '../../input/dispatcher';
 import { registerTab } from '../../input/surfaces';
 import { api } from '../../api';
-import { machine, openLayer, toast, update } from '../../state/store';
+import { machine, openLayer, toast, update, useApp } from '../../state/store';
 import * as A from '../../state/actions';
 import { openMenu, setSetting } from '../../shell/overlays';
 import { canBranch, HARNESSES, harnessName } from '../../shell/meta';
@@ -185,6 +185,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         return;
       }
       default:
+        // /context is the context popup, over the ring (the harness's count is asked again first)
+        if (cmd === '/context') {
+          void api.chat.info(t.id, cmd).catch(() => {});
+          openCtx(cf.current?.querySelector<HTMLElement>('button[aria-label^="Context usage"]') ?? box.current!);
+          return;
+        }
         if (commandKind(h, cmd) === 'info') { openCommandInfo(t.id, cmd, box.current!); return; }
         props.current.onCommand?.(cmd, anchor);
     }
@@ -383,7 +389,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const ctxClose = useRef<(() => void) | null>(null), ctxWas = useRef(false);
   const openCtx = (button: HTMLElement) => {
     const t = props.current.thread;
-    ctxClose.current = openLayer(close => <ContextUsage button={button} ctx={t.ctx ?? 0} tokens={t.ctxTokens} onClose={close} />, () => { ctxClose.current = null; });
+    ctxClose.current?.();
+    ctxClose.current = openLayer(close => <ContextUsage button={button} thread={t.id} onClose={close} />, () => { ctxClose.current = null; });
   };
 
   const th = p.thread, ctx = th.ctx;
@@ -434,9 +441,12 @@ const fill = (p: number) => p >= 90 ? 'full' : p >= 70 ? 'warn' : undefined;
 const tokens = (n: number) => n < 1000 ? String(n) : n < 1e6 ? (n < 1e4 ? +(n / 1e3).toFixed(1) : Math.round(n / 1e3)) + 'k' : +(n / 1e6).toFixed(1) + 'M';
 
 /** The context popover, centered over the ring: tokens used of the window, a bar colored by how full it is with a
- *  tick where the harness compacts on its own, and that point in words. A harness that gives only a share shows it. */
-function ContextUsage({ button, ctx, tokens: tk, onClose }: { button: HTMLElement; ctx: number; tokens?: ThreadMeta['ctxTokens']; onClose(): void }) {
+ *  tick where the harness compacts on its own, and that point in words. Where the harness breaks the count down
+ *  (Claude Code), the bar is split by what fills it, with a legend under it. A harness that gives only a share shows it. */
+function ContextUsage({ button, thread, onClose }: { button: HTMLElement; thread: string; onClose(): void }) {
   const ref = useRef<HTMLElement>(null);
+  const th = useApp().threads.find(x => x.id === thread), ctx = th?.ctx ?? 0, tk = th?.ctxTokens;
+  const parts = tk?.parts?.length ? tk.parts : undefined;
   useLayoutEffect(() => {
     const el = ref.current as (HTMLElement & { showPopover?(): void; hidePopover?(): void }) | null; if (!el) return;
     try { el.showPopover?.(); } catch { /* already open */ }
@@ -446,19 +456,25 @@ function ContextUsage({ button, ctx, tokens: tk, onClose }: { button: HTMLElemen
     el.style.left = at.left + 'px';
     el.style.top = (at.side === 'top' ? r.top - 6 - Math.min(el.offsetHeight, at.maxHeight ?? Infinity) : r.bottom + 6) + 'px';
     if (at.maxHeight != null) { el.style.maxHeight = at.maxHeight + 'px'; el.style.overflow = 'auto'; }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!parts]); // eslint-disable-line react-hooks/exhaustive-deps
   useDialogSurface({ onEsc: onClose, key: k => { if (k === 'enter' || k === 'space' || k === 'q') { onClose(); return true; } return false; } });
+  const pct = (n: number) => (tk?.max ? Math.min(100, (n / tk.max) * 100) : 0);
   return (
-    <section id="context-usage" ref={ref} popover="auto" aria-label="Context usage" onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
+    <section id="context-usage" ref={ref} className={cx(parts && 'parts')} popover="auto" aria-label="Context usage" onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
       <div className="cu-h">Context<span>{tk ? <>{tokens(tk.used)}<em> / {tokens(tk.max)}</em></> : ctx + '%'}</span></div>
-      <div className={cx('cu-bar', fill(ctx))} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ctx} aria-label="Context used"
+      <div className={cx('cu-bar', !parts && fill(ctx))} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ctx} aria-label="Context used"
         aria-valuetext={tk ? `${tokens(tk.used)} of ${tokens(tk.max)} tokens` : `${ctx}%`} style={{ ['--p' as string]: Math.min(100, ctx) }}>
-        <i />{tk?.compactAt != null && <b style={{ left: `${Math.min(100, (tk.compactAt / tk.max) * 100)}%` }} />}
+        {parts ? <s>{parts.map(x => <u key={x.id} className={ctxPart(x.id)} style={{ width: pct(x.tokens) + '%' }} />)}</s> : <i />}
+        {tk?.compactAt != null && <b style={{ left: `${pct(tk.compactAt)}%` }} />}
       </div>
+      {parts && <ul className="cu-l">{parts.map(x => <li key={x.id}><u className={ctxPart(x.id)} /><span>{CTX_NAMES[x.id] ?? x.name}</span><em>{tokens(x.tokens)}</em></li>)}</ul>}
       {tk?.compactAt != null && <div className="cu-f">Auto-compacts at {tokens(tk.compactAt)}</div>}
     </section>
   );
 }
+/** Claude Code's context categories (getContextUsage ids), in the words its /context uses where they are short. */
+const CTX_NAMES: Record<string, string> = { system_prompt: 'System prompt', system_tools: 'Tools', mcp: 'MCP', memory_files: 'Memory files', skills: 'Skills', custom_agents: 'Subagents', messages: 'Conversation' };
+const ctxPart = (id: string) => 'cp-' + (id in CTX_NAMES ? id : 'other');
 
 // ---------- the model picker (mockup modelMenu) ----------
 // One list: each row carries its harness mark, harnesses set apart by a small gap. A search field (opens in

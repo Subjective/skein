@@ -91,7 +91,16 @@ export const commandKind = (h: Harness, text: string): 'info' | 'notice' | undef
 };
 
 /** What an info command answers: label / value rows, or the harness's own text (Markdown, or aligned plain text). */
-export interface CommandInfo { title: string; rows?: [string, string][]; text?: string; empty?: string }
+export interface CommandInfo {
+  title: string;
+  /** Label / value; a third value colours a dot before the value (an MCP server's state). */
+  rows?: [string, string, Tone?][];
+  /** Plan limits, drawn as bars: how much of each window is used and when it resets (epoch ms). */
+  limits?: { label: string; pct: number; resets?: number }[];
+  text?: string;
+  empty?: string;
+}
+export type Tone = 'ok' | 'warn' | 'bad';
 
 export const bundledCommands = (h: Harness, error?: string): HarnessCommands =>
   ({ ...COMMANDS[h], source: 'bundled', ...(error ? { error } : {}) });

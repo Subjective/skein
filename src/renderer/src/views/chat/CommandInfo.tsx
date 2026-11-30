@@ -9,7 +9,7 @@ import { yank } from '../../input/register';
 import { openLayer, toast } from '../../state/store';
 import { useDialogSurface } from '../../ui/Dialog';
 import { placeBy } from '../../ui/place';
-import { IconButton } from '../../ui/primitives';
+import { cx, IconButton } from '../../ui/primitives';
 import { Markdown } from './markdown';
 
 /** Ask the thread's harness and show the answer above `anchor` (the composer). */
@@ -21,7 +21,10 @@ export function openCommandInfo(thread: string, cmd: string, anchor: HTMLElement
 const isMarkdown = (t: string) => /^#{1,6} |^\|.*\|$|\*\*[^*]+\*\*|^[-*] /m.test(t);
 
 /** The answer as text, for y and the copy button. */
-export const infoText = (i: CommandInfo) => i.rows?.length ? i.rows.map(([k, v]) => `${k}: ${v}`).join('\n') : i.text || i.empty || '';
+export const infoText = (i: CommandInfo) => [...(i.rows ?? []).map(([k, v]) => `${k}: ${v}`), ...(i.limits ?? []).map(l => `${l.label}: ${l.pct}% used${l.resets ? `, resets ${when(l.resets)}` : ''}`)].join('\n') || i.text || i.empty || '';
+
+/** When a limit resets: a time today, else the weekday and time. */
+const when = (ms: number) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Claude Code heads /context with "## Context Usage": the popup's own title says it already. */
 const body1 = (t: string, title: string) => t.replace(/^#{1,6} (.*)\n+/, (all, h: string) => (h.toLowerCase().startsWith(title.toLowerCase()) ? '' : all));
@@ -81,7 +84,14 @@ function CommandPopup({ thread, cmd, anchor, onClose }: { thread: string; cmd: s
       <div className="ci-b" ref={body} tabIndex={-1}>
         {got.error ? <div className="ci-note">{got.error}</div>
           : !info ? <div className="ci-note">Loading…</div>
-            : info.rows?.length ? <dl className="ci-rows">{info.rows.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            : info.rows?.length || info.limits?.length ? <>
+              {!!info.rows?.length && <dl className="ci-rows">{info.rows.map(([k, v, tone], i) => <div key={i}><dt>{k}</dt><dd>{tone && <i className={tone} />}{v}</dd></div>)}</dl>}
+              {!!info.limits?.length && <div className="ci-lim">{info.limits.map(l => (
+                <div key={l.label}>
+                  <div className="lh"><span>{l.label}{l.resets ? ` · resets ${when(l.resets)}` : ''}</span><b>{l.pct}%</b></div>
+                  <div className={cx('lb', l.pct >= 90 ? 'full' : l.pct >= 70 && 'warn')} role="meter" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={l.pct} style={{ ['--p' as string]: Math.min(100, l.pct) }}><i /></div>
+                </div>))}</div>}
+            </>
               : info.text ? (isMarkdown(info.text) ? <div className="prose ci-md"><Markdown text={body1(info.text, title)} /></div> : <pre className="ci-pre">{info.text}</pre>)
                 : <div className="ci-note">{info.empty ?? 'Nothing to show.'}</div>}
       </div>

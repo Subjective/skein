@@ -8,7 +8,7 @@
   --hover: rgba(255, 255, 255, .055); --active: rgba(255, 255, 255, .1);
   --line: rgba(255, 255, 255, .08); --line-2: rgba(255, 255, 255, .15);
   --fg: #ececec; --fg-2: #b6b6b6; --fg-3: #8c8c8c; --fg-4: #5c5c5c;
-  --blue: #4aa3ff; --amber: #e2a53c; --caution: #e8834f; --red: #f0616d; --green: #45b97c; --claude: #d97757;
+  --blue: #4aa3ff; --amber: #e2a53c; --caution: #e8834f; --red: #f0616d; --green: #45b97c; --claude: #d97757; --violet: #a58bf5; --pink: #ea76a8;
   --add-bg: rgba(69, 185, 124, .15); --del-bg: rgba(240, 97, 109, .15);
   --scrim: rgba(0, 0, 0, .45); --shadow: 0 14px 44px rgba(0, 0, 0, .5);
   /* the one selection colour (VISUAL, V-LINE, a mouse selection) and syntax colours, shared by every view of code */
@@ -34,7 +34,7 @@
   --line: rgba(0, 0, 0, .08); --line-2: rgba(0, 0, 0, .16);
   --fg: #1a1a1a; --fg-2: #4a4a4a; --fg-3: #707070; --fg-4: #adadad;
   --quote-hot: rgba(11, 126, 245, .1);
-  --blue: #0b7ef5; --amber: #b8770f; --caution: #b04e1c; --red: #d43d4b; --green: #1b8f50; --claude: #c96442;
+  --blue: #0b7ef5; --amber: #b8770f; --caution: #b04e1c; --red: #d43d4b; --green: #1b8f50; --claude: #c96442; --violet: #7a5ae0; --pink: #cc4f86;
   --add-bg: rgba(27, 143, 80, .13); --del-bg: rgba(212, 61, 75, .12);
   --scrim: rgba(0, 0, 0, .18); --shadow: 0 12px 36px rgba(0, 0, 0, .14);
   --sx-k: #a626a4; --sx-s: #50a14f; --sx-n: #986801; --sx-t: #4078f2; --sx-f: #c18401;
@@ -979,11 +979,32 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #command-info .ci-rows > div { display: contents; }
 #command-info .ci-rows dt { color: var(--fg-3); }
 #command-info .ci-rows dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; }
+#command-info .ci-rows dd i { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--fg-4); }
+#command-info .ci-rows dd i.ok { background: var(--green); } #command-info .ci-rows dd i.warn { background: var(--amber); } #command-info .ci-rows dd i.bad { background: var(--red); }
+#command-info .ci-lim { display: grid; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#command-info .ci-lim:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+#command-info .ci-lim .lh { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-3); }
+#command-info .ci-lim .lh b { font-weight: 400; color: var(--fg); font-variant-numeric: tabular-nums; }
+#command-info .ci-lim .lb { --c: var(--fg-2); height: 6px; margin-top: 6px; border-radius: 3px; background: var(--active); }
+#command-info .ci-lim .lb i { display: block; height: 100%; width: calc(var(--p) * 1%); min-width: 6px; border-radius: 3px; background: var(--c); }
+#command-info .ci-lim .lb.warn { --c: var(--amber); } #command-info .ci-lim .lb.full { --c: var(--red); }
 #command-info .ci-pre { margin: 0; font: var(--mono-w) 12px/1.6 var(--mono); color: var(--fg); white-space: pre-wrap; user-select: text; }
 #command-info .ci-md { font-size: 12.5px; line-height: 1.55; color: var(--fg); user-select: text; }
 #command-info .ci-md > :first-child { margin-top: 0; }
 #command-info .ci-md table { font-size: 12px; }
 #command-info .ci-md th, #command-info .ci-md td { padding: 4px 10px; }
+/* what fills the context (Claude Code's breakdown): a split bar and its legend */
+#context-usage.parts { width: min(280px, calc(100vw - 16px)); }
+#context-usage .cu-bar s { display: flex; gap: 2px; height: 100%; text-decoration: none; }
+#context-usage .cu-bar s u, #context-usage .cu-l u { display: block; flex: none; min-width: 3px; height: 100%; border-radius: 3px; background: var(--pc); transition: width var(--ease); }
+#context-usage .cu-l { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; }
+#context-usage .cu-l li { display: flex; align-items: center; gap: 8px; }
+#context-usage .cu-l u { width: 9px; height: 9px; border-radius: 2.5px; }
+#context-usage .cu-l span { flex: 1; color: var(--fg-2); }
+#context-usage .cu-l em { font-style: normal; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.cp-system_prompt { --pc: var(--fg-4); } .cp-system_tools { --pc: var(--violet); } .cp-mcp { --pc: var(--pink); }
+.cp-memory_files { --pc: var(--green); } .cp-skills { --pc: var(--amber); } .cp-custom_agents { --pc: var(--blue); }
+.cp-messages { --pc: var(--claude); } .cp-other { --pc: var(--fg-3); }
 .ring.warn, #context-usage .cu-bar.warn { --c: var(--amber); }
 .ring.full, #context-usage .cu-bar.full { --c: var(--red); }
 

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Machine, ThreadEvent } from '../../../shared/types';
-import { approvalFor, ClaudeDriver, type QueryFn } from './driver';
+import { approvalFor, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
 import { userText } from './fold';
 import { claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
 
@@ -123,11 +123,37 @@ describe('Claude driver', () => {
     expect(st).toMatchObject({ title: 'Status' });
     expect(st.rows).toContainEqual(['Model', 'Opus 5.5']);
     expect(st.rows).toContainEqual(['Account', 'a@b.c · max']);
-    expect(mcp.rows).toEqual([['linear', 'connected · 2 tools'], ['figma', 'needs auth']]);
+    expect(mcp.rows).toEqual([['linear', 'connected · 2 tools', 'ok'], ['figma', 'needs auth', 'warn']]);
     await d.release();
   });
 
-  it("asks Claude Code its own info commands (/context, /usage) in a turn the transcript doesn't show", async () => {
+  it('/context: counts what fills the window into the thread (the context popup draws it), MCP as one part', async () => {
+    expect(contextParts([
+      { id: 'system_prompt', name: 'System prompt', tokens: 4222, kind: 'used' }, { id: 'mcp_tools', name: 'MCP tools', tokens: 900, kind: 'used' },
+      { id: 'mcp_instructions', name: 'MCP instructions', tokens: 100, kind: 'used' }, { id: 'system_tools_deferred', name: 'Deferred', tokens: 22054, kind: 'deferred' },
+      { id: 'messages', name: 'Messages', tokens: 12629, kind: 'used' }, { id: 'free_space', name: 'Free space', tokens: 426598, kind: 'free' }, { id: 'skills', name: 'Skills', tokens: 0, kind: 'used' },
+    ])).toEqual([{ id: 'system_prompt', name: 'System prompt', tokens: 4222 }, { id: 'mcp', name: 'MCP', tokens: 1000 }, { id: 'messages', name: 'Messages', tokens: 12629 }]);
+    const sdk = fakeSdk(async function* () { yield result(); });
+    const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    expect(await d.info('/context')).toEqual({ title: 'Context' });
+    expect(h.thread('t1').ctxTokens).toMatchObject({ used: 24_000, max: 200_000, compactAt: 167_000 });
+    expect(h.view()).toEqual([]);
+    await d.release();
+  });
+
+  it('/usage: the SDK\'s numbers as rows, plan limits as bars', () => {
+    const u = usageInfo({
+      session: { total_cost_usd: 0.4182, total_api_duration_ms: 134_000, total_duration_ms: 1_083_000, total_lines_added: 86, total_lines_removed: 12,
+        model_usage: { 'claude-opus-5-5': { inputTokens: 2000, outputTokens: 6800, cacheReadInputTokens: 300_000, cacheCreationInputTokens: 20_000 } } },
+      subscription_type: 'max', rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 41.4, resets_at: '2026-11-30T09:00:00Z' }, seven_day: { utilization: null, resets_at: null } },
+    } as never);
+    expect(u.rows).toEqual([['Cost', '$0.4182'], ['API time', '2m 14s'], ['Wall time', '18m 3s'], ['Code changes', '+86 −12 lines'], ['Opus 5.5', '322k in · 6.8k out']]);
+    expect(u.limits).toEqual([{ label: '5-hour limit', pct: 41, resets: Date.parse('2026-11-30T09:00:00Z') }]);
+  });
+
+  it("asks Claude Code /usage in a turn the transcript doesn't show, where the SDK has no structured answer", async () => {
     const synthetic = (text: string): SDKMessage => ({ type: 'assistant', uuid: 's-' + text.length, parent_tool_use_id: null, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text }] } } as never);
     const sent: string[] = [];
     const sdk = fakeSdk(async function* (m) {

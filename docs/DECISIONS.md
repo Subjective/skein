@@ -248,8 +248,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   /init).
 - **Command answers** (owner, 2026-11-30): a command's answer never looks like a model reply. Info commands
   (/status; Claude's /mcp, /context, /usage) open a popup over the composer, like the context popup, and leave
-  nothing in the transcript (Claude's history drops them too): /status and /mcp from the SDK and app-server,
-  /context and /usage from a Claude Code turn the chat doesn't show. Commands that change the thread leave one muted
+  nothing in the transcript (Claude's history drops them too). Each is drawn from the harness's numbers, not its
+  text: /context is the context ring's popup, a bar split by what fills it with a legend (like Cursor's); /usage
+  shows cost and time as rows and plan limits as bars (SDK usage call, else Claude Code's text); /mcp has a dot per
+  server's state; Codex's /status has its rate limits as bars. Commands that change the thread leave one muted
   notice line and no message of yours: /compact ("Context compacted"), and a model, effort or permission change made
   with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
   the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's

@@ -37,48 +37,56 @@ await test('/status opens its answer over the composer and leaves the transcript
   assert.ok(await composer(p).evaluate(el => el.contains(document.activeElement) || el === document.activeElement), 'the keys go back to the composer');
 });
 
-await test('/context shows Claude Code\'s breakdown as a table; j / k, ctrl-d and G G scroll it; q closes', async p => {
-  await openChat(p, 'Tidy PowerShell profile');
-  await p.setViewportSize({ width: 1280, height: 520 });
+await test('/context opens the context popup over the ring, split by what fills it; esc closes', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const before = await transcript(p);
   await composer(p).fill('/context');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  const pop = p.locator('#command-info');
-  await pop.locator('table').waitFor();
-  assert.equal(await pop.locator('.ci-h').innerText(), 'Context');
-  assert.equal(await pop.locator('.ci-md h2').count(), 0, 'its "Context Usage" heading is the popup\'s title');
-  assert.ok((await pop.locator('th').allInnerTexts()).includes('Category'));
-  const body = pop.locator('.ci-b'), top = () => body.evaluate(b => Math.round(b.scrollTop));
-  if (await body.evaluate(b => b.scrollHeight > b.clientHeight + 4)) {
-    await keys(p, 'j');
-    assert.ok((await top()) > 0, 'j scrolls');
-    await keys(p, 'G');
-    assert.ok((await top()) > 0);
-    await keys(p, 'g g');
-    assert.equal(await top(), 0, 'gg back to the top');
-  }
-  assert.equal(await mode(p), 'NORMAL');
-  await keys(p, 'q');
+  const pop = p.locator('#context-usage');
+  await pop.waitFor();
+  assert.deepEqual(await pop.locator('.cu-l li span').allInnerTexts(), ['System prompt', 'Tools', 'MCP', 'Memory files', 'Skills', 'Subagents', 'Conversation']);
+  assert.equal(await pop.locator('.cu-bar s u').count(), 7);
+  // centered over the ring, as when the ring opens it
+  const r = await p.locator('.pane.focus .cf button[aria-label^="Context usage"]').boundingBox(), b = await pop.boundingBox();
+  assert.ok(Math.abs((r.x + r.width / 2) - (b.x + b.width / 2)) < 1.5, 'centered over the ring');
+  assert.equal(await transcript(p), before, 'nothing added to the transcript');
+  await p.keyboard.press('Escape');
   await pop.waitFor({ state: 'detached' });
 });
 
-await test('/usage keeps Claude Code\'s columns; Codex\'s /status, picked from the / menu, has its limits', async p => {
+await test('/usage shows cost and time as rows and plan limits as bars; Codex\'s /status, picked from the / menu, has its limits', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).fill('/usage');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  const pre = p.locator('#command-info .ci-pre');
-  await pre.waitFor();
-  assert.match(await pre.innerText(), /Estimated cost: {8}\$/);
+  const pop = p.locator('#command-info');
+  await pop.locator('.ci-lim').waitFor();
+  assert.deepEqual((await pop.locator('.ci-rows dt').allInnerTexts()).slice(0, 2), ['Cost', 'API time']);
+  assert.deepEqual(await pop.locator('.ci-lim .lb').evaluateAll(bs => bs.map(b => [b.getAttribute('aria-label'), b.getAttribute('aria-valuenow'), b.className])),
+    [['5-hour limit', '41', 'lb'], ['Weekly limit', '73', 'lb warn']]);
   await p.keyboard.press('Escape');
   await openChat(p, 'Add timestamps to chat rows');
   const before = await transcript(p);
   await composer(p).pressSequentially('/sta');
   await p.locator('.composer-menu').waitFor();
   await composer(p).press('Enter');
-  await p.locator('#command-info .ci-rows dt', { hasText: '5-hour limit' }).waitFor();
+  await pop.locator('.ci-lim .lb.full[aria-label="Weekly limit"]').waitFor();
   assert.equal(await composer(p).inputValue(), '');
   assert.equal(await transcript(p), before);
+  await p.keyboard.press('Escape');
+});
+
+await test('/mcp shows each server with a dot for its state', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await composer(p).fill('/mcp');
+  await composer(p).press('Escape');
+  await composer(p).press('Enter');
+  await p.locator('#command-info .ci-rows').waitFor();
+  assert.deepEqual(await p.locator('#command-info .ci-rows dd i').evaluateAll(is => is.map(i => i.className)), ['ok', 'ok', 'warn', 'bad']);
+  // j / k scroll it, as any reader (nothing to scroll here: the keys are the popup's, not the thread's)
+  await keys(p, 'j k q');
+  await p.locator('#command-info').waitFor({ state: 'detached' });
 });
 
 await test('/compact leaves one notice and no message of yours; a settings change leaves one line, rewritten as it changes', async p => {

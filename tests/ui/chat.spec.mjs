@@ -1335,7 +1335,9 @@ await test('context ring opens the context popover', async p => {
   const pop = p.locator('#context-usage');
   await pop.waitFor();
   const t = (await pop.innerText()).replace(/\s+/g, ' ');
-  assert.equal(t, 'Context 76k / 200k Auto-compacts at 167k', 'tokens and the compact point, no percent or model');
+  assert.equal(t, 'Context 76k / 200k System prompt 3.1k Tools 15k MCP 3.1k Memory files 4.3k Skills 2.7k Subagents 500 Conversation 48k Auto-compacts at 167k',
+    'tokens, what fills them (Claude Code\'s breakdown) and the compact point, no percent or model');
+  assert.equal(await pop.locator('.cu-bar s u').count(), 7, 'the bar is split by what fills it');
   assert.equal(await pop.locator('.cu-bar b').count(), 1, 'a tick at the compact point');
   // centered over the ring
   const r = await ring.boundingBox(), b = await pop.boundingBox();

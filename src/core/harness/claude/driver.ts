@@ -97,6 +97,41 @@ const FAST_OFF: Partial<Record<FastModeDisabledReason | 'cooldown', string>> = {
 };
 const claudeEffort = (v?: string) => { const e = effortId(v); return e && CLAUDE_EFFORTS.has(e) ? e : undefined; };
 
+/** Claude Code's context categories that take up the window, MCP's tools and instructions as one. */
+export function contextParts(cats: { id?: string; name: string; tokens: number; kind?: string }[] = []) {
+  const parts: { id: string; name: string; tokens: number }[] = [];
+  for (const c of cats) {
+    if ((c.kind && c.kind !== 'used') || c.tokens <= 0) continue;
+    const id = c.id?.startsWith('mcp_') ? 'mcp' : c.id ?? c.name, have = parts.find(p => p.id === id);
+    if (have) have.tokens += c.tokens; else parts.push({ id, name: id === 'mcp' ? 'MCP' : c.name, tokens: c.tokens });
+  }
+  return parts;
+}
+
+type UsageReply = Awaited<ReturnType<Query['usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET']>>;
+const money = (n: number) => '$' + (n < 1 ? n.toFixed(4) : n.toFixed(2));
+const span = (ms: number) => { const s = Math.round(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? `${h}h ${m % 60}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+const kTok = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n));
+/** /usage from the SDK's structured answer: this session's cost, time and tokens by model, and the plan's limits. */
+export function usageInfo(u: UsageReply): CommandInfo {
+  const s = u.session, rows: [string, string][] = [];
+  if (s) {
+    rows.push(['Cost', money(s.total_cost_usd)], ['API time', span(s.total_api_duration_ms)], ['Wall time', span(s.total_duration_ms)]);
+    if (s.total_lines_added || s.total_lines_removed) rows.push(['Code changes', `+${s.total_lines_added} −${s.total_lines_removed} lines`]);
+    for (const [model, m] of Object.entries(s.model_usage ?? {})) {
+      rows.push([modelLabel('claude', model) ?? model, `${kTok(m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens)} in · ${kTok(m.outputTokens)} out`]);
+    }
+  }
+  const W: [string, string][] = [['five_hour', '5-hour limit'], ['seven_day', 'Weekly limit'], ['seven_day_opus', 'Weekly · Opus'], ['seven_day_sonnet', 'Weekly · Sonnet']];
+  const rl = (u.rate_limits ?? {}) as Record<string, { utilization: number | null; resets_at: string | null } | null | undefined>;
+  const limits = W.flatMap(([k, label]) => {
+    const w = rl[k]; if (!w || w.utilization == null) return [];
+    const at = w.resets_at ? Date.parse(w.resets_at) : NaN;
+    return [{ label, pct: Math.round(w.utilization), ...(Number.isFinite(at) ? { resets: at } : {}) }];
+  });
+  return { title: 'Usage', rows, ...(limits.length ? { limits } : {}) };
+}
+
 export class ClaudeDriver implements ChatDriver {
   private q: Query | null = null;
   private inbox: Inbox<SDKUserMessage> | null = null;
@@ -191,7 +226,8 @@ export class ClaudeDriver implements ChatDriver {
     if (name === 'mcp') {
       const list = (await ask(q.mcpServerStatus())) ?? [];
       return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.',
-        rows: list.map(x => [x.name, [x.status.replace('-', ' '), x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · ')]) };
+        rows: list.map(x => [x.name, [x.status.replace('-', ' '), x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · '),
+          x.status === 'connected' ? 'ok' : x.status === 'failed' ? 'bad' : 'warn']) };
     }
     if (name === 'status') {
       const t = this.t, a = await ask(q.accountInfo());
@@ -203,13 +239,20 @@ export class ClaudeDriver implements ChatDriver {
         ['Context', contextLine(t.ctxTokens)],
       ]) };
     }
+    // what fills the window: ThreadMeta.ctxTokens, which the context popup draws (Composer ContextUsage)
+    if (name === 'context') { await this.contextUsage(); return { title: 'Context' }; }
+    if (name === 'usage' || name === 'cost') {
+      const u = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET ? await ask(q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })) : undefined;
+      if (u) return usageInfo(u);
+    }
+    // Claude Code's own answer, as text: an SDK without the structured /usage
     // one at a time, and after the turn that runs (a message sent into a turn would steer it)
     while (this.running || this.quiet) await (this.quiet?.promise.catch(() => {}) ?? this.turnDone.promise);
     const quiet = this.quiet = deferred<string>();
     const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), 20_000);
     this.quietSent = true; this.quietText = [];
     this.inbox!.push({ type: 'user', message: { role: 'user', content: '/' + name }, parent_tool_use_id: null } as SDKUserMessage);
-    try { return { title: name === 'context' ? 'Context' : 'Usage', text: await quiet.promise }; }
+    try { return { title: 'Usage', text: await quiet.promise }; }
     finally { clearTimeout(timer); if (this.quiet === quiet) this.quiet = null; }
   }
 
@@ -445,11 +488,11 @@ export class ClaudeDriver implements ChatDriver {
   private interrupted = false;
   private contextUsed = 0;
   /** Claude Code's own count (what /context shows): used, the window and where it auto-compacts. */
-  private contextUsage() {
-    this.q?.getContextUsage({ detail: 'summary' }).then(c => {
-      const max = c.rawMaxTokens || c.maxTokens; if (!max) return;
+  private contextUsage(): Promise<void> {
+    return (this.q?.getContextUsage({ detail: 'summary' }) ?? Promise.resolve(null)).then(c => {
+      const max = c && (c.rawMaxTokens || c.maxTokens); if (!c || !max) return;
       const compactAt = c.isAutoCompactEnabled && c.autoCompactThreshold ? c.autoCompactThreshold : undefined;
-      this.host.update(this.id, { ctx: Math.min(100, Math.round((c.totalTokens / max) * 100)), ctxTokens: { used: c.totalTokens, max, ...(compactAt ? { compactAt } : {}) } });
+      this.host.update(this.id, { ctx: Math.min(100, Math.round((c.totalTokens / max) * 100)), ctxTokens: { used: c.totalTokens, max, ...(compactAt ? { compactAt } : {}), parts: contextParts(c.categories) } });
     }, e => log('claude', 'context', e));
   }
 
