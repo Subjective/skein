@@ -3,6 +3,8 @@
 // a running turn with subagents, approvals (1 of 3), a terminal-driven mirror, errors, side chats.
 import type { ChatSend, NewThread, SkeinEvent } from '@shared/api';
 import type { Harness, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
+import { commandKind, type CommandInfo } from '@shared/commands';
+import { SettingsNotices } from '@shared/models';
 
 const shot = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="system-ui,sans-serif">
 <rect width="640" height="360" fill="#1b1b1b"/><rect width="150" height="360" fill="#151515"/>
@@ -115,8 +117,11 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
   const push = (thread: string, event: ThreadEvent, replace = false) => {
     const list = ev(thread), i = list.findIndex(x => x.id === event.id);
     if (i >= 0) list[i] = event; else list.push(event);
+    settings.seen(thread, event.id);
     emit({ type: 'chat', thread, event, replace });
   };
+  // a model, effort or permissions change leaves its notice, as in the app (main/services)
+  const settings = new SettingsNotices(push, id);
   const timers = new Map<string, ReturnType<typeof setTimeout>[]>();
   const later = (thread: string, ms: number, f: () => void) => { const t = setTimeout(f, ms); timers.set(thread, [...(timers.get(thread) || []), t]); };
   const reply = (thread: string, words: string, x = 1) => {
@@ -153,7 +158,19 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
   };
   return {
+    settings,
     history: async (thread: string) => [...ev(thread)],
+    // what the info commands answer in the app (core/harness: Claude's /status, /mcp, /context, /usage; Codex's /status)
+    info: async (thread: string, cmd: string): Promise<CommandInfo> => {
+      const t = th(thread), name = cmd.trim().replace(/^\//, '');
+      await new Promise(r => setTimeout(r, 250));
+      if (commandKind(t.harness, cmd) !== 'info') throw new Error(`${cmd} isn't an info command`);
+      if (name === 'mcp') return { title: 'MCP servers', rows: [['linear', 'connected · 12 tools'], ['figma', 'needs auth']] };
+      if (name === 'usage' || name === 'cost') return { title: 'Usage', text: 'Estimated cost:        $0.4182\nTotal duration (API):  2m 14s\nTotal duration (wall): 18m 3s\nTotal code changes:    86 lines added, 12 lines removed\nUsage by model:\n    claude-opus-5-5:  41.2k input, 6.8k output, 312k cache read, 22k cache write ($0.41)' };
+      if (name === 'context') return { title: 'Context', text: '## Context Usage\n\n**Model:** claude-opus-5-5  \n**Tokens:** 64.2k / 200k (32%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 3.1k | 1.6% |\n| System tools | 14.7k | 7.4% |\n| Messages | 46.4k | 23.2% |\n| Free space | 102.8k | 51.4% |\n| Autocompact buffer | 33k | 16.5% |' };
+      const rows: [string, string][] = [['Model', t.model ?? 'Default'], ['Effort', t.effort ?? 'medium'], ['Permissions', t.perm ?? 'Default'], ['Folder', t.dir], [t.harness === 'codex' ? 'Thread' : 'Session', t.sessionId ?? '']];
+      return { title: 'Status', rows: [...rows, ['Account', t.harness === 'codex' ? 'dev@example.com · pro' : 'dev@example.com · max'], ['Context', '64.2k / 200k tokens (32%)'], ...(t.harness === 'codex' ? [['5-hour limit', '23% used, resets Mon 4:00 PM'] as [string, string]] : [])] };
+    },
     send: async (thread: string, m: ChatSend) => {
       if (m.rewind) { const list = ev(thread), i = list.findIndex(x => x.id === m.rewind); if (i >= 0) list.splice(i); }
       if (m.sub) {
@@ -162,6 +179,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
           later(thread, 900, () => { s.events = [...(s.events || []), text('Done. Nothing else failed.')]; s.status = 'done'; push(thread, { ...s }, true); }); }
         return;
       }
+      // as the drivers do: an info command's answer is its popup; /compact leaves only its notice
+      const kind = !m.images?.length ? commandKind(th(thread).harness, m.text) : undefined;
+      if (kind === 'info') return;
+      if (kind === 'notice') { status(thread, 'running'); later(thread, 600, () => { push(thread, { t: 'notice', id: id(), text: 'Context compacted' }); status(thread, 'idle'); }); return; }
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });

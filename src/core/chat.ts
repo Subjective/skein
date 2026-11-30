@@ -3,7 +3,7 @@
 //   Codex: `codex app-server` over JSON-RPC (stdio, or over ssh), shared with the TUI through `codex --remote`.
 // This file is the seam; the adapters live in ./harness/ (createHarnesses in ./harness/index.ts).
 import type { ChatSend } from '../shared/api';
-import type { HarnessCommands } from '../shared/commands';
+import type { CommandInfo, HarnessCommands } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
 import type { Harness, Machine, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
@@ -21,6 +21,9 @@ export interface ChatDriver {
   editQueued(id: string, text: string): Promise<void>;
   orderQueue(ids: string[]): Promise<void>;
   resumeQueue(): Promise<void>;
+  /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
+   *  the transcript. */
+  info?(cmd: string): Promise<CommandInfo>;
 }
 
 export interface ChatHost {

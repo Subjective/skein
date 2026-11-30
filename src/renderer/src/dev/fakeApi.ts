@@ -111,7 +111,12 @@ export const fakeApi: SkeinBridge = {
       const t = T('n' + Date.now(), spec.harness, spec.machine, dir, spec.side ? 'New side chat' : 'New thread', 0, { parent: spec.parent, side: spec.side, model: spec.model, effort: spec.effort, perm: spec.perm });
       threads.unshift(t); chat.fork(spec, t); return t;
     },
-    update: async (id, patch) => { const t = threads.find(x => x.id === id)!; Object.assign(t, patch); emit({ type: 'thread', thread: t }); return t; },
+    update: async (id, patch) => {
+      const t = threads.find(x => x.id === id)!, before = { ...t };
+      Object.assign(t, patch); emit({ type: 'thread', thread: t });
+      if (patch.model !== undefined || patch.effort !== undefined || patch.perm !== undefined) chat.settings.changed(before, t);
+      return t;
+    },
     history: async id => chat.history(id),
     // a subagent's turns are all in its event here
     sub: async () => [],
@@ -133,7 +138,7 @@ export const fakeApi: SkeinBridge = {
       if (t?.harness === 'claude') for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
       return chat.send(id, msg);
     },
-    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume,
+    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, info: chat.info,
   },
   pty: {
     spawn: async spec => {

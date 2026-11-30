@@ -473,7 +473,7 @@ await test('error row: Retry now retries the turn', async p => {
   const err = p.locator('.pane.focus .err-row', { hasText: 'Rate limit reached' });
   await err.waitFor();
   await err.getByRole('button', { name: 'Retry now' }).click();
-  await p.locator('.pane.focus .err-row.info', { hasText: 'Retrying' }).waitFor();
+  await p.locator('.pane.focus .note-row', { hasText: 'Retrying' }).waitFor();
   await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
 });
 
@@ -1717,7 +1717,7 @@ await test('reader: no cursor ring is clipped, on any kind of item', async p => 
       await keys(p, 'j');
     }
   }
-  for (const kind of ['sum', 'm-acts', 'af', 'err-row info']) assert.ok([...seen].some(c => c.split(' ').includes(kind.split(' ')[0]) && c.includes(kind)), `walked a ${kind} row (saw ${[...seen].join(', ')})`);
+  for (const kind of ['sum', 'm-acts', 'af', 'note-row']) assert.ok([...seen].some(c => c.split(' ').includes(kind.split(' ')[0]) && c.includes(kind)), `walked a ${kind} row (saw ${[...seen].join(', ')})`);
 });
 
 await test('reader: j lands on a reply\'s action row; l moves between its buttons; enter presses it', async p => {

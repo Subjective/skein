@@ -5,7 +5,7 @@
 // Antigravity: its modes).
 // The chat backend accepts either a label ('Opus 5.5', 'Accept edits') or an id ('opus', 'acceptEdits'),
 // so pickers can pass whatever they show. No Node or DOM imports.
-import type { Harness } from './types';
+import type { Harness, ThreadEvent, ThreadMeta } from './types';
 
 export interface ModelDef {
   /** Passed to the harness (`--model`, thread/start `model`). */
@@ -164,3 +164,40 @@ export const findModel = (h: Harness, v?: string, list: ModelDef[] = MODELS[h]) 
 };
 export const modelLabel = (h: Harness, id?: string, list: ModelDef[] = MODELS[h]) =>
   findModel(h, id, list)?.label ?? findModel(h, id)?.label ?? id;
+
+type Settings = Pick<ThreadMeta, 'model' | 'effort' | 'perm'>;
+/** The mode a thread with none set runs in. */
+const DEFAULT_PERM: Record<Harness, string> = { claude: 'default', codex: 'auto', agy: 'default' };
+/** The one line a settings change leaves in the thread (/model, /effort, /permissions, /plan, or their chips):
+ *  "Model: Sonnet 5.5 · Effort: High". Undefined when nothing the harness runs changed. */
+export function settingsNotice(h: Harness, was: Settings, now: Settings): string | undefined {
+  const parts: string[] = [];
+  const m = modelId(h, now.model);
+  if (m && m !== (modelId(h, was.model) ?? MODELS[h].find(x => x.isDefault)?.id)) parts.push(`Model: ${modelLabel(h, m)?.replace(/ \(recommended\)$/, '')}`);
+  // unset is the model's default effort and the harness's default mode (the pickers set both, as they show them)
+  const e = effortId(now.effort), wasE = effortId(was.effort) ?? findModel(h, was.model)?.effort ?? 'medium';
+  if (e && e !== wasE) parts.push(`Effort: ${EFFORTS.find(x => x.id === e)?.label ?? e}`);
+  const p = permId(h, now.perm);
+  if (p && p !== (permId(h, was.perm) ?? DEFAULT_PERM[h])) parts.push(`Permissions: ${PERMS[h].find(x => x.id === p)?.label ?? p}`);
+  return parts.join(' · ') || undefined;
+}
+
+/** Where settings notices go (the main process, and the browser preview's fake API): a change of model, effort or
+ *  permissions leaves one notice where it was made; more changes before anything else happens in the thread
+ *  rewrite that line instead of adding another. `seen` takes every event the thread gets. */
+export class SettingsNotices {
+  private last = new Map<string, string>();
+  private said = new Map<string, { id: string; was: Settings }>();
+  constructor(private push: (thread: string, e: ThreadEvent, replace: boolean) => void, private newId: () => string) {}
+  seen(thread: string, eventId: string) { this.last.set(thread, eventId); }
+  changed(before: ThreadMeta, now: ThreadMeta) {
+    if (!now.sessionId || before.harness !== now.harness) return;
+    const prev = this.said.get(now.id), open = !!prev && this.last.get(now.id) === prev.id;
+    const was = open ? prev.was : before, text = settingsNotice(now.harness, was, now);
+    if (!text) return;
+    const id = open ? prev.id : 'set-' + this.newId();
+    this.said.set(now.id, { id, was });
+    this.last.set(now.id, id);
+    this.push(now.id, { t: 'notice', id, text, icon: 'sliders' }, open);
+  }
+}

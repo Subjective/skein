@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { Density, Harness } from '@shared/types';
 import { bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
-import { bundledCommands, CORE, type HarnessCommand, type HarnessCommands } from '@shared/commands';
+import { bundledCommands, commandKind, CORE, type HarnessCommand, type HarnessCommands } from '@shared/commands';
 import { api } from '../../api';
 import { bump } from './state';
 
@@ -152,8 +152,8 @@ export const slashHit = (c: Slash, q: string) => c.cmd.slice(1).startsWith(q.rep
 export const THREAD_SLASH: Slash[] = ([['/side', 'New side chat about the quote or the last reply'], ['/sidechats', 'Open or start a side chat'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
 /** Commands Skein acts on itself instead of sending them, where the harness only answers them in its terminal UI
  *  (or not at all): the composer's pickers, and the view's actions (a new thread, Changes, the thread search,
- *  side chats). The harness answers the rest: Claude Code's /compact, /context, /usage, /init, its skills; the
- *  drivers turn Codex's /compact, /review, /init and both harnesses' /status (and Claude's /mcp) into calls. */
+ *  side chats), and the info commands' popup (/status, /context: shared/commands COMMAND_KIND). The harness answers
+ *  the rest: Claude Code's /compact, /init, its skills; the drivers turn Codex's /compact, /review and /init into calls. */
 const PICKERS = ['/model', '/effort', '/permissions', '/approvals', '/plan', '/mention'];
 const VIEWS = ['/clear', '/new', '/diff', '/resume', ...THREAD_SLASH.map(x => x.cmd)];
 /** The ones that take what follows them: '/model opus', '/effort high', '/plan <what to plan>'. */
@@ -163,6 +163,8 @@ export interface SlashWhere { bare?: boolean; side?: boolean; fresh?: boolean }
  *  no thread to act on yet; a side chat has no side chats of its own. Codex has no Plan mode. */
 export function isOurs(cmd: string, h: Harness, o: SlashWhere): boolean {
   if (o.bare) return false;
+  // an info command opens its popup (Composer openInfo); a launcher has no thread to ask about yet
+  if (commandKind(h, cmd) === 'info') return !o.fresh;
   if (cmd === '/plan') return h !== 'codex';   // Claude Code's and Antigravity's Plan mode
   if (PICKERS.includes(cmd)) return true;
   if (!VIEWS.includes(cmd) || o.fresh) return false;
@@ -170,7 +172,7 @@ export function isOurs(cmd: string, h: Harness, o: SlashWhere): boolean {
 }
 /** A row the / menu leaves out there: ours where they can't act. */
 export const slashHidden = (cmd: string, h: Harness, o: SlashWhere) =>
-  (PICKERS.includes(cmd) || VIEWS.includes(cmd)) && !isOurs(cmd, h, o);
+  (PICKERS.includes(cmd) || VIEWS.includes(cmd) || commandKind(h, cmd) === 'info') && !isOurs(cmd, h, o);
 
 export const INSTALL: Record<Harness, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code', codex: 'npm install -g @openai/codex',

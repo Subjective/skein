@@ -23,6 +23,8 @@ import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
 import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
+import { commandKind } from '@shared/commands';
+import { openCommandInfo } from './CommandInfo';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
 
 export interface ComposerHandle {
@@ -182,7 +184,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         set({ text: withAt }); field.current?.set(withAt, at + 1); setPop({ kind: 'at', from: at, q: '' });
         return;
       }
-      default: props.current.onCommand?.(cmd, anchor);
+      default:
+        if (commandKind(h, cmd) === 'info') { openCommandInfo(t.id, cmd, box.current!); return; }
+        props.current.onCommand?.(cmd, anchor);
     }
   };
 

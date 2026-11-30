@@ -9,7 +9,7 @@ import type {
   AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind,
 } from './types';
 import type { KeyLike } from './keys';
-import type { HarnessCommands } from './commands';
+import type { CommandInfo, HarnessCommands } from './commands';
 import type { HarnessOptions } from './models';
 
 export interface AppInfo {
@@ -192,6 +192,9 @@ export interface SkeinApi {
     editQueued(thread: string, id: string, text: string): Promise<void>;
     orderQueue(thread: string, ids: string[]): Promise<void>;
     resumeQueue(thread: string): Promise<void>;
+    /** An info command's answer ('/status', '/context'), for the popup over the composer; kept out of the
+     *  transcript. Rejects with the reason when the harness can't answer it. */
+    info(thread: string, cmd: string): Promise<CommandInfo>;
   };
   pty: {
     spawn(spec: PtySpec): Promise<string>;
@@ -281,7 +284,7 @@ export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
   fs: ['list', 'read', 'write', 'resolve', 'find'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
-  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue'],
+  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'info'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],
   images: ['toInbox'],
   git: ['status', 'diff', 'stage', 'revert', 'unrevert', 'commit', 'log', 'repo', 'changes', 'counts', 'show', 'commits', 'branches', 'switch', 'push', 'snapshot', 'files', 'webUrl'],

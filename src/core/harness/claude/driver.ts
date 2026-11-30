@@ -8,13 +8,14 @@ import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import type { CanUseTool, FastModeDisabledReason, FastModeState, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatSend } from '../../../shared/api';
-import { CLAUDE_FAST, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
+import { CLAUDE_FAST, EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
 import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
-import { contextLine, deferred, errorKind, replaceDiff, statusText, throttle, tidy, type ErrorKind } from '../common';
+import { contextLine, deferred, errorKind, replaceDiff, statusRows, throttle, tidy, type ErrorKind } from '../common';
+import { COMMAND_KIND, commandKind, type CommandInfo } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
 
@@ -118,6 +119,13 @@ export class ClaudeDriver implements ChatDriver {
   private streamMsg = '';
   private partial = throttle<() => void>(60, f => f());
   private lastSend: { text: string; images?: string[] } | null = null;
+  /** This turn was a / command: what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
+  private command = false;
+  /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
+  private quiet: ReturnType<typeof deferred<string>> | null = null;
+  /** The next result is the info command's turn. */
+  private quietSent = false;
+  private quietText: string[] = [];
 
   constructor(private id: string, private host: ChatHost, private query: () => Promise<QueryFn>) {
     this.turnDone.resolve();
@@ -153,43 +161,56 @@ export class ClaudeDriver implements ChatDriver {
     if (rewind) await this.rewindTo(rewind);
     try { await this.ensure(); } catch (e) { log('claude', 'start', e); return; }
     await this.applySettings();
-    // commands Claude Code answers only in its terminal UI: answered here from what the SDK reports
-    const local = !rewind && !images?.length ? /^\/(status|mcp)$/.exec(text.trim()) : null;
-    if (local) return this.localCommand(local[1] as 'status' | 'mcp');
+    // an info command sent as a message (the composer opens its popup instead): answered there, not here
+    const kind = !rewind && !images?.length ? commandKind('claude', text) : undefined;
+    if (kind === 'info') return;
 
     const uuid = randomUUID();
     this.lastSend = { text, images };
     this.sentText.set(uuid, text);
     const content = [...imageBlocks(images), ...(text ? [{ type: 'text' as const, text }] : [])];
-    this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
+    // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
+    // (/compact) shows no message of yours, only that notice
+    this.command = /^\/[\w:-]+(\s|$)/.test(text.trim());
+    if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
     if (this.t.queuePaused) this.setQueue(this.queue, false);
     if (!this.running) this.startTurn(uuid);
     this.inbox!.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid: uuid as SDKUserMessage['uuid'] } as SDKUserMessage);
   }
 
-  /** /status and /mcp: shown in the chat, not sent (Claude Code says they "aren't available" outside its TUI). */
-  private async localCommand(name: 'status' | 'mcp') {
-    const uuid = randomUUID(), q = this.q!;
-    this.ev({ t: 'user', id: uuid, text: '/' + name, at: Date.now() });
+  /** Info commands, for the popup over the composer. /status and /mcp are answered from what the SDK reports
+   *  (Claude Code says they "aren't available" outside its TUI); /context, /usage and /cost are Claude Code's own,
+   *  sent as a turn the transcript doesn't show (`quiet`), its answer taken from the reply Claude Code writes. */
+  async info(cmd: string): Promise<CommandInfo> {
+    const name = /^\/([\w-]+)/.exec(cmd.trim())?.[1] ?? '';
+    if (COMMAND_KIND.claude[name] !== 'info') throw new Error(`/${name} isn't an info command`);
+    try { await this.ensure(); } catch (e) { throw new Error((e as Error).message); }
+    const q = this.q!;
     const ask = <T>(p: Promise<T>) => Promise.race([p, new Promise<undefined>(r => setTimeout(() => r(undefined), 10_000))]).catch(() => undefined);
-    let text: string;
     if (name === 'mcp') {
       const list = (await ask(q.mcpServerStatus())) ?? [];
-      text = list.length
-        ? list.map(x => `- **${x.name}:** ${x.status.replace('-', ' ')}${x.tools?.length ? ` · ${x.tools.length} tools` : ''}${x.error ? ` · ${tidy(x.error, 120)}` : ''}`).join('\n')
-        : 'No MCP servers are set up for this folder.';
-    } else {
+      return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.',
+        rows: list.map(x => [x.name, [x.status.replace('-', ' '), x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · ')]) };
+    }
+    if (name === 'status') {
       const t = this.t, a = await ask(q.accountInfo());
       const perm = PERMS.claude.find(p => p.id === (permId('claude', t.perm) ?? 'default'))?.label;
-      text = statusText([
-        ['Model', t.model ? modelLabel('claude', t.model) : 'Default'], ['Effort', effortId(t.effort)], ['Permissions', perm],
+      return { title: 'Status', rows: statusRows([
+        ['Model', t.model ? modelLabel('claude', t.model) : 'Default'], ['Effort', EFFORTS.find(x => x.id === effortId(t.effort))?.label ?? effortId(t.effort)], ['Permissions', perm],
         ['Folder', t.dir], ['Session', t.sessionId],
         ['Account', a && [a.email ?? a.organization, a.subscriptionType].filter(Boolean).join(' · ') || a?.apiKeySource && `API key (${a.apiKeySource})`],
         ['Context', contextLine(t.ctxTokens)],
-      ]);
+      ]) };
     }
-    this.ev({ t: 'text', id: 'lc-' + uuid, text });
+    // one at a time, and after the turn that runs (a message sent into a turn would steer it)
+    while (this.running || this.quiet) await (this.quiet?.promise.catch(() => {}) ?? this.turnDone.promise);
+    const quiet = this.quiet = deferred<string>();
+    const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), 20_000);
+    this.quietSent = true; this.quietText = [];
+    this.inbox!.push({ type: 'user', message: { role: 'user', content: '/' + name }, parent_tool_use_id: null } as SDKUserMessage);
+    try { return { title: name === 'context' ? 'Context' : 'Usage', text: await quiet.promise }; }
+    finally { clearTimeout(timer); if (this.quiet === quiet) this.quiet = null; }
   }
 
   // ---- the queue (ThreadMeta.queue) ----
@@ -323,6 +344,7 @@ export class ClaudeDriver implements ChatDriver {
     if (this.q !== q) return;
     const intended = this.closing;
     this.q = null; this.inbox = null;
+    this.quiet?.reject(new Error('Claude Code stopped')); this.quietSent = false;
     for (const [rid, p] of this.approvals) this.settle(rid, p, { behavior: 'deny', message: 'Stopped.' }, 'Cancelled');
     if (!intended) {
       const text = (failure instanceof Error ? failure.message : failure ? String(failure) : '') || this.stderr.trim().split('\n').slice(-3).join('\n') || 'Claude Code stopped unexpectedly.';
@@ -345,6 +367,11 @@ export class ClaudeDriver implements ChatDriver {
         return;
       case 'stream_event': return this.onStream(m.event as unknown as StreamEv, m.parent_tool_use_id);
       case 'assistant':
+        if (!m.parent_tool_use_id && (m.message as { model?: string }).model === '<synthetic>' && !m.error) {
+          const text = ((m.message.content ?? []) as { type: string; text?: string }[]).map(b => (b.type === 'text' ? b.text ?? '' : '')).join('\n').trim();
+          if (this.quietSent) { this.quietText.push(text); return; }
+          if (this.command && text && !text.includes('\n')) { this.fold.notice('n-' + m.uuid, tidy(text, 200)); return; }
+        }
         if (!m.parent_tool_use_id) {
           this.partial.flush(); this.stream.clear();
           const u = (m.message as { usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } }).usage;
@@ -356,6 +383,14 @@ export class ClaudeDriver implements ChatDriver {
         this.fold.user({ uuid: (m as { uuid?: string }).uuid, message: m.message as never, toolUseResult: m.tool_use_result, isSynthetic: m.isSynthetic } as never, m.parent_tool_use_id);
         return;
       case 'result': {
+        // the info command's turn: nothing of it shows (no time worked, no status)
+        if (this.quietSent) {
+          this.quietSent = false;
+          if (m.subtype !== 'success') this.quiet?.reject(new Error(tidy((m as { errors?: string[] }).errors?.join('\n') || 'Claude Code could not answer', 300)));
+          else this.quiet?.resolve(this.quietText.join('\n\n'));
+          return;
+        }
+        this.command = false;
         this.partial.flush();
         const r = m as SDKMessage & { subtype: string; duration_ms: number; is_error: boolean; errors?: string[]; result?: string };
         if (r.subtype !== 'success') {
@@ -437,7 +472,7 @@ export class ClaudeDriver implements ChatDriver {
     const t = this.t, q = this.q;
     if (!q) return;
     const model = modelId('claude', t.model), effort = claudeEffort(t.effort), perm = permId('claude', t.perm) as PermissionMode | undefined;
-    if (model && model !== this.live.model) { await q.setModel(model).catch(e => log('claude', 'model', e)); this.live.model = model; this.ev({ t: 'notice', id: 'n-' + randomUUID(), text: `Model: ${t.model}` }); }
+    if (model && model !== this.live.model) { await q.setModel(model).catch(e => log('claude', 'model', e)); this.live.model = model; }
     if (perm && perm !== this.live.perm) { await q.setPermissionMode(perm).catch(e => log('claude', 'perm', e)); this.live.perm = perm; }
     // an effortLevel sent without an ultracode key turns Ultracode off (SDK applyFlagSettings), so a change of any
     // of them sends Ultracode and fast mode too; Ultracode works at any effort

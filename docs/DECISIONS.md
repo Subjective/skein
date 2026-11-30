@@ -245,7 +245,15 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   and settings in the same tab; /diff opens Changes; /mention starts an @; /resume opens the thread search.
   The drivers call the harness's API for the rest: Codex /compact (`thread/compact/start`), /review
   (`review/start`, the uncommitted changes or the words after it), /init (a prompt to write AGENTS.md, shown as
-  /init); /status for both and Claude's /mcp are answered in the chat from the SDK and app-server.
+  /init).
+- **Command answers** (owner, 2026-11-30): a command's answer never looks like a model reply. Info commands
+  (/status; Claude's /mcp, /context, /usage) open a popup over the composer, like the context popup, and leave
+  nothing in the transcript (Claude's history drops them too): /status and /mcp from the SDK and app-server,
+  /context and /usage from a Claude Code turn the chat doesn't show. Commands that change the thread leave one muted
+  notice line and no message of yours: /compact ("Context compacted"), and a model, effort or permission change made
+  with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
+  the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's
+  actions, not inside it. The kinds are in shared/commands COMMAND_KIND.
 
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
