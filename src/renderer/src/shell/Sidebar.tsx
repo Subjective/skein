@@ -45,13 +45,14 @@ function navOrder(): string[] {
   const out: string[] = ['new'];   // New thread first, so k from the top heading reaches it
   const live = S.threads.filter(t => !t.archived && !t.side);
   const pinned = live.filter(t => t.pinned), rest = live.filter(t => !t.pinned);
-  if (pinned.length) { out.push('fold:h:pinned'); if (!S.collapsed['h:pinned']) out.push(...pinned.map(t => t.id)); }
-  if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!S.collapsed['h:recent']) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
+  if (pinned.length) { out.push('fold:h:pinned'); if (!shut('h:pinned')) out.push(...pinned.map(t => t.id)); }
+  if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
   else for (const m of S.machines) {
     const ts = rest.filter(t => t.machine === m.id); if (!hasProjects(m.id, ts) && !m.ssh) continue;   // as drawn
-    out.push('fold:h:' + m.id); if (S.collapsed['h:' + m.id]) continue;
-    for (const d of dirsOf(m.id, ts)) { const k = m.id + ':' + d; out.push('fold:' + k); if (!S.collapsed[k]) out.push(...ts.filter(t => t.dir === d).sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
+    out.push('fold:h:' + m.id); if (shut('h:' + m.id)) continue;
+    for (const d of dirsOf(m.id, ts)) { const k = m.id + ':' + d; out.push('fold:' + k); if (!shut(k)) out.push(...ts.filter(t => t.dir === d).sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
   }
+  out.push('fold:h:archived'); if (!shut('h:archived')) out.push(...archivedThreads(S.threads).map(t => t.id));
   return out;
 }
 /** A machine's projects: folders with threads (most recent first) and folders added with its +, in the order
@@ -63,7 +64,10 @@ function dirsOf(m: string, ts: ThreadMeta[]): string[] {
 }
 const hasProjects = (m: string, ts: ThreadMeta[]) => ts.length > 0 || (S.projects[m] || []).length > 0;
 
-const fold = (k: string) => update(s => { s.collapsed = { ...s.collapsed, [k]: !s.collapsed[k] }; });
+/** Whether a heading or project is folded. Archived starts folded; everything else starts open. */
+const shut = (k: string, c = S.collapsed) => c[k] ?? k === 'h:archived';
+const archivedThreads = (ts: ThreadMeta[]) => ts.filter(t => t.archived && !t.side);
+const fold = (k: string) => update(s => { s.collapsed = { ...s.collapsed, [k]: !shut(k, s.collapsed) }; });
 const archive = (t: ThreadMeta) => A.archiveThread(t.id, !t.archived);
 const pin = (t: ThreadMeta) => { void api.threads.update(t.id, { pinned: !t.pinned }); };
 function newIn(machine: string, dir: string) {
@@ -166,11 +170,11 @@ const sideSurface: Surface = {
       case 'g': go(0); return true;
       case 'G': go(order.length - 1); return true;
       case 'h': case 'left':
-        if (isFold && !S.collapsed[key!]) { fold(key!); return true; }
-        if (t) { const parent = S.settings.sideView === 'recent' ? 'fold:h:recent' : t.pinned ? 'fold:h:pinned' : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); }
+        if (isFold && !shut(key!)) { fold(key!); return true; }
+        if (t) { const parent = t.archived ? 'fold:h:archived' : S.settings.sideView === 'recent' ? 'fold:h:recent' : t.pinned ? 'fold:h:pinned' : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); }
         return true;
       case 'l': case 'right':
-        if (isFold && S.collapsed[key!]) { fold(key!); return true; }
+        if (isFold && shut(key!)) { fold(key!); return true; }
         if (isFold) { go(i + 1); return true; }
         A.sideFocus(false); return true;
       case 'enter': case 'o': case 'O': case 'shift-enter':
@@ -313,7 +317,7 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
   const cur = s.sideFocus && s.sideCursor === 'fold:' + k;
   const toggle = () => { if (ref.current) turn(ref.current, () => fold(k)); };
   return (
-    <div ref={ref} className={cx('s-h', s.collapsed[k] && 'shut', cur && 'cur')} onClick={toggle} title={m ? (m.ssh ? 'Remote machine (SSH)' : 'Local machine') : undefined} data-machine={m?.id}>
+    <div ref={ref} className={cx('s-h', shut(k, s.collapsed) && 'shut', cur && 'cur')} onClick={toggle} title={m ? (m.ssh ? 'Remote machine (SSH)' : 'Local machine') : undefined} data-machine={m?.id}>
       <span>{label}</span>
       {m && <Icon name={m.ssh ? 'host' : 'laptop'} className="machine-kind" />}
       {m?.ssh && (m.link === 'auth' || m.link === 'down'
@@ -330,7 +334,7 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
 
 function Group({ k, children }: { k: string; children: React.ReactNode }) {
   const s = useApp();
-  return <div className="sidebar-group" inert={!!s.collapsed[k]}><div>{children}</div></div>;
+  return <div className="sidebar-group" inert={shut(k, s.collapsed)}><div>{children}</div></div>;
 }
 
 /** The sidebar's width: drag its right edge (200 px to 60% of the window). Kept on this computer. */
@@ -344,7 +348,7 @@ export function Sidebar() {
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(i); }, []);
   useEffect(() => restoreEdge(SIDEBAR_EDGE), []);
   const live = s.threads.filter(t => !t.archived && !t.side);
-  const pinned = live.filter(t => t.pinned), rest = live.filter(t => !t.pinned), archived = s.threads.filter(t => t.archived && !t.side);
+  const pinned = live.filter(t => t.pinned), rest = live.filter(t => !t.pinned), archived = archivedThreads(s.threads);
   return (
     <aside id="side" className={cx(s.sideFocus && 'focus')} onMouseDown={e => { if (!(e.target as HTMLElement).closest('input, .s-top, .s-nav, .s-foot, .rsz')) takeKeys(); }}>
       <div className="s-top">
@@ -384,8 +388,7 @@ export function Sidebar() {
               </div>
             );
           })}
-        <div className={cx('s-arch', s.archiveOpen && 'expanded')} onClick={e => turn(e.currentTarget, () => update(x => { x.archiveOpen = !x.archiveOpen; }))}><Icon name="chev" className="ch" /><span>Archived</span></div>
-        {s.archiveOpen && archived.map(t => <Row key={t.id} t={t} sfx />)}
+        <Head k="h:archived" label="Archived" /><Group k="h:archived">{archived.map(t => <Row key={t.id} t={t} sfx />)}</Group>
       </div>
       <div className="s-foot">
         <button className="mbtn" title="Machines" aria-label="Machines" onClick={e => openMachines(e.currentTarget.getBoundingClientRect())}><Icon name="host" /></button>

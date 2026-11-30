@@ -12,7 +12,7 @@ import { registerTab } from '../../input/surfaces';
 import { api } from '../../api';
 import { machine, openLayer, toast, update } from '../../state/store';
 import * as A from '../../state/actions';
-import { openMenu } from '../../shell/overlays';
+import { openMenu, setSetting } from '../../shell/overlays';
 import { canBranch, HARNESSES, harnessName } from '../../shell/meta';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { placeBy } from '../../ui/place';
@@ -22,7 +22,7 @@ import { FileIcon } from '../../ui/FileIcon';
 import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
-import { effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
+import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
 import { commandKind } from '@shared/commands';
 import { openCommandInfo } from './CommandInfo';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
@@ -192,7 +192,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
   // ---- pickers ----
   const choose = (patch: { harness?: Harness; model?: string; effort?: string; perm?: string }) => {
-    const f = props.current.fresh;
+    const f = props.current.fresh, t = props.current.thread;
+    // the last model and effort picked are what a new thread starts on
+    if (patch.model || patch.effort) {
+      const h = patch.harness ?? t.harness, m = patch.model ?? modelId(h, t.model, t.machine) ?? defaultModel(h, t.machine).id;
+      void setSetting({ lastModel: `${h}:${m}`, ...(patch.effort ? { lastEffort: patch.effort } : {}) });
+    }
     if (f) f.onSettings(patch); else void api.threads.update(props.current.thread.id, patch);
   };
   const pickModel = (anchor: DOMRect) => {
