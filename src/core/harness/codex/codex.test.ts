@@ -178,6 +178,35 @@ describe('Codex driver', () => {
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { expectedTurnId: 'turn-1' } });
   });
 
+  it('edit and resend while a reply streams: the stopped turn ends first, then it goes from the chat with the message', async () => {
+    let srv!: ReturnType<typeof fakeServer>;
+    srv = fakeServer(method => {
+      if (method === 'turn/start') return { turn: { id: srv.got.filter(g => g.method === 'turn/start').length === 1 ? 'turn-1' : 'turn-2' } };
+      // the stop lands a moment later: the rest of the reply, then the turn ends interrupted
+      if (method === 'turn/interrupt') setTimeout(() => {
+        srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'agentMessage', id: 'a1', text: 'Half a repl' } });
+        srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'interrupted', error: null, durationMs: 3000 } });
+      }, 20);
+      return {};
+    });
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'first' });
+    const first = srv.got.find(g => g.method === 'turn/start')!.params.clientUserMessageId as string;
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'userMessage', id: 'u1', clientId: first, content: [] } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'agentMessage', id: 'a1', text: '' } });
+    srv.notify('item/agentMessage/delta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'a1', delta: 'Half a' });
+    await until(() => h.view().some(e => e.id === 'a1'));
+    const cut = { id: first, after: h.events.length };
+    await d.send({ text: 'second', rewind: first });
+    const order = srv.got.map(g => g.method).filter(m => /^turn\/(interrupt|start)$|^thread\/revert$/.test(m));
+    expect(order).toEqual(['turn/start', 'turn/interrupt', 'thread/revert', 'turn/start']);
+    expect(srv.got.find(g => g.method === 'thread/revert')?.params).toEqual({ threadId: 'cx-1', beforeTurnId: 'turn-1' });
+    expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining([first, 'a1', 'i-turn-1', 'w-turn-1']));
+    // the chat cut back at once; what the stopped turn sent after that went too
+    expect(h.view(cut).map(e => e.t === 'user' || e.t === 'text' ? e.text : e.t)).toEqual(['second']);
+  });
+
   it("queues on Codex's own queue, mirrors it, steers one in, and pauses after a stop", async () => {
     // a server keeping a queue the way the app-server does (thread/queue/*), announcing each change
     let q: { id: string; input: unknown[]; clientUserMessageId: string }[] = [], n = 0;

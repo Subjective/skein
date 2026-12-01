@@ -14,7 +14,7 @@ import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
-import { contextLine, deferred, errorKind, replaceDiff, statusRows, throttle, tidy, type ErrorKind } from '../common';
+import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
 import { COMMAND_KIND, commandKind, type CommandInfo } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
@@ -157,7 +157,7 @@ export class ClaudeDriver implements ChatDriver {
   private stream = new Map<number, { kind: 'text' | 'thinking'; text: string }>();
   private streamMsg = '';
   private partial = throttle<() => void>(60, f => f());
-  private lastSend: { text: string; images?: string[] } | null = null;
+  private lastSend: { id: string; text: string; images?: string[] } | null = null;
   /** This turn was a / command: what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
   private command = false;
   /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
@@ -175,7 +175,9 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private get t(): ThreadMeta { return this.host.thread(this.id); }
-  private ev = (e: ThreadEvent, replace = false) => this.host.event(this.id, e, replace);
+  private ev = (e: ThreadEvent, replace = false) => { this.shown.add(e.id); this.host.event(this.id, e, replace); };
+  /** What this driver showed in the chat, so a rewind can take it out again. */
+  private shown = new Shown();
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
 
   async send(msg: ChatSend): Promise<void> {
@@ -189,6 +191,7 @@ export class ClaudeDriver implements ChatDriver {
     if (msg.retry) {
       const last = await this.lastUser();
       if (!last) return;
+      // the run being retried goes, your message with it (it is sent again)
       rewind = last.id; text = last.text; images = last.images;
     }
     const t = this.t;
@@ -209,7 +212,7 @@ export class ClaudeDriver implements ChatDriver {
     if (kind === 'info') return;
 
     const uuid = randomUUID();
-    this.lastSend = { text, images };
+    this.lastSend = { id: uuid, text, images };
     this.sentText.set(uuid, text);
     const content = [...imageBlocks(images), ...(text ? [{ type: 'text' as const, text }] : [])];
     // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
@@ -666,10 +669,12 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private async lastUser(): Promise<{ id: string; text: string; images?: string[] } | null> {
+    // the message this driver sent last, which may not have reached the transcript before the turn failed
+    if (this.lastSend && this.shown.has(this.lastSend.id)) return this.lastSend;
     const h = await this.transcriptFold();
     const u = h?.events.filter((e): e is Extract<ThreadEvent, { t: 'user' }> => e.t === 'user').pop();
     if (u) return u;
-    return this.lastSend ? { id: '', ...this.lastSend } : null;
+    return this.lastSend ? { ...this.lastSend, id: '' } : null;
   }
 
   /** Resume the session just before a user message, so the next send replaces it and what followed. */
@@ -677,15 +682,17 @@ export class ClaudeDriver implements ChatDriver {
     if (this.running) { await this.interrupt(); await this.turnDone.promise; }
     await this.stop();
     const h = await this.transcriptFold();
-    if (!h) return;
-    let id = userEventId;
-    if (!h.fold.before.has(id)) {
+    let id: string | undefined = userEventId;
+    if (h && !h.fold.before.has(id)) {
       // A message sent in this session may be stored under another uuid: match it by its text instead.
       const text = this.sentText.get(userEventId);
-      const hit = text != null ? h.events.filter(e => e.t === 'user' && e.text === text).pop() : undefined;
-      if (!hit) return; // not in the transcript: nothing to rewind
-      id = hit.id;
+      id = text != null ? h.events.filter(e => e.t === 'user' && e.text === text).pop()?.id : undefined;
     }
+    // The chat drops that message and all after it, as the session does. The stopped turn has ended by now: what
+    // it sent after the chat cut back (the rest of its reply, its time) goes too, and nothing more of it comes.
+    const at = h && id ? h.events.findIndex(e => e.id === id) : -1;
+    this.host.drop?.(this.id, this.shown.rewind(userEventId, h?.events ?? [], at));
+    if (!h || !id) return; // not in the transcript: nothing to rewind
     const before = h.fold.before.get(id);
     if (before) this.rewindAt = before;
     else this.host.update(this.id, { sessionId: randomUUID() }); // editing the first message starts over

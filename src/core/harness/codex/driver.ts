@@ -15,7 +15,7 @@ import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { which } from '../../shell';
-import { contextLine, errorKind, statusRows, throttle, tidy } from '../common';
+import { contextLine, deferred, errorKind, Shown, statusRows, throttle, tidy } from '../common';
 import { commandKind, type CommandInfo } from '../../../shared/commands';
 import { codexHistory, continuedId } from './history';
 import { agentStates, commandStep, INIT_PROMPT, itemEvents, ReviewItems, turnError } from './items';
@@ -230,8 +230,13 @@ export class CodexDriver implements ChatDriver {
       this.subs.set(e.id, e);
       if (e.agent) this.listenChild(e);
     }
+    this.shown.add(e.id);
     this.host.event(this.id, e, replace);
   };
+  /** What this driver showed in the chat, so a rewind can take it out again. */
+  private shown = new Shown();
+  /** Settles when the running turn ends (turn/completed, or the app-server exits). */
+  private turnEnd = deferred();
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
   private error(text: string, kind = errorKind(text)) { if (this.muted) return log('codex', 'open', text); this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error'); }
 
@@ -585,11 +590,19 @@ export class CodexDriver implements ChatDriver {
   /** thread/revert to before the turn holding this user message, so the next send replaces it. */
   private async revert(userEventId: string): Promise<boolean> {
     const threadId = this.t.sessionId!;
-    if (this.turn) { await this.interrupt(); await new Promise(r => setTimeout(r, 300)); }
-    const turnId = (await codexHistory(this.rpc!, threadId)).turnOf.get(userEventId) ?? this.turnOfLive.get(userEventId);
-    if (!turnId) return true; // never reached the rollout: nothing to undo
-    try { await this.rpc!.request('thread/revert', { threadId, beforeTurnId: turnId }); return true; }
-    catch (e) { this.error(`Could not rewind: ${(e as Error).message}`, 'other'); return false; }
+    // the stopped turn ends first: its last items, its Interrupted and its time come before the chat drops them
+    if (this.turn) { const ended = this.turnEnd.promise; await this.interrupt(); await Promise.race([ended, new Promise(r => setTimeout(r, 5000))]); }
+    const h = await codexHistory(this.rpc!, threadId);
+    const turnId = h.turnOf.get(userEventId) ?? this.turnOfLive.get(userEventId);
+    // never reached the rollout: nothing to undo there
+    if (turnId) {
+      try { await this.rpc!.request('thread/revert', { threadId, beforeTurnId: turnId }); }
+      catch (e) { this.error(`Could not rewind: ${(e as Error).message}`, 'other'); return false; }
+    }
+    // the chat drops that message and all after it, as the thread does
+    const at = turnId ? h.events.findIndex(e => h.turnOf.get(e.id) === turnId) : -1;
+    this.host.drop?.(this.id, this.shown.rewind(userEventId, h.events, at));
+    return true;
   }
   private turnOfLive = new Map<string, string>();
   /** The running turn's review items (a /review turn shows only the review). */
@@ -597,7 +610,7 @@ export class CodexDriver implements ChatDriver {
 
   private beginTurn(id: string) {
     if (this.turn === id) return;
-    this.turn = id; this.turnStarted = Date.now();
+    this.turn = id; this.turnStarted = Date.now(); this.turnEnd = deferred();
     this.status('running');
   }
 
@@ -606,7 +619,7 @@ export class CodexDriver implements ChatDriver {
     this.tasks.stopAll(); this.execs.clear(); this.poll(false);
     const wasRunning = !!this.turn;
     for (const [rid, p] of this.approvals) this.settle(rid, p, {}, 'Cancelled');
-    this.turn = null;
+    this.turn = null; this.turnEnd.resolve();
     for (const it of this.items.values()) for (const e of itemEvents(it)) if ('status' in e && e.status === 'running') this.ev({ ...e, status: 'failed' } as ThreadEvent, true);
     this.items.clear();
     if (wasRunning || this.t.status === 'running') this.error(`Codex stopped: ${reason}`, errorKind(reason) === 'other' ? 'crash' : errorKind(reason));
@@ -684,7 +697,7 @@ export class CodexDriver implements ChatDriver {
         if (turn.status === 'interrupted') this.ev({ t: 'interrupted', id: 'i-' + turn.id });
         if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + turn.id, ms });
         for (const [rid, p2] of this.approvals) this.settle(rid, p2, decline(p2.method, true), 'Cancelled');
-        this.turn = null; this.items.clear(); this.text.clear(); this.review = new ReviewItems();
+        this.turn = null; this.turnEnd.resolve(); this.items.clear(); this.text.clear(); this.review = new ReviewItems();
         this.host.update(this.id, { status: turn.status === 'failed' ? 'error' : 'idle', updatedAt: Date.now() });
         if (turn.status === 'interrupted') this.pause(true);
         return;

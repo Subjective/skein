@@ -45,6 +45,8 @@ export interface ChatHost {
   /** The driver's process is closing (on) or has closed (off). Claude Code writes its last lines to the transcript
    *  as it exits: those are the driver's own, not another writer's. */
   closing?(id: string, on: boolean): void;
+  /** Take these events out of the chat: the thread was rewound before them (edit and resend, retry). */
+  drop?(thread: string, ids: string[]): void;
 }
 
 export interface Harnesses {
