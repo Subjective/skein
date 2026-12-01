@@ -18,6 +18,10 @@
   --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --mono-w: 350;
   --ease: 120ms ease;
+  --fade: 220ms cubic-bezier(.2, .7, .2, 1);   /* things that come and go as a pane resizes (MOTION.slow + MOTION.ease) */
+  /* the timeline's tick bars and their spacing (Josh, 2026-12-01: a touch thicker than 1.5px, spacing kept in proportion).
+     Ticks rounds both to whole device pixels and draws the bars with crisp edges, so every tick looks alike at 125% or 150% scaling. */
+  --tick-h: 1.75px; --tick-pitch: 10px;
   /* what's behind the focus recedes: panes that aren't focused, and every pane while a popup is (a hover brings an unfocused pane partway back, but not from under a popup) */
   --recede: .68; --recede-hover: .85;
   /* every drag-to-resize edge (.rsz): the line it shows on hover and while dragging, and how wide it can be grabbed */
@@ -342,13 +346,14 @@ pre.out { margin: 3px 0 8px; padding: 8px 12px; font: var(--mono-w) 12px/1.600 v
 /* timeline: one tick per message you sent; length peaks at the reading position, or at the hovered tick */
 .ticks { position: absolute; left: 8px; top: 42%; transform: translateY(-50%); display: flex; flex-direction: column; z-index: 2; max-height: 72%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .ticks::-webkit-scrollbar { display: none; }
+.ticks { transition: opacity var(--fade), visibility var(--fade); }
+.ticks.away { opacity: 0; visibility: hidden; pointer-events: none; }
 .ticks button { flex: none; }
 .ticks.fade-up { mask-image: linear-gradient(to bottom, transparent, #000 36px); }
 .ticks.fade-down { mask-image: linear-gradient(to top, transparent, #000 36px); }
 .ticks.fade-up.fade-down { mask-image: linear-gradient(to bottom, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
-.ticks button { width: 30px; height: 9px; display: flex; align-items: center; }
-.ticks button i { display: block; width: 8px; height: 1.500px; border-radius: 1px; background: var(--fg-4); transition: width 140ms ease, background var(--ease); }
-.ticks button.on i { background: var(--fg); }
+.ticks button { width: 30px; height: var(--tick-pitch); display: flex; align-items: center; }
+.ticks .tk-bars { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .tick-pop { position: absolute; left: 44px; width: 300px; z-index: 5; display: none; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--pop); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); font-size: 12.500px; line-height: 1.450; pointer-events: none; }
 .tick-pop.on { display: flex; }
 .tick-pop b, .tick-pop span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -869,8 +874,8 @@ textarea.vn.op::selection { background: transparent; color: inherit; }
 /* on a character it is exactly that character's box, no wider */
 .m-q .ncur { padding: 0; margin: 0; letter-spacing: 0; }
 
-/* The timeline needs room beside the text: it goes away when the pane gets narrow, and comes back when widened. */
-@container (max-width: 760px) { .ticks, .tick-pop { display: none !important; } .hov { right: 0; top: -24px; } }
+/* The timeline's own room check is in Ticks (it fades, with a band so it doesn't flicker). */
+@container (max-width: 760px) { .hov { right: 0; top: -24px; } }
 /* Content reflows to the pane; nothing in a pane scrolls sideways (a diff still scrolls inside its own box). */
 .thread, .term, .newp, .s-list, .tool-b, .k-list, .s-body { overflow-x: hidden; }
 .pane, .peek { overflow: hidden; }
