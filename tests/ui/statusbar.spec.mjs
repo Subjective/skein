@@ -110,6 +110,19 @@ test('status bar: a tab with no thread has no move button, and leader m says why
   assert.match(await p.locator('.toast').innerText(), /Only a thread can move/);
 });
 
+test('status bar: the machine stays put as focus moves between panes and modes', async p => {
+  await openThread(p, 'Add timestamps to chat rows');
+  const at = async () => (await p.locator('#status .sb-loc svg').boundingBox()).x;
+  const x0 = await at();
+  const seen = new Set();
+  for (const step of ['Escape', 'Control+Space t', 'Control+Space v', 'Escape', 'Control+Space h', 'v', 'Escape V', 'Escape i']) {
+    await keys(p, step); await settle(p, 300);
+    seen.add(await mode(p));
+    assert.equal(await at(), x0, `after ${step} (${await mode(p)})`);
+  }
+  assert.ok(seen.has('TERMINAL') && seen.has('NORMAL'), `went through a terminal and NORMAL (${[...seen]})`);
+});
+
 test('status bar: hover, open and focus states in light and dark', async p => {
   await openThread(p, 'Add timestamps to chat rows');
   const bg = l => l.evaluate(el => getComputedStyle(el).backgroundColor);
