@@ -16,6 +16,7 @@ import { INSTALL } from './options';
 import { Nums } from '../tools/code';
 import { openTurnChanges } from '../tools/open';
 import { answer, pending, plain } from './state';
+import { exactTime, replyAgo, useNow } from './when';
 
 type Ev<T extends ThreadEvent['t']> = Extract<ThreadEvent, { t: T }>;
 
@@ -330,14 +331,20 @@ function Subagents({ subs, c }: { subs: Ev<'sub'>[]; c: TranscriptCtx }) {
   );
 }
 
-/** Copy, fork and side chat, under the last reply of each finished turn. */
+/** How long ago, kept current; the exact time on hover. */
+function When({ t }: { t: number }) {
+  const now = useNow();
+  return <span className="dim" title={exactTime(t)}>{replyAgo(t, now)}</span>;
+}
+
+/** Copy, fork and side chat, under the last reply of each finished turn (a side chat's has Copy only). */
 function Acts({ c, at, text, last, when }: { c: TranscriptCtx; at: string; text: string; last: boolean; when?: number }) {
   return (
     <div className={cx('m-acts', !last && 'old')}>
       <IconButton small icon="copy" label="Copy" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => toast('Copied', { icon: 'copy' }), () => {})} />
       {c.onFork && <IconButton small icon="branch" label="Fork into a new thread" onClick={() => c.onFork!(at)} />}
       {c.onSide && <IconButton small icon="chat" label="Side chat about this reply" keys="mod-shift-s" onClick={() => c.onSide!(at)} />}
-      {(last || when != null) && <span className="dim">{ago(last ? c.thread.updatedAt : when!)}</span>}
+      {(last || when != null) && <When t={last ? c.thread.updatedAt : when!} />}
     </div>
   );
 }
@@ -407,7 +414,7 @@ function Turn({ reply, c, f, live, since, until }: { reply: ThreadEvent[]; c: Tr
 export function transcriptDeps(c: TranscriptCtx): string {
   const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
   return [th.id, th.harness, th.updatedAt, machine(th.machine)?.name, c.src, c.main, c.density, c.editing,
-    !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides, Math.floor(Date.now() / 60_000)].join('|');
+    !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides].join('|');
 }
 
 /** The whole transcript, grouped into your messages and replies. */
@@ -439,7 +446,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (live && !streaming) body.push(<Live key="live" since={since} />);
   const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!live && texts.length && c.main) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
+  if (!live && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');
