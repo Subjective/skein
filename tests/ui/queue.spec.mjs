@@ -98,7 +98,9 @@ await test('keys: s steers, x deletes with Undo, dd deletes', async p => {
   await keys(p, 'k x');   // alpha
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 1);
   await p.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
+  // back where it was: it queues at the end first, then moves up once the queue push lands (after send resolves)
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qrow .qtext')].map(e => e.textContent).join() === 'alpha,bravo');
+  await settle(p);
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
   await composer(p).click(); await composer(p).press('Escape');
   await keys(p, 'k d d');

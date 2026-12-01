@@ -9,7 +9,7 @@ import type { KeyLike } from '../../input/keys';
 import { registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
-import { machine, S, thread, toast, update, useApp, ws } from '../../state/store';
+import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Dot, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
@@ -256,10 +256,17 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const dropQueued = (id: string) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
     void api.chat.dropQueued(th.id, id);
-    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void api.chat.send(th.id, { text: m.text, images: m.images, queue: true }).then(() => {
-      const now = thread(th.id)?.queue ?? [], back = now.at(-1); if (!back) return;
-      const ids = now.slice(0, -1).map(x => x.id); ids.splice(i, 0, back.id); void api.chat.orderQueue(th.id, ids);
-    }) } });
+    // Undo queues it again (at the end), then moves it back to where it was. The queue change reaches the store as a
+    // push that can land after send resolves (Codex mirrors its queue on thread/queue/changed), so wait for the new id
+    const undo = async () => {
+      const had = new Set((thread(th.id)?.queue ?? []).map(x => x.id));
+      await api.chat.send(th.id, { text: m.text, images: m.images, queue: true });
+      const back = await until(() => thread(th.id)?.queue?.find(x => !had.has(x.id))?.id, 5000);
+      if (!back) return;   // it never queued: the turn ended first and it started instead
+      const ids = (thread(th.id)?.queue ?? []).map(x => x.id).filter(x => x !== back);
+      ids.splice(Math.min(i, ids.length), 0, back); void api.chat.orderQueue(th.id, ids);
+    };
+    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void undo() } });
   };
   const queueMenu = (id: string, anchor: DOMRect) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;

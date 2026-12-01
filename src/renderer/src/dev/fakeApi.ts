@@ -10,7 +10,8 @@ import { bundledCommands } from '@shared/commands';
 import { bundledOptions } from '@shared/models';
 
 const listeners = new Set<(e: SkeinEvent) => void>();
-const emit = (e: SkeinEvent) => setTimeout(() => listeners.forEach(f => f(e)), 0);
+// a push is a copy, as IPC's is: the UI never shares an object the stand-in goes on changing (tests/ui queue Undo)
+const emit = (e: SkeinEvent) => { const c = structuredClone(e); setTimeout(() => listeners.forEach(f => f(c)), 0); };
 const now = Date.now(), min = 60_000;
 const machines: Machine[] = [
   { id: 'local', name: 'This PC', os: 'Windows', link: 'up', has: ['claude', 'codex', 'agy'], home: 'C:\\Users\\you' },
@@ -109,7 +110,7 @@ export const fakeApi: SkeinBridge = {
     find: async (_m, dir) => (fakeFs.owns(dir) ? fakeFs.files() : ['README.md', 'package.json', 'src/main/index.ts', 'src/core/pty.ts', 'src/core/files.ts', 'src/renderer/src/shell/App.tsx', 'src/renderer/src/shell/overlays.tsx', 'docs/VIM-MODEL.md']),
   },
   threads: {
-    list: async () => threads, discover: async () => [],
+    list: async () => structuredClone(threads), discover: async () => [],
     create: async spec => {
       // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it (outside a
       // repository the thread starts in the folder)
