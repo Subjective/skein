@@ -1,5 +1,5 @@
 // Messages sent while a turn runs wait here, stacked on the composer's top edge, each for a turn of its own.
-// A row: its text, then Steer (send it into the running turn now), delete and edit. The pointer drags a row by its
+// A row: its text, then Steer (send it into the running turn now), edit and delete. The pointer drags a row by its
 // grip to reorder.
 // Keys (a List, VIM-MODEL rule 16 for the row's buttons): k from the composer's first line lands on the last row;
 // j / k move, j past the last row goes back to the composer and k past the first reads the thread. On a row h / l move
@@ -26,7 +26,10 @@ export interface QueueTrayProps {
   running: boolean;
   onSteer(id: string): void;
   onDrop(id: string): void;
+  /** Saves an edit; the hold on it ends once the new text is in (the caller lets it go). */
   onEdit(id: string, text: string): void;
+  /** Hold the one being edited (null lets it go): it is not sent, and the queue waits at it, until the edit ends. */
+  onHold(id: string | null): void;
   onOrder(ids: string[]): void;
   onResume(): void;
 }
@@ -77,12 +80,17 @@ export function QueueTray(p: QueueTrayProps) {
     if (from !== to) animate(el, [{ height: `${from}px` }, { height: `${to}px` }], MOTION.base);
   }, [p.items, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const startEdit = (id: string) => { const i = props.current.items.findIndex(x => x.id === id); if (i >= 0) props.current.onCursor(i); setDraft(props.current.items.find(x => x.id === id)?.text ?? ''); setEditing(id); requestAnimationFrame(() => edit.current?.focus(true)); };
+  const startEdit = (id: string) => { props.current.onHold(id); const i = props.current.items.findIndex(x => x.id === id); if (i >= 0) props.current.onCursor(i); setDraft(props.current.items.find(x => x.id === id)?.text ?? ''); setEditing(id); requestAnimationFrame(() => edit.current?.focus(true)); };
   const saveEdit = () => {
     const id = editing, text = draft.trim();
-    setEditing(null);
-    if (id && text) props.current.onEdit(id, text);
+    setEditing(null); held.current = null;
+    if (id && text) props.current.onEdit(id, text); else props.current.onHold(null);
   };
+  const cancelEdit = () => { setEditing(null); held.current = null; props.current.onHold(null); };
+  // an edit left open as the tray goes (the thread closed, the row sent from elsewhere) lets its hold go
+  const held = useRef<string | null>(null);
+  held.current = editing;
+  useEffect(() => () => { if (held.current) props.current.onHold(null); }, []);
 
   // the keys, while a row has them
   const on = p.cursor != null && !editing;
@@ -141,20 +149,20 @@ export function QueueTray(p: QueueTrayProps) {
               <Icon name="queue" className="qic" />
               {editing === it.id ? (
                 <div className="qedit">
-                  <VimField ref={edit} tabId={p.tabId} value={draft} onChange={setDraft} onEnter={saveEdit} onLeave={() => setEditing(null)} startMode="INSERT" placeholder="Queued message" />
+                  <VimField ref={edit} tabId={p.tabId} value={draft} onChange={setDraft} onEnter={saveEdit} onLeave={cancelEdit} startMode="INSERT" placeholder="Queued message" />
                 </div>
               ) : (
                 <span className="qtext" title={it.text}>{it.text.replace(/\s+/g, ' ')}</span>
               )}
               {!!it.images?.length && <span className="qimgs">{it.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span>}
               {editing === it.id ? (
-                <span className="qact on"><Button small variant="ghost" onClick={() => setEditing(null)}>Cancel</Button><Button small variant="primary" onClick={saveEdit}>Save</Button></span>
+                <span className="qact on"><Button small variant="ghost" onClick={cancelEdit}>Cancel</Button><Button small variant="primary" onClick={saveEdit}>Save</Button></span>
               ) : (
                 <span className={cx('qact', cur && 'on')}>
                   <button type="button" className={cx('qsteer', cur && ring === 0 && 'rng')} title={p.running ? 'Send into the running turn now · s' : 'Send now · s'} onClick={() => p.onSteer(it.id)}>
                     <Icon name="steer" />{p.running ? 'Steer' : 'Send now'}</button>
-                  <IconButton icon="trash" label="Delete" keys="x" className={cx(cur && ring === 1 && 'rng')} onClick={() => p.onDrop(it.id)} />
-                  <IconButton icon="pencil" label="Edit" keys="e" className={cx(cur && ring === 2 && 'rng')} onClick={() => startEdit(it.id)} />
+                  <IconButton icon="pencil" label="Edit" keys="e" className={cx(cur && ring === 1 && 'rng')} onClick={() => startEdit(it.id)} />
+                  <IconButton icon="trash" label="Delete" keys="x" className={cx(cur && ring === 2 && 'rng')} onClick={() => p.onDrop(it.id)} />
                 </span>
               )}
             </div>

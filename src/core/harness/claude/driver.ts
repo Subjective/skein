@@ -272,9 +272,11 @@ export class ClaudeDriver implements ChatDriver {
   private get queue(): Queued[] { return this.t.queue ?? []; }
   private setQueue(queue: Queued[], paused = this.t.queuePaused) { this.host.update(this.id, { queue, queuePaused: queue.length > 0 && !!paused }); }
   /** The turn ended: the next one starts, unless a stop or an error paused the queue. */
+  /** The queued message being edited: it waits, and so does the queue once it is the head. */
+  private held: string | null = null;
   private nextQueued() {
     const [head, ...rest] = this.queue;
-    if (!head || this.t.queuePaused || this.running) return;
+    if (!head || this.t.queuePaused || this.running || head.id === this.held) return;
     this.setQueue(rest);
     void this.send({ text: head.text, images: head.images });
   }
@@ -290,6 +292,7 @@ export class ClaudeDriver implements ChatDriver {
     this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);
   }
   async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
+  async holdQueued(id: string | null): Promise<void> { this.held = id; if (!id) this.nextQueued(); }
 
   // ---- background processes (ThreadMeta.tasks) ----
   async stopTask(id: string): Promise<void> {

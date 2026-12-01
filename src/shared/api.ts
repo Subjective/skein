@@ -194,6 +194,8 @@ export interface SkeinApi {
     editQueued(thread: string, id: string, text: string): Promise<void>;
     orderQueue(thread: string, ids: string[]): Promise<void>;
     resumeQueue(thread: string): Promise<void>;
+    /** Hold a queued message while it is edited (null lets it go): it is not sent until the edit ends. */
+    holdQueued(thread: string, id: string | null): Promise<void>;
     /** Background processes (ThreadMeta.tasks): stop a running one, clear an ended one from the tray, or read the end
      *  of what one printed. */
     stopTask(thread: string, id: string): Promise<void>;
@@ -293,7 +295,7 @@ export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
   fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
-  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'info', 'stopTask', 'dismissTask', 'taskOutput'],
+  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],
   images: ['toInbox'],
   git: ['status', 'diff', 'stage', 'revert', 'unrevert', 'commit', 'log', 'repo', 'changes', 'counts', 'show', 'commits', 'branches', 'switch', 'push', 'snapshot', 'files', 'webUrl'],

@@ -564,7 +564,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
-            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text)}
+            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text).finally(() => api.chat.holdQueued(th.id, null))} onHold={id => void api.chat.holdQueued(th.id, id)}
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}

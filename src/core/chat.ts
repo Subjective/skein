@@ -21,6 +21,9 @@ export interface ChatDriver {
   editQueued(id: string, text: string): Promise<void>;
   orderQueue(ids: string[]): Promise<void>;
   resumeQueue(): Promise<void>;
+  /** Hold one while it is being edited (null lets it go): it is never sent while held, and when it reaches the head
+   *  the queue waits for it. */
+  holdQueued(id: string | null): Promise<void>;
   /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
    *  the transcript. */
   info?(cmd: string): Promise<CommandInfo>;
@@ -81,7 +84,7 @@ export const unimplemented: Harnesses = {
     interrupt: async () => {},
     answer: async () => {},
     release: async () => {},
-    steerQueued: async () => {}, dropQueued: async () => {}, editQueued: async () => {}, orderQueue: async () => {}, resumeQueue: async () => {},
+    steerQueued: async () => {}, dropQueued: async () => {}, editQueued: async () => {}, orderQueue: async () => {}, resumeQueue: async () => {}, holdQueued: async () => {},
   }),
 };
 

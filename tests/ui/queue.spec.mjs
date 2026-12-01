@@ -55,14 +55,14 @@ await test('setting: enter steers and mod-enter queues', async p => {
   assert.deepEqual(await texts(p), ['later']);
 });
 
-await test('hover shows Steer, delete and edit (no ⋯ menu); the buttons work', async p => {
+await test('hover shows Steer, edit and delete (no ⋯ menu); the buttons work', async p => {
   await queued(p);
   const r = rows(p).nth(1);
   assert.equal(await r.locator('.qact').evaluate(el => getComputedStyle(el).opacity), '0');
   await r.hover(); await settle(p, 200);
   assert.equal(await r.locator('.qact').evaluate(el => getComputedStyle(el).opacity), '1');
   assert.equal((await r.locator('.qsteer').innerText()).trim(), 'Steer');
-  assert.deepEqual(await r.locator('.qact .ib').evaluateAll(b => b.map(x => x.getAttribute('aria-label'))), ['Delete', 'Edit']);
+  assert.deepEqual(await r.locator('.qact .ib').evaluateAll(b => b.map(x => x.getAttribute('aria-label'))), ['Edit', 'Delete']);
   assert.equal(await r.getByRole('button', { name: 'More' }).count(), 0);
   await r.getByRole('button', { name: 'Delete' }).click();
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
@@ -118,14 +118,14 @@ await test('keys: h / l ring the row buttons; enter presses the ringed one', asy
   await keys(p, 'k');
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('class').then(c => c.includes('qsteer')), true);
   await keys(p, 'l');
-  assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Delete');
-  await keys(p, 'l l');   // the last button: Edit
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Edit');
   await keys(p, 'Enter');
   assert.equal(await p.locator('.pane.focus .qrow.editing textarea').inputValue(), 'charlie');
   await keys(p, 'Escape Escape');
   await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
-  await keys(p, 'h Enter');
+  await keys(p, 'l l');   // the last button: Delete
+  assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Delete');
+  await keys(p, 'Enter');
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
 });
@@ -176,6 +176,25 @@ await test('the Edit button edits in place; . opens no menu', async p => {
   assert.equal(await cur(p), 1);
   await keys(p, '.');
   assert.equal(await p.locator('.menu').count(), 0);
+});
+
+await test('a row being edited is held: when its turn comes nothing starts until the edit is saved', async p => {
+  await queued(p, 3);
+  await composer(p).press('Escape'); await keys(p, 'Escape Escape');   // stop: the queue pauses
+  await p.locator('.pane.focus .qhead').waitFor();
+  await rows(p).nth(1).dblclick();
+  await p.locator('.pane.focus .qrow.editing textarea').waitFor();
+  await p.locator('.pane.focus .qhead').getByRole('button', { name: 'Resume' }).click();
+  await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor();
+  // alpha's turn ends; bravo is the head and still open for editing, so it waits, and charlie behind it
+  await p.waitForFunction(() => document.querySelector('.pane.focus .send')?.getAttribute('aria-label') !== 'Stop', null, { timeout: 15000 });
+  await settle(p, 500);
+  assert.ok(!(await users(p)).some(t => t.includes('bravo') || t.includes('charlie')));
+  assert.equal(await rows(p).count(), 2);
+  await p.locator('.pane.focus .qrow.editing textarea').click();   // a click: INSERT
+  await p.keyboard.press('End'); await p.keyboard.type(' two'); await p.keyboard.press('Enter');
+  await p.locator('.pane.focus .m-user', { hasText: 'bravo two' }).waitFor();
+  assert.deepEqual(await texts(p), ['charlie']);
 });
 
 await test('queueing a row grows the tray without overflowing it (no scrollbar flash); past its max height the new row scrolls into sight', async p => {

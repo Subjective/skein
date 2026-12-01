@@ -275,6 +275,8 @@ export class CodexDriver implements ChatDriver {
     // queued: Codex keeps it (thread/queue/*) and starts it as a turn of its own when this one ends; its message
     // shows in the transcript when that turn starts (item/started), so it isn't one of ours to show now
     if (msg.queue && this.turn) {
+      // behind a held message: it waits here with it (see holdQueued)
+      if (this.pulled.length) { this.pulled.push({ id: clientId, input, clientUserMessageId: clientId, responsesapiClientMetadata: null }); await this.syncQueue(); return; }
       try { await rpc.request('thread/queue/add', { threadId, input, clientUserMessageId: clientId }); }
       catch (e) { this.error((e as Error).message); }
       return;
@@ -371,7 +373,7 @@ export class CodexDriver implements ChatDriver {
   }
   private async syncQueue() {
     try {
-      const queue = (await this.queued()).map(queuedOf);
+      const queue = [...await this.queued(), ...this.pulled].map(queuedOf);
       this.host.update(this.id, { queue, queuePaused: queue.length > 0 && this.paused });
     } catch (e) { log('codex', 'thread/queue/list', (e as Error).message); }
   }
@@ -379,6 +381,13 @@ export class CodexDriver implements ChatDriver {
     if (!(await this.ensure())) return;
     const rpc = this.rpc!, threadId = this.t.sessionId!;
     try {
+      const p = this.pulled.find(x => x.id === id);
+      if (p) {   // waiting behind a held one: back into Codex's queue, then on as any other
+        this.pulled = this.pulled.filter(x => x !== p);
+        const r = await rpc.request<{ queuedSubmission: QueuedSubmission }>('thread/queue/add', { threadId, input: p.input, clientUserMessageId: p.clientUserMessageId });
+        await this.syncQueue();
+        id = r.queuedSubmission.id;
+      }
       if (!this.turn) { this.pause(false); await rpc.request('thread/queue/start', { threadId, queuedSubmissionId: id }); return; }
       const q = (await this.queued()).find(x => x.id === id); if (!q) return;
       const clientId = randomUUID(), m = queuedOf(q);
@@ -390,23 +399,70 @@ export class CodexDriver implements ChatDriver {
   }
   async dropQueued(id: string): Promise<void> {
     if (!(await this.ensure())) return;
+    if (this.pulled.some(x => x.id === id)) { this.pulled = this.pulled.filter(x => x.id !== id); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/delete', { threadId: this.t.sessionId!, queuedSubmissionId: id }).catch(e => this.error((e as Error).message));
   }
   async editQueued(id: string, text: string): Promise<void> {
     if (!(await this.ensure())) return;
-    const q = (await this.queued()).find(x => x.id === id); if (!q) return;
+    const p = this.pulled.find(x => x.id === id);
+    const q = p ?? (await this.queued()).find(x => x.id === id); if (!q) return;
     const input = await this.inputOf(text, queuedOf(q).images);
+    if (p) { this.pulled = this.pulled.map(x => (x === p ? { ...x, input } : x)); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/update', { threadId: this.t.sessionId!, queuedSubmissionId: id, input }).catch(e => this.error((e as Error).message));
   }
   async orderQueue(ids: string[]): Promise<void> {
     if (!(await this.ensure())) return;
+    if (this.pulled.length) {   // the held part keeps its own order (a move across the hold isn't one Codex can make)
+      const by = new Map(this.pulled.map(x => [x.id, x]));
+      this.pulled = [...ids.flatMap(i => by.get(i) ?? []), ...this.pulled.filter(x => !ids.includes(x.id))];
+      ids = ids.filter(i => !by.has(i));
+      await this.syncQueue();
+    }
     await this.rpc!.request('thread/queue/reorder', { threadId: this.t.sessionId!, queuedSubmissionIds: ids }).catch(e => this.error((e as Error).message));
   }
   async resumeQueue(): Promise<void> {
     if (!(await this.ensure())) return;
     this.pause(false);
+    if (this.pulled.length && !this.held) await this.serial(() => this.unpull());
     if (this.turn) return;   // it runs: the queue goes on when this turn ends
     await this.rpc!.request('thread/queue/start', { threadId: this.t.sessionId! }).catch(e => this.error((e as Error).message));
+  }
+
+  // ---- holding one while it is edited ----
+  // Codex starts the head of its queue by itself as a turn ends, so a held message can't just wait there. Once it is
+  // the head, it and everything behind it come out of Codex's queue (kept here and shown in place) until the edit
+  // ends, then go back in, in order. Before then it sits behind others that are still Codex's to send.
+  private held: string | null = null;
+  private pulled: QueuedSubmission[] = [];
+  private qchain: Promise<unknown> = Promise.resolve();
+  private serial(f: () => Promise<void>): Promise<void> { const r = this.qchain.then(f); this.qchain = r.catch(e => log('codex', 'queue', (e as Error).message)); return r; }
+  async holdQueued(id: string | null): Promise<void> {
+    if (!(await this.ensure())) return;
+    this.held = id;
+    await this.serial(() => (id ? this.guard() : this.unpull()));
+  }
+  /** The held one is Codex's head: take it and the rest out before a turn's end starts it. */
+  private async guard() {
+    if (!this.held || this.pulled.length) return;
+    const q = await this.queued();
+    if (q[0]?.id !== this.held) return;
+    this.pulled = q;
+    for (const x of q) await this.rpc!.request('thread/queue/delete', { threadId: this.t.sessionId!, queuedSubmissionId: x.id });
+    await this.syncQueue();
+  }
+  /** The edit ended: what was held goes back into Codex's queue, ahead of what queued since. After a stop it waits
+   *  here until the queue resumes (adding while idle would start it). */
+  private async unpull() {
+    if (this.held || !this.pulled.length || (this.paused && !this.turn)) { await this.syncQueue(); return; }
+    const rpc = this.rpc!, threadId = this.t.sessionId!, back = this.pulled;
+    const before = new Set((await this.queued()).map(x => x.id));
+    for (const x of back) {
+      await rpc.request('thread/queue/add', { threadId, input: x.input, clientUserMessageId: x.clientUserMessageId });
+      this.pulled = this.pulled.filter(y => y !== x);
+    }
+    const now = await this.queued(), mine = now.filter(x => !before.has(x.id)).map(x => x.id);
+    if (before.size && mine.length) await rpc.request('thread/queue/reorder', { threadId, queuedSubmissionIds: [...mine, ...now.map(x => x.id).filter(i => before.has(i))] });
+    await this.syncQueue();
   }
 
   private async inputOf(text: string, images?: string[]): Promise<UserInput[]> {
@@ -686,8 +742,8 @@ export class CodexDriver implements ChatDriver {
 
   private onNotify(method: string, p: Params) {
     switch (method) {
-      case 'turn/started': this.beginTurn((p.turn as { id: string }).id); this.pause(false); return;
-      case 'thread/queue/changed': void this.syncQueue(); return;
+      case 'turn/started': this.beginTurn((p.turn as { id: string }).id); this.pause(false); if (this.pulled.length && !this.held) void this.serial(() => this.unpull()); return;
+      case 'thread/queue/changed': void this.serial(async () => { await this.syncQueue(); await this.guard(); }); return;
       case 'turn/completed': {
         this.flush.flush();
         this.toBackground();
