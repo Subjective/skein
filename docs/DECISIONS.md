@@ -197,6 +197,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Errors** (G9) are a row in the thread with the one action that helps: Restart (crash), Retry now (rate
   limit), Sign in (expired harness login), Copy install command (missing CLI). Context compaction is a quiet
   row. In a terminal the TUI prints its own error; a crashed process shows its exit line and Restart.
+- **Shell exit**: a shell tab closes when its shell ends (exit, ctrl-d), and its pane goes with its last tab, as
+  in tmux. It stays, with its exit line and Restart, when the shell failed within 3 seconds of starting or an SSH
+  shell lost its connection (255). A thread's terminal keeps its exit line: the thread outlives the process.
+  Closing a shell tab ends its shell.
 - **Missing harness** (G6): the model picker dims models a machine can't run and offers the install command;
   choosing such a machine for a new thread switches to a model it has, and says so.
 - **Fast mode**: a switch in the model picker under Ultracode, only for models the harness says have it (Claude

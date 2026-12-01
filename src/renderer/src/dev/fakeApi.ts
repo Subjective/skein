@@ -186,6 +186,9 @@ export const fakeApi: SkeinBridge = {
       return id;
     },
     write: (id, d) => {
+      // a shell ends on `exit [code]`, or ctrl-d on an empty line
+      const quit = ran.has(id) && ((d === '\x04' && !lines.get(id)) || (d === '\r' && /^\s*exit(\s+\d+)?\s*$/.test(lines.get(id) || '')));
+      if (quit) { const code = Number(/\d+/.exec(lines.get(id) || '')?.[0] || 0); lines.delete(id); ran.delete(id); emit({ type: 'pty.data', id, data: '\r\n' }); emit({ type: 'pty.exit', id, code }); return; }
       if (d === '\r' && ran.has(id)) ran.get(id)!.cmd = lines.get(id) || '';
       if (d === '\r') { emit({ type: 'pty.data', id, data: '\r\n' + (lines.get(id) ? 'mock: ' + lines.get(id) + '\r\n' : '') + '> ' }); lines.set(id, ''); return; }
       if (d === '\x7f') { lines.set(id, (lines.get(id) || '').slice(0, -1)); emit({ type: 'pty.data', id, data: '\b \b' }); return; }
