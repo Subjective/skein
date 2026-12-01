@@ -253,7 +253,8 @@ export function Menu<D>(p: MenuProps<D>) {
   const side = useRef<Side | undefined>(undefined);
   // an open menu never shrinks: a row that goes away (the model picker's Ultracode, on hovering a model without it)
   // would otherwise move every row under the pointer of a menu that opens upward. Typing a search, or the owner's
-  // filter (`filter`), may shrink it
+  // filter (`filter`), may shrink it. The empty note ("Loading…") does not count: it would hold the menu open past
+  // the rows that replace it
   const by = q + '\0' + (p.filter ?? ''), tallest = useRef(0), widest = useRef(0), forQ = useRef(by);
   if (forQ.current !== by) { forQ.current = by; tallest.current = 0; }
   useLayoutEffect(() => {
@@ -271,7 +272,8 @@ export function Menu<D>(p: MenuProps<D>) {
     w = Math.min(w, innerWidth - 16);
     // measured without the cap; the cap goes straight back on, since React only rewrites a style that changed
     if (el) { el.style.maxHeight = ''; el.style.minHeight = ''; el.style.width = w + 'px'; }
-    const h = tallest.current = Math.max(tallest.current, el?.offsetHeight ?? 0);
+    const h = Math.max(tallest.current, el?.offsetHeight ?? 0);
+    if (items.some(it => !it.head)) tallest.current = h;
     const at = placeBy(r, w, h, place.startsWith('top') ? 'top' : 'bottom', place.endsWith('end') ? 'end' : 'start', side.current);
     side.current = at.side;
     if (el) { el.style.maxHeight = at.maxHeight != null ? at.maxHeight + 'px' : ''; el.style.minHeight = Math.min(h, at.maxHeight ?? h) + 'px'; }
