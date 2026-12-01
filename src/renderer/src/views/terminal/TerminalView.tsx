@@ -219,7 +219,7 @@ export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; s
   return (
     <div className="term-wrap">
       <div className="term-host" ref={host} onMouseDown={() => setTimeout(() => cache.get(t.id)?.term.focus(), 0)} />
-      <LinkNote machine={machine(t.machine || 'local')} variant="term" />
+      <LinkNote machine={machine(t.machine || 'local')} />
       <UploadCard tabId={t.id} focused={focused} />
       {e && e.exited !== undefined && e.exited !== -1 && (
         <KbRow tabId={t.id} focused={focused} className="t-exit"><span>Process exited{e.exited ? ` with code ${e.exited}` : ''}</span><span className="sp" /><Button small variant="primary" onClick={() => { e.term.reset(); void startPty(e); update(); }}>Restart</Button></KbRow>

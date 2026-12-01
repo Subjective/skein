@@ -14,6 +14,9 @@ import { backoff, DOWN_AFTER, LinkWatch } from './ssh/link';
 import { tmuxVersion, writeConfScript, type Keeper } from './ssh/persist';
 import type { Store } from './store';
 
+/** Least time between two link checks set off by a command getting through (ms). */
+const ALIVE_GAP = 5000;
+
 const localName = () => (process.platform === 'darwin' ? 'This Mac' : process.platform === 'win32' ? 'This PC' : hostname());
 const localOs = () => (process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux');
 
@@ -23,6 +26,11 @@ echo "skein:home:$HOME"
 "\${SHELL:-/bin/sh}" -lc 'command -v claude >/dev/null 2>&1 && echo skein:has:claude; command -v codex >/dev/null 2>&1 && echo skein:has:codex; command -v agy >/dev/null 2>&1 && echo skein:has:agy; command -v tmux >/dev/null 2>&1 && tmux -V | sed s/^/skein:tmux:/; command -v screen >/dev/null 2>&1 && echo skein:screen; true' </dev/null 2>/dev/null
 true
 `;
+
+/** Failures that retrying cannot fix: they need the person (a key to trust, a password, installing ssh). Pure, for tests.
+ *  Everything else (a closed or reset connection, a timeout, a refusal, a name that does not resolve while the network
+ *  is away) is often passing, so it goes into the retry loop instead of leaving the machine marked down for good. */
+export const isFatal = (note: string) => /^Sign-in (cancelled|failed)$|host key|not installed/i.test(note);
 
 export interface Probe { os?: string; home?: string; has: Harness[]; persist?: Keeper; tmux?: number }
 
@@ -50,6 +58,7 @@ export class Machines {
   private watch: LinkWatch;
   private inflight = new Map<string, Promise<Machine>>();
   private retry = new Map<string, { timer: ReturnType<typeof setTimeout>; attempt: number }>();
+  private nudged = new Map<string, number>();
   private ups = new Set<UpFn>();
   private ready: Promise<void>;
 
@@ -66,6 +75,7 @@ export class Machines {
     if (process.platform !== 'win32') { try { mkdirSync(join(homedir(), '.ssh'), { recursive: true, mode: 0o700 }); } catch { /* read-only home */ } }
     sshHooks.env = id => this.askpass.env(id);
     sshHooks.lost = id => this.lost(id);
+    sshHooks.alive = id => this.alive(id);
   }
 
   all() { return this.list; }
@@ -151,8 +161,11 @@ export class Machines {
       const note = cancelled ? 'Sign-in cancelled' : sshFailure(r.stderr, m.ssh!.host);
       if (note === 'Sign-in failed') this.askpass.forget(m.id);
       log('ssh', m.id, 'connect failed', r.code, r.stderr.trim().split('\n').pop());
-      if (auto && !cancelled && !/host key/i.test(note)) this.set(m, { note });
-      else { this.stopRetry(m.id); this.set(m, { link: 'down', note }); }
+      if (cancelled || isFatal(note)) { this.stopRetry(m.id); this.set(m, { link: 'down', note }); }
+      else if (auto) this.set(m, { note });
+      // a person's connect that failed for a passing reason keeps trying, as a dropped link does; it used to stop
+      // at 'down' here, and nothing tried again even while the machine answered every other command
+      else { this.set(m, { note }); this.schedule(m, 0); }
       return m;
     }
     const p = parseProbe(r.stdout);
@@ -174,9 +187,22 @@ export class Machines {
     this.schedule(m, 0);
   }
 
+  /** An ssh command to the machine just worked (it connected and ran), so the link is fine whatever the state says.
+   *  If the machine is not marked up, check it now rather than wait for the next retry. At most every few seconds. */
+  alive(id: string) {
+    const m = this.list.find(x => x.id === id);
+    if (!m?.ssh || (m.link !== 'down' && m.link !== 'reconnecting') || this.inflight.has(id)) return;
+    const now = Date.now();
+    if (now - (this.nudged.get(id) ?? 0) < ALIVE_GAP) return;
+    this.nudged.set(id, now);
+    log('ssh', id, 'a command got through while marked', m.link, '- checking the link');
+    void this.connect(id, { auto: true });
+  }
+
   private schedule(m: Machine, attempt: number) {
     this.stopRetry(m.id);
-    const link: LinkState = attempt < DOWN_AFTER ? 'reconnecting' : 'down';
+    // a first connect stays 'connecting' while it retries; one that was up shows 'reconnecting'
+    const link: LinkState = attempt >= DOWN_AFTER ? 'down' : m.link === 'connecting' ? 'connecting' : 'reconnecting';
     if (m.link !== link && m.link !== 'auth') this.set(m, { link, ...(link === 'down' ? { note: (m.note ? m.note + '. ' : '') + 'Trying again every minute' } : {}) });
     const timer = setTimeout(async () => {
       const r = await this.connect(m.id, { auto: true });

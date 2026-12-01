@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthPrompt, Machine } from '@shared/types';
-import { linkText } from '../ui/LinkNote';
+import { linkChip, linkText } from '../ui/LinkNote';
 import { authCopy } from './AuthDialog';
 
 const P = (x: Partial<AuthPrompt>): AuthPrompt => ({ machine: 'dev', id: 'p', kind: 'other', text: '', secret: true, ...x });
@@ -37,5 +37,11 @@ describe('link note', () => {
     expect(linkText(M({ link: 'connecting' }))).toMatchObject({ dot: 'amber', pulse: true, connect: false });
     expect(linkText(M({ link: 'auth' }))).toMatchObject({ dot: 'amber', pulse: false });
     expect(linkText(M({ link: 'down', note: 'No answer from devbox' }))).toMatchObject({ dot: 'red', connect: true, text: '{} is not connected: No answer from devbox' });
+  });
+  it('the status bar dot gives the reason and the way out on hover', () => {
+    expect(linkChip(M({}))).toBeNull();
+    expect(linkChip(M({ link: 'down', note: 'The connection closed' }))).toEqual({ dot: 'red', pulse: false, title: 'devbox is not connected: The connection closed · Click to connect' });
+    expect(linkChip(M({ link: 'reconnecting', persist: 'tmux' }))).toMatchObject({ dot: 'amber', pulse: true, title: 'Reconnecting to devbox. The turn keeps running there.' });
+    expect(linkChip(M({ link: 'auth' }))).toMatchObject({ title: 'Sign in to devbox to continue · Click to sign in' });
   });
 });

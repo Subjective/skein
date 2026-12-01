@@ -1,9 +1,9 @@
-// The SSH link note (G5), one component for the chat view and the terminal view so both say the same thing.
-// Shows nothing while the link is up. Chat: a quiet line above the composer. Terminal: a card over the
-// bottom of the terminal.
+// The SSH link note (G5). Shows nothing while the link is up. The terminal, which really waits for the link, gets a
+// card over its bottom; everywhere else the status bar's link chip (LinkChip) says it, so a chat isn't crowded by a
+// line above its composer while its machine reconnects.
 import type { Machine } from '@shared/types';
 import { api } from '../api';
-import { Button, cx, Dot } from './primitives';
+import { Button, Dot } from './primitives';
 
 /** What to say for a machine's link, or null when there is nothing to say. Pure, for tests. */
 export function linkText(m: Machine | undefined): { dot: 'amber' | 'red'; pulse: boolean; text: string; name: string; connect: boolean } | null {
@@ -17,14 +17,22 @@ export function linkText(m: Machine | undefined): { dot: 'amber' | 'red'; pulse:
   }
 }
 
-export function LinkNote({ machine, variant }: { machine: Machine | undefined; variant: 'chat' | 'term' }) {
+/** The status bar's link dot and its tooltip, or null while up. Pure, for tests. */
+export function linkChip(m: Machine | undefined): { dot: 'amber' | 'red'; pulse: boolean; title: string } | null {
+  const t = linkText(m);
+  if (!t || !m) return null;
+  const act = m.link === 'down' ? ' · Click to connect' : m.link === 'auth' ? ' · Click to sign in' : '';
+  return { dot: t.dot, pulse: t.pulse, title: t.text.replace('{}', m.name) + act };
+}
+
+export function LinkNote({ machine }: { machine: Machine | undefined }) {
   const t = linkText(machine);
   if (!t || !machine) return null;
   const [a, b] = t.text.split('{}');
   return (
-    <div className={cx(variant === 'chat' ? 'link-note' : 't-over link')} role="status">
+    <div className="t-over link" role="status">
       <Dot color={t.dot} pulse={t.pulse} />
-      <span>{a}{variant === 'term' ? <b>{t.name}</b> : t.name}{b}</span>
+      <span>{a}<b>{t.name}</b>{b}</span>
       {t.connect && <Button small variant="ghost" onClick={() => void api.machines.connect(machine.id)}>Connect</Button>}
     </div>
   );
