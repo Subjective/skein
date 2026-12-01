@@ -1,7 +1,8 @@
 // The open file's ⋯ menu: Cursor's, trimmed to what Skein does (Josh, 2026-11-21). The same actions are ex commands
-// (:reveal, :copyfile, :copyimage, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
-// ctrl-k, so every one is reachable without the mouse. Copying works the same on a remote file: the view already
-// holds what it shows (the text, the image's bytes, the PDF), read over SSH when it opened. Line numbers and word wrap are settings (every file); the diff view is per tab.
+// (:reveal, :copyimage, :copytext, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
+// ctrl-k, so every one is reachable without the mouse. A text file's contents copy as text does (ggVGy, a select-all),
+// so it has no Copy contents row (Josh, 2026-12-01). Copying works the same on a remote file: the view already holds
+// the image's bytes or the PDF, read over SSH when it opened. Line numbers and word wrap are settings (every file); the diff view is per tab.
 import { useMemo } from 'react';
 import { api } from '../../api';
 import { yank } from '../../input/register';
@@ -16,8 +17,8 @@ import { kb } from '../../input/platform';
 import { copyImage, pdfText, type MediaKind } from './MediaView';
 import { ctxOf, join } from './repo';
 
-export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
-export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
+export type FileAction = 'save' | 'discard' | 'reveal' | 'copyimage' | 'copytext' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
+export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyimage', 'copytext', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
 
 /** What an open file view tells the menu (FileView registers it while mounted). */
 export interface FileLive {
@@ -29,9 +30,9 @@ export interface FileLive {
   setDiff(on: boolean): void;
   /** The repository root and the file's path in it, when the file is in one. */
   repo(): { root: string; rel: string } | null;
-  /** What the file is (null while it opens): text, binary, or an image / SVG / PDF the view draws. */
-  kind(): 'text' | 'binary' | MediaKind | null;
-  /** The text as shown, unsaved edits included (an SVG's source). */
+  /** The image, SVG or PDF the view draws; null for any other file. */
+  kind(): MediaKind | null;
+  /** The text as shown (an SVG's source, drawn when Copy image runs from Source). */
   text(): string;
   /** The image is on screen (not an SVG's source), so y and mod-c copy it. */
   drawn(): boolean;
@@ -49,14 +50,11 @@ const sep = (): MenuItem<FileAction> => ({ head: true, label: '', block: <i clas
 const isToggle = (a?: FileAction) => a === 'diffview' || a === 'numbers' || a === 'wrap';
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The copy rows: the image (an image or SVG), the contents (text, an SVG's source) or a PDF's text. */
+/** The copy rows: an image or SVG copies as an image, a PDF its text (selecting all can't reach pages not drawn). */
 function copyItems(f: FileLive | undefined): MenuItem<FileAction>[] {
   const k = f?.kind();
-  if (k === 'image' || k === 'svg' || k === 'pdf') return [
-    ...(k !== 'pdf' ? [{ label: 'Copy image', kbd: f!.drawn() ? 'y' : undefined, data: 'copyimage' as const }] : []),
-    ...(k !== 'image' ? [{ label: k === 'pdf' ? 'Copy text' : 'Copy contents', data: 'copyfile' as const }] : []),
-  ];
-  return [{ label: 'Copy contents', dis: k !== 'text', hint: k === 'binary' ? 'Binary file' : k ? undefined : 'Opening', data: 'copyfile' }];
+  return k === 'pdf' ? [{ label: 'Copy text', data: 'copytext' }]
+    : k ? [{ label: 'Copy image', kbd: f!.drawn() ? 'y' : undefined, data: 'copyimage' }] : [];
 }
 
 /** The menu's rows for a file tab, in Cursor's order. Save and Discard show only with unsaved edits. */
@@ -93,12 +91,10 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
       if (machine(ctx.machine)?.ssh) { toast(`${baseName(path)} is on ${machine(ctx.machine)?.name}, not this computer`, { icon: 'host' }); break; }
       void api.app.reveal(join(ctx.dir, path)).catch(e => toast(`Couldn't reveal it: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
       break;
-    case 'copyfile': {
-      const k = f.kind();
-      if (k === 'image') { toast('An image has no text to copy'); break; }
-      if (k !== 'text' && k !== 'svg' && k !== 'pdf') { toast(k === 'binary' ? 'A binary file has no text to copy' : 'The file is still opening'); break; }
-      void (k === 'pdf' ? pdfText(t.id) : Promise.resolve(f.text())).then(
-        x => { yank(x); toast(<>Copied the {k === 'pdf' ? 'text' : 'contents'} of <b>{baseName(path)}</b></>, { icon: 'copy' }); },
+    case 'copytext': {
+      if (f.kind() !== 'pdf') { toast('This file is not a PDF'); break; }
+      void pdfText(t.id).then(
+        x => { yank(x); toast(<>Copied the text of <b>{baseName(path)}</b></>, { icon: 'copy' }); },
         e => toast(`Couldn't copy it: ${err(e)}`, { icon: 'alert' }));
       break;
     }

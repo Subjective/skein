@@ -205,7 +205,6 @@ await test('copy: an image goes to the clipboard as a PNG from the ⋯ menu, y, 
   await F(p).locator('[data-k=more]').click();
   const rs = await menuRows(p);
   assert.ok(rs.includes('Copy image'), 'Copy image in the menu');
-  assert.ok(!rs.includes('Copy contents'), 'no text to copy in an image');
   await fileMenu(p).getByText('Copy image').click();
   assert.deepEqual(await clipped(p, 1), { t: 'image/png', w: 2400, h: 1500 }, 'the image at its own size');
   await toastSays(p, /Copied screenshot\.png as an image/);
@@ -222,20 +221,17 @@ await test('copy: an image goes to the clipboard as a PNG from the ⋯ menu, y, 
   await fileMenu(p).waitFor({ state: 'detached' });
 });
 
-await test('copy: an SVG copies as a PNG and its source as text, from Preview or Source', async p => {
+await test('copy: an SVG copies as a PNG from Preview or Source', async p => {
   await open(p, 'mark.svg', '.media.img img');
   await catchClip(p);
   await F(p).locator('[data-k=more]').click();
-  const rs = await menuRows(p);
-  assert.ok(rs.includes('Copy image') && rs.includes('Copy contents'), 'both rows');
-  await fileMenu(p).getByText('Copy contents').click();
-  await toastSays(p, /Copied the contents of mark\.svg/);
-  assert.match(await reg(p), /^<svg/, 'the source');
+  await fileMenu(p).getByText('Copy image').click();
+  assert.equal((await clipped(p, 1)).t, 'image/png', 'drawn from the preview');
   await F(p).getByRole('button', { name: 'Source', exact: true }).click();
   await F(p).locator('.src .cm-editor').waitFor();
   await F(p).locator('[data-k=more]').click();
   await fileMenu(p).getByText('Copy image').click();
-  assert.equal((await clipped(p, 1)).t, 'image/png', 'drawn from the source');
+  assert.equal((await clipped(p, 2)).t, 'image/png', 'drawn from the source');
 });
 
 await test('copy: a PDF\'s ⋯ menu copies the text of every page', async p => {
