@@ -16,7 +16,7 @@ import { openBranches } from './branches';
 import { Composer, type ComposerHandle } from '../views/chat/Composer';
 import { forgetField } from '../ui/VimField';
 import { forgetCodeField } from '../ui/editor/CodeField';
-import { blank, outgoing, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
+import { blank, outgoing, rememberQuotes, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
 import { defaultModel, newPerm } from '../views/chat/options';
 
 /** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
@@ -61,6 +61,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     if (m.ssh && m.link !== 'up') { toast(`${m.name} is not connected`, { icon: 'host' }); void api.machines.connect(m.id); return; }
     if (missing) { toast(`${harnessName(h)} is not installed on ${m.name}`, { icon: 'alert' }); return; }
     const prompt = outgoing(draft), images = draft.images;
+    rememberQuotes(draft);
     const view = s.settings.defaultView;
     const model = pickOf(t).split(':')[1] || undefined, effort = effortOf(t);
     const ultra = ultraOf(t.id), speed = speedOf(t.id);
