@@ -664,6 +664,36 @@ await test('file: the project tree toggles beside the file and opens another fil
   assert.equal(await F(p).locator('.ctree').count(), 0);
 });
 
+// Josh, 2026-12-01: pressing the scope chip again did not close its menu, nor did a click elsewhere. A press inside
+// Changes re-renders the app before it reaches the document, which used to drop the menu's outside-click listener.
+for (const [name, trigger] of [
+  ['scope', p => C(p).locator('[data-k=scope]')],
+  ['branch', p => C(p).locator('[data-k=branch]')],
+  ['commit', p => C(p).getByRole('button', { name: 'More commit actions' })],
+]) {
+  await test(`changes: the ${name} menu closes on its button, a click elsewhere and esc`, async p => {
+    await openChanges(p);
+    const open = async () => { await trigger(p).click(); await p.locator('.menu').first().waitFor(); assert.equal(await trigger(p).getAttribute('aria-expanded'), 'true'); };
+    const shut = async why => { await settle(p, 150); assert.equal(await p.locator('.menu').count(), 0, why); };
+    // a spot away from the menu: low in the pane's diff, or low in the sidebar
+    const at = async sel => { const b = await p.locator(sel).first().boundingBox(); await p.mouse.click(b.x + b.width - 40, b.y + b.height - 40); };
+    await open();
+    await trigger(p).click();
+    await shut('pressing its button again');
+    await open();
+    await at('.pane.focus .changes .cbody, .pane.focus .changes');
+    await shut('a click in the diff');
+    await open();
+    await at('#side');
+    await shut('a click in the sidebar');
+    await open();
+    // a menu with a search field opens typing in it: the first esc leaves the field, the next closes the menu
+    await p.keyboard.press('Escape');
+    if (await p.locator('.menu input').count()) await p.keyboard.press('Escape');
+    await shut('esc');
+  });
+}
+
 // ---------- scopes, panes and terminals: mockup parity ----------
 
 await test('changes: All changes lists the branch\'s files and offers no revert', async p => {
