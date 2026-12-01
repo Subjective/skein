@@ -2702,6 +2702,14 @@ await test('links in a reply: a click puts the cursor on the link and opens it (
   assert.ok(!(await p.locator('.pane.focus .m-edit').count()), 'no edit box, no navigation');
 });
 
+await test('links in a reply: a bare URL is a link and opens in the browser, without the sentence\'s full stop', async p => {
+  await linksReply(p);
+  await link(p, 'localhost:3020').click();
+  await settle(p);
+  assert.equal(await cursorLink(p), 'http://localhost:3020/d/stuff?ho=da&ha=sa');
+  assert.deepEqual(await p.evaluate(() => window.__external), ['http://localhost:3020/d/stuff?ho=da&ha=sa']);
+});
+
 await test('links in a reply: a file link opens in Skein at its line, from a relative or an absolute path', async p => {
   await linksReply(p);
   await link(p, 'the README').click();
