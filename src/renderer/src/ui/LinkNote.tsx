@@ -17,13 +17,12 @@ export function linkText(m: Machine | undefined): { dot: 'amber' | 'red'; pulse:
   }
 }
 
-/** The status bar chip's short label and its tooltip, or null while up. Pure, for tests. */
-export function linkChip(m: Machine | undefined): { dot: 'amber' | 'red'; pulse: boolean; label: string; title: string } | null {
+/** The status bar's link dot and its tooltip, or null while up. Pure, for tests. */
+export function linkChip(m: Machine | undefined): { dot: 'amber' | 'red'; pulse: boolean; title: string } | null {
   const t = linkText(m);
   if (!t || !m) return null;
-  const label = m.link === 'down' ? 'Not connected' : m.link === 'auth' ? 'Sign in' : m.link === 'reconnecting' ? 'Reconnecting' : 'Connecting';
   const act = m.link === 'down' ? ' · Click to connect' : m.link === 'auth' ? ' · Click to sign in' : '';
-  return { dot: t.dot, pulse: t.pulse, label, title: t.text.replace('{}', m.name) + act };
+  return { dot: t.dot, pulse: t.pulse, title: t.text.replace('{}', m.name) + act };
 }
 
 export function LinkNote({ machine }: { machine: Machine | undefined }) {

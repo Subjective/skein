@@ -204,17 +204,18 @@ test('new thread: the worktree row toggles off again', async p => {
   }
 });
 
-test('status bar: an SSH machine that is not connected shows a quiet chip there, not a line above the composer', async p => {
+test('status bar: an SSH machine that is not connected shows a dot there, not a line above the composer', async p => {
   const chip = p.locator('#status .sb-link');
   await openThread(p, 'Add timestamps to chat rows');
   assert.equal(await chip.count(), 0, 'no chip while the machine is up');
   await openThread(p, 'Bump lockfile to fix CI');
   assert.equal(await p.locator('.compw .link-note').count(), 0, 'nothing above the composer');
-  assert.equal(await chip.innerText(), 'Not connected');
+  assert.equal(await chip.innerText(), '', 'just the dot');
+  assert.equal(await chip.locator('.dot.red').count(), 1);
   assert.equal(await chip.getAttribute('title'), 'build-07 is not connected: Connection timed out · Click to connect');
   await chip.click();
   await settle(p, 100);
-  assert.equal(await chip.innerText(), 'Connecting');
+  assert.match(await chip.getAttribute('title'), /^Connecting to build-07/);
   await settle(p, 500);
-  assert.equal(await chip.innerText(), 'Not connected');
+  assert.match(await chip.getAttribute('title'), /^build-07 is not connected/);
 });

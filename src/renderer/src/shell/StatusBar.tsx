@@ -42,7 +42,7 @@ export function StatusBar() {
             : <span className="sb-loc">{where}</span>}
           {link && m && <button type="button" className="sb sb-link" title={link.title} aria-label={link.title}
             onClick={() => { if (m.link === 'auth' ? !showAuth(m.id) : m.link === 'down') void api.machines.connect(m.id); }}>
-            <Dot color={link.dot} pulse={link.pulse} /><span className="dim">{link.label}</span></button>}
+            <Dot color={link.dot} pulse={link.pulse} /></button>}
           {branch && m && dir && <button type="button" className="sb sb-branch" title={`Switch or create a branch · ${kb(s.settings.leader)} g`}
             onClick={e => void openBranches({ machine: m.id, dir, anchor: e.currentTarget.getBoundingClientRect(), place: 'top-start' })}><Icon name="branch" /><span className="dim">{branch}</span></button>}
         </span>}
