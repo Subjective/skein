@@ -1293,7 +1293,7 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   await keys(p, 'j');
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
-  assert.equal((await p.locator('.pane.focus .cf .chip[title="Model and effort"]').innerText()).replace(/\s+/g, ' ').trim(), 'GPT-6.2 Astra High');
+  await chipReads(p.locator('.pane.focus .cf .chip[title="Model and effort"]'), 'GPT-6.2 Astra High', 'the model is set after the menu closes');
 });
 
 await test('model picker: the effort track shows the levels of the model under the cursor; picking snaps the effort', async p => {
