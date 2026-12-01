@@ -1052,6 +1052,43 @@ await test('timeline ticks: one per message, hover previews, click scrolls', asy
   await p.waitForFunction(() => document.querySelector('.pane.focus .thread').scrollTop < 60);
 });
 
+await test('timeline ticks: fade away while there is still room beside the text, and back when widened, with a band so they do not flicker', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const rail = p.locator('.pane.focus .ticks');
+  const frames = () => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // the gap between the thread's left edge and the text column
+  const room = () => p.evaluate(() => { const th = document.querySelector('.pane.focus .thread'); return th.querySelector(':scope > .col').getBoundingClientRect().left - th.getBoundingClientRect().left; });
+  const away = () => rail.evaluate(el => el.classList.contains('away'));
+  const size = async w => { await p.setViewportSize({ width: w, height: 800 }); await frames(); };
+  assert.ok(!(await away()), 'shown in a wide pane');
+  assert.match(await rail.evaluate(el => getComputedStyle(el).transitionProperty), /opacity/, 'fades rather than pops');
+  assert.match(await rail.evaluate(el => getComputedStyle(el).transitionDuration), /^0\.22s/);
+  // narrow the window a few px at a time until the rail goes
+  let w = 1280, before = await room();
+  while (!(await away())) { before = await room(); w -= 4; assert.ok(w > 700, 'went away at some width'); await size(w); }
+  const at = await room();
+  assert.ok(before >= 48 && at < 48, `goes when the gap drops under 48px (was ${before}, now ${at})`);
+  assert.ok(at > 40, 'while the text column is still well clear of the left edge');
+  await p.waitForFunction(() => { const s = getComputedStyle(document.querySelector('.pane.focus .ticks')); return s.opacity === '0' && s.visibility === 'hidden'; });
+  // hovering where it was shows nothing
+  const r = await rail.boundingBox();
+  await p.mouse.move(r.x + 10, r.y + r.height / 2);
+  await frames();
+  assert.equal(await p.locator('.pane.focus .tick-pop').count(), 0, 'no preview while away');
+  // a little wider is still inside the band: it stays away
+  await size(w + 16);
+  assert.ok((await room()) < 60 && (await away()), 'stays away inside the band');
+  // wide enough and it comes back
+  while (await away()) { w += 4; assert.ok(w < 1280, 'came back'); await size(w); }
+  assert.ok((await room()) >= 60, 'back once the gap is 60px');
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('.pane.focus .ticks')).opacity === '1');
+  await p.locator('.pane.focus .ticks button').first().hover();
+  await p.locator('.pane.focus .tick-pop').waitFor();
+  // reduced motion: no fade (the app-wide rule)
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  assert.ok(parseFloat(await rail.evaluate(el => getComputedStyle(el).transitionDuration)) <= 0.001);
+});
+
 await test('timeline ticks: a long thread caps the rail to the pane; it scrolls, follows the message you read and fades its clipped ends', async p => {
   await openChat(p, 'Walk through the backlog');
   const rail = p.locator('.pane.focus .ticks');

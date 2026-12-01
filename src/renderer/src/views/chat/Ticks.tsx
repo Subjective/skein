@@ -5,12 +5,18 @@
 // A green dot after a tick: that turn changed files.
 // In a long thread the rail is as tall as the pane allows and scrolls (as in Codex): the wheel scrolls it, the tick
 // of the message you are reading stays in view as you move, and an end with more ticks past it fades out.
+// The rail needs room beside the text: as the pane narrows it fades away while there is still a clear gap, well before
+// the text column reaches the pane's left edge, and fades back when widened.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx } from '../../ui/primitives';
 import { reduced } from '../../ui/motion';
 
 /** The reply to this message changed files. */
 const edited = (u: Element) => !!u.nextElementSibling?.matches('.reply[data-edits]');
+/** Room (px) left of the text column below which the rail fades away, and at or above which it comes back. The band
+ *  keeps a pane resized near the edge from flickering. The column is at most 740px and centred, so these are about an
+ *  836px and an 860px pane; the rail and its widest tick end 27px in (Josh, 2026-12-01: hide before the text crowds it). */
+export const HIDE = 48, SHOW = 60;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const said = (u: Element) => {
   const r = u.nextElementSibling, rep = r?.matches('.reply') ? r : null;
@@ -55,6 +61,19 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
     mv(e.nativeEvent);
   };
   const box = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  useLayoutEffect(() => {
+    const th = scroller.current; if (!th) return;
+    const fit = () => {
+      const col = th.querySelector(':scope > .col'); if (!col) return;
+      const room = col.getBoundingClientRect().left - th.getBoundingClientRect().left;
+      setAway(a => (a ? room < SHOW : room < HIDE));
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(th);
+    return () => ro.disconnect();
+  }, [scroller]);
+  useEffect(() => { if (away) { setAt(-1); setHover(-1); } }, [away]);
   /** Which ends of the rail have ticks scrolled past them (they fade). */
   const [ends, setEnds] = useState({ up: false, down: false });
   const edges = () => { const el = box.current; if (!el) return; const up = el.scrollTop > 1, down = el.scrollTop + el.clientHeight < el.scrollHeight - 1; setEnds(e => (e.up === up && e.down === down ? e : { up, down })); };
@@ -88,13 +107,13 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
   const b = hover >= 0 ? box.current?.children[hover] as HTMLElement | undefined : undefined;
   return (
     <>
-      <div className={cx('ticks', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) { setAt(-1); setHover(-1); } }}>{us.map((u, i) => {
+      <div className={cx('ticks', away && 'away', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) { setAt(-1); setHover(-1); } }}>{us.map((u, i) => {
         // --w lengthens, --c darkens; the shade falls off faster than the length, so only the tick under the pointer
         // is near --fg and each neighbour is lighter than the one before (Josh, 2026-11-22)
         const d = i - at, w = at < 0 ? 0 : Math.exp(-(d * d) / 3.5);
         return <button key={i} type="button" tabIndex={-1} className={cx(i === on && 'on', edited(u) && 'changed')} aria-label={clip(u.innerText.trim(), 60) + (edited(u) ? ' (changed files)' : '')} style={{ '--w': w.toFixed(3), '--c': (w ** 3).toFixed(3) } as React.CSSProperties}><i /></button>;
       })}</div>
-      {hover >= 0 && us[hover] && (
+      {!away && hover >= 0 && us[hover] && (
         <div className="tick-pop on" role="tooltip" style={{ top: Math.max(8, popTop(b)) }}>
           <b>{clip(us[hover].innerText.replace(/\s+/g, ' ').trim(), 150)}</b>
           {said(us[hover]) && <span>{clip(said(us[hover]), 160)}</span>}
