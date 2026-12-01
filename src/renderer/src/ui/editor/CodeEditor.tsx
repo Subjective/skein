@@ -249,16 +249,20 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const cm = cmOf(v);
     cm?.on('vim-mode-change', () => update(x => { x.tick++; }));
     // the mouse (VIM-MODEL rule 10): a drag or double click is VISUAL (Vim does that), a triple click the line in
-    // V-LINE; a settled selection offers Add to Chat
+    // V-LINE, and a triple click then drag every line it went over, still V-LINE; a settled selection offers Add to Chat
     const up = (e: MouseEvent) => {
       if (e.button !== 0) return;
       const d = e.detail;
       setTimeout(() => {
         const cmx = cmOf(v); if (!cmx || !S.settings.vim) return;
         if (d >= 3) {
-          const at = v.state.selection.main.from;
-          v.dispatch({ selection: EditorSelection.cursor(v.state.doc.lineAt(at).from) });
+          // CodeMirror's line selection ends at the next line's start: that line is not part of it
+          const { anchor, head } = v.state.selection.main, doc = v.state.doc;
+          const lineOf = (x: number, end: boolean) => doc.lineAt(end && x > 0 && doc.lineAt(x).from === x ? x - 1 : x);
+          const a = lineOf(anchor, anchor > head), h = lineOf(head, head > anchor);
+          v.dispatch({ selection: EditorSelection.cursor(a.from) });
           feed(cmx, '<Esc>', 'V');
+          if (h.number !== a.number) feed(cmx, ...`${h.number}G`.split(''));
         }
         const sel = v.state.selection.main;
         props.current.onMouseSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));

@@ -1397,3 +1397,42 @@ await test('file menu: the pointer moves the highlight, as the keys do; its butt
   assert.equal(await more(p).evaluate(b => getComputedStyle(b).outlineStyle), 'none');
   await p.keyboard.press('Escape');
 });
+
+/** A double (2) or triple (3) click on a word, held, then dragged to another line's word, as a hand does it. */
+async function clickDrag(p, from, to, n) {
+  const a = await wordAt(...from), b = await wordAt(...to);
+  await p.mouse.move(a.x, a.y);
+  for (let i = 1; i < n; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); await settle(p, 60); }
+  await p.mouse.down({ clickCount: n });
+  for (let k = 1; k <= 6; k++) { await p.mouse.move(a.x + (b.x - a.x) * k / 6, a.y + (b.y - a.y) * k / 6); await settle(p, 20); }
+  await p.mouse.up({ clickCount: n });
+  await settle(p, 200);
+}
+
+await test('file: in the preview, a double click then drag selects word by word over lines; a triple click then drag line by line, either way', async p => {
+  await openFile(p, 'README.md', { source: false });
+  await F(p).locator('.md-live').waitFor();
+  const L = t => [F(p).locator('.cm-line', { hasText: t }).first(), t];
+  // double: VISUAL, from the first word to the word dragged to
+  await clickDrag(p, L('Threads'), L('Install'), 2);
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal((await ed(p)).sel, 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
+  await keys(p, 'Escape');
+  // triple: V-LINE, every line from the first to the one dragged to, not just the first
+  await clickDrag(p, L('Threads'), L('Install'), 3);
+  assert.equal(await mode(p), 'V-LINE');
+  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.ok(await bar(p).isVisible());
+  // y yanks those lines, as Vim's V-LINE does
+  await keys(p, 'y');
+  assert.equal(await mode(p), 'NORMAL');
+  const r = await p.evaluate(() => window.__skein.reg());
+  assert.deepEqual([r.text, r.line], ['Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm', true]);
+  // dragged upward: the same lines, the cursor ending on the top one
+  await clickDrag(p, L('Install'), L('Threads'), 3);
+  assert.equal(await mode(p), 'V-LINE');
+  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.equal((await ed(p)).line, 3);
+  await keys(p, 'Escape');
+});
