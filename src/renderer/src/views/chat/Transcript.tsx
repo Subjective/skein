@@ -145,10 +145,75 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
+  if (kind === 'command' && !e.bg) return <CmdRow e={e} c={c} f={f} src={src} />;
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
   // started in the background: tagged, and running for as long as it does (Background processes over the composer)
   const meta = e.bg ? <><span className="bgtag" title="Runs in the background">background</span>{e.meta && <> {e.meta}</>}</> : e.meta;
   return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={stepStatus(e, c.thread)} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+}
+
+// ---- MOCK: command rows, three ways (?cmd=a|b|c) ----
+const CMD = (new URLSearchParams(location.search).get('cmd') || 'a') as 'a' | 'b' | 'c';
+/** A shell line in colour: each command's program, flags, strings, operators. */
+function Sh({ text }: { text: string }) {
+  const out: ReactNode[] = []; let first = true, i = 0;
+  for (const m of text.matchAll(/("(?:[^"\\]|\\.)*"|'[^']*'|&&|\|\||[|;]|2>&1|>|\s+|[^\s|;&>"']+)/g)) {
+    const t = m[0];
+    if (/^\s+$/.test(t)) { out.push(t); continue; }
+    const cls: string = /^(&&|\|\||[|;]|2>&1|>)$/.test(t) ? 'sh-op' : /^["']/.test(t) ? 'sx-s' : first ? 'sx-f' : /^--?[\w-]/.test(t) ? 'sh-fl' : /^\$|=/.test(t) ? 'sx-t' : '';
+    first = cls === 'sh-op' || (first && /=/.test(t) && !/^-/.test(t));
+    out.push(cls ? <span key={i++} className={cls}>{t}</span> : t);
+  }
+  return <>{out}</>;
+}
+const copy = (t: string, what: string) => void navigator.clipboard?.writeText(t).then(() => toast(`Copied ${what}`, { icon: 'copy' }), () => {});
+function Elapsed({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  return <>{dur(Date.now() - since)}</>;
+}
+/** Output, following its end while the command runs. */
+function Out({ text, live }: { text: string; live: boolean }) {
+  const r = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => { if (live && r.current) r.current.scrollTop = r.current.scrollHeight; }, [text, live]);
+  return <pre ref={r} className="cx-out">{text}</pre>;
+}
+/** How it ended, bottom right of the box: a grey tick, the exit code, or the time it has run. */
+function End({ e, st }: { e: Ev<'tool'>; st: 'running' | 'done' | 'failed' }) {
+  return <div className={cx('cx-end', st === 'failed' && 'c-del')}>
+    {st === 'running' ? <><Spinner /><span>{e.since ? <Elapsed since={e.since} /> : 'Running'}</span></>
+      : st === 'failed' ? <span>{e.meta?.startsWith('exit') ? e.meta.replace('exit', 'Exit') : 'Failed'}</span>
+        : <><span>{e.meta}</span><Icon name="check" /></>}
+  </div>;
+}
+function CmdRow({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; src: string }) {
+  const st = stepStatus(e, c.thread), live = st === 'running', head = live ? <Spinner /> : <Icon name="terminal" />;
+  const label = e.desc
+    ? <span className="cx-desc">{e.desc}</span>
+    : <><span className="v">Ran</span><code className="cx-raw">{e.arg}</code></>;
+  const cmdLine = (cls: string) => <div className={cls}><span className="cx-ps">$</span><code><Sh text={e.arg} /></code>
+    <IconButton small icon="copy" label="Copy command" keys="y" onClick={() => copy(e.arg, 'command')} /></div>;
+  const output = (e.out || live) && <div className="cx-ob">
+    {e.out ? <Out text={e.out} live={live} /> : <div className="cx-wait">No output yet</div>}
+    {e.out && <IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copy(e.out!, 'output')} />}</div>;
+  const open = live || (st === 'failed');
+  if (CMD === 'a') {
+    // A: the row reads as the summary; the box starts with the whole command, then its output, then how it ended
+    return <Fold f={f} k={e.id} def={open} className="cx cx-a" src={src} head={<>{head}{label}</>}>
+      <div className="cx-box">{cmdLine('cx-cmd')}{output}<End e={e} st={st} /></div>
+    </Fold>;
+  }
+  if (CMD === 'b') {
+    // B: opening swaps the summary for the whole command (wrapped, in the row); the box has the output alone
+    return <Fold f={f} k={e.id} def={open} className="cx cx-b" src={src} head={<>{head}{e.desc ? <>{<span className="cx-shut">{label}</span>}<span className="cx-full"><code><Sh text={e.arg} /></code></span></> : <><span className="v">Ran</span><code className="cx-raw cx-wrap"><Sh text={e.arg} /></code></>}
+      <span className="cx-hc" onClick={ev => ev.preventDefault()}><IconButton small icon="copy" label="Copy command" keys="y" onClick={() => copy(e.arg, 'command')} /></span></>}>
+      <div className="cx-box">{output || <div className="cx-wait">No output</div>}<End e={e} st={st} /></div>
+    </Fold>;
+  }
+  // C: hover or the keyboard cursor shows the command in place of the summary (one line); the box has the output alone
+  return <Fold f={f} k={e.id} def={open} className="cx cx-c" src={src} head={<>{head}{e.desc ? <span className="cx-peek"><span className="cx-desc">{e.desc}</span><code className="cx-raw"><Sh text={e.arg} /></code></span> : label}</>}>
+    <div className="cx-box">{output || <div className="cx-wait">No output</div>}<End e={e} st={st} /></div>
+  </Fold>;
 }
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */

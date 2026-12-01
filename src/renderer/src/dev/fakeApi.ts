@@ -27,7 +27,7 @@ const threads: ThreadMeta[] = [
   T('t4', 'claude', 'local', '~/projects/dotfiles', 'Tidy PowerShell profile', 5760),
   T('t5', 'codex', 'linux', '~/repo/trade-ticker', 'Refactor queue worker', 2, { status: 'running' }),
   T('t6', 'codex', 'linux', '~/repo/trade-ticker', 'Profile slow orders query', 14),
-  T('t7', 'claude', 'linux', '~/repo/etl-config', 'Migrate ETL config to TOML', 30, { status: 'unread' }),
+  T('t7', 'claude', 'linux', '~/repo/etl-config', 'Migrate ETL config to TOML', 30, { status: 'running' }),
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));

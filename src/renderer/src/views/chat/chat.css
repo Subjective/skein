@@ -93,3 +93,45 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .seltb { padding: 0 3px; }
 .seltb .btn { padding: 0 8px; margin: 0; }
 .seltb i { margin: 0 3px; }
+
+/* ---- MOCK: command rows (?cmd=a|b|c) ---- */
+.cx .cx-desc { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cx > summary:hover .cx-desc { color: var(--fg); }
+.cx-box { position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
+.cx-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; color: var(--fg); }
+.cx-cmd code, .cx-full code, .cx-wrap { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: none !important; padding: 0 !important; }
+.cx-ps { color: var(--fg-4); user-select: none; }
+.cx-cmd .ib, .cx-ob > .ib { opacity: 0; transition: opacity var(--ease); margin: -3px 0; }
+.cx-cmd:hover .ib, .cx-ob:hover > .ib, .cx.rowcur .cx-cmd .ib, .cx .ib:focus-visible { opacity: 1; }
+.cx-cmd + .cx-ob { border-top: 1px solid var(--line); }
+.cx-ob { position: relative; }
+.cx-ob > .ib { position: absolute; top: 6px; right: 8px; background: var(--bg-2); }
+.cx-out { margin: 0; padding: 8px 12px 22px; max-height: calc(1.6em * 10 + 30px); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cx-wait { padding: 8px 12px 22px; color: var(--fg-4); font-family: var(--sans, inherit); }
+.cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 5px; font: 11.5px var(--sans, system-ui); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
+.cx-end svg.i { width: 12px; height: 12px; }
+.cx-end .spin { transform: scale(.8); }
+.cx-cmd:only-child { padding-bottom: 22px; }
+.sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
+.cx-cmd .sx-f, .cx-full .sx-f, .cx-raw .sx-f { color: var(--fg); font-weight: 500; }
+/* B: open, the row's summary gives way to the whole command, wrapped */
+.cx-b > summary { height: auto; min-height: 26px; }
+.cx-b .cx-full { display: none; }
+.cx-b[open] > summary { align-items: flex-start; white-space: normal; padding: 4px 0; }
+.cx-b[open] > summary > svg.i, .cx-b[open] > summary > .spin { margin-top: 2px; }
+.cx-b[open] .cx-shut { display: none; }
+.cx-b[open] .cx-full { display: block; flex: 0 1 auto; min-width: 0; font: var(--mono-w) 12.5px/1.55 var(--mono); color: var(--fg); }
+.cx-b[open] > summary .ch { margin-top: 5px; }
+.cx-b .cx-wrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-b[open] .cx-wrap { white-space: pre-wrap; }
+.cx-b .cx-shut { display: contents; }
+/* C: hover or the cursor peeks the command in place of the summary */
+.cx-peek { display: grid; min-width: 0; }
+.cx-peek > * { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 120ms ease; }
+.cx-peek > code { opacity: 0; }
+.cx-c > summary:hover .cx-peek > code, .cx-c.rowcur .cx-peek > code { opacity: 1; }
+.cx-c > summary:hover .cx-peek > .cx-desc, .cx-c.rowcur .cx-peek > .cx-desc { opacity: 0; }
+
+.cx-b .cx-hc { opacity: 0; margin: -3px 0; transition: opacity var(--ease); }
+.cx-b[open] > summary:hover .cx-hc, .cx-b[open].rowcur .cx-hc { opacity: 1; }
+.cx-b:not([open]) .cx-hc { display: none; }
