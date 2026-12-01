@@ -457,23 +457,26 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // (VISUAL), a triple click selects lines. A click outside a message being edited cancels the edit first. A click
   // on nothing readable still leaves INSERT: the composer lets go and the tab is in NORMAL.
   /** Where the button went down: a double-click that started on text and was dragged off it is a word-wise selection. */
-  const downAt = useRef({ x: 0, y: 0 });
+  /** Null when the press began outside the thread: a menu item picks on mousedown and closes, so its mouseup lands on
+   *  whatever was under the menu, and that is not a click in the transcript (it would take the keys from an edit). */
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const onMouseUp = (e: React.MouseEvent) => {
-    const root = read.current; if (!root || e.button !== 0) return;
+    const root = read.current, down = downAt.current; downAt.current = null;
+    if (!root || !down || e.button !== 0) return;
     const ev = e.nativeEvent, target = ev.target as Element;
     // a press on a control is the control's; a drag that only ends on one (from text above it) is still a selection.
     // A link in the text is text too: a click puts the cursor on it (and onLinkClick then follows it)
     const ctl = target.closest('.m-edit, .menu, .seltb, button, input, textarea, a:not(.clink), [role=dialog], img[data-zoom], summary .flink');
-    if (ctl && (ctl.contains(document.elementFromPoint(downAt.current.x, downAt.current.y)) || !getSelection()?.toString())) return;
+    if (ctl && (ctl.contains(document.elementFromPoint(down.x, down.y)) || !getSelection()?.toString())) return;
     if (target.closest('summary') && ev.detail < 2) return;   // a click folds; a double-click selects its words (VISUAL)
     if (target.closest('.m-user.can-edit') && !target.closest('.clink, .flink') && !getSelection()?.toString()) return;   // that click opens the edit box
     setTimeout(() => {
       const s = getSelection();
       // a double-click on blank space (beside a line, the margin, next to a bubble) does nothing: no stray VISUAL
       // (a drag that started on text and ended past a line's or paragraph's end keeps its selection)
-      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(downAt.current.x, downAt.current.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
+      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(down.x, down.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
       if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
-      reader.fromMouse(ev, root, downAt.current);   // first, while the text under the pointer is where it was clicked
+      reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
       if (tc.edit && (!s || s.isCollapsed)) { tc.edit = undefined; bump(); }
       if (!reader.on) {
         const el = document.activeElement as HTMLElement | null;
