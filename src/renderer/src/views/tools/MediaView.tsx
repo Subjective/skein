@@ -13,6 +13,7 @@ import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy } fr
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api } from '../../api';
 import type { Mode } from '../../input/dispatcher';
+import { canon } from '../../input/platform';
 import { findAll, type Hit } from '../../input/readerkeys';
 import { yank } from '../../input/register';
 import { openCmdline } from '../../shell/overlays';
@@ -40,7 +41,7 @@ export function mediaKind(path: string): MediaKind | null {
 interface PageText { text: string; starts: number[]; strs: string[] }
 interface Media {
   key: string; loading: boolean; err?: string;
-  url?: string; w?: number; h?: number;                     // an image
+  url?: string; blob?: Blob; w?: number; h?: number;        // an image (its bytes, for copying)
   pdf?: PDFDocumentProxy; pages?: { w: number; h: number }[]; page: number;   // a PDF (sizes at 100%)
   texts?: (PageText | undefined)[];                         // each page's text, for search
   q: string; cur?: Hit;                                     // the search and the match the cursor is on
@@ -60,6 +61,41 @@ export function mediaState(tabId: string, key: string): Media {
   }
   return m;
 }
+/** The image on the system clipboard as a PNG (the one image type every app pastes): a PNG file as it is, any other
+ *  image (an SVG, a JPEG…) drawn at its own size first. `svg` is the source, for an SVG shown as source (not loaded). */
+export async function copyImage(tabId: string, svg?: string): Promise<void> {
+  const m = state.get(tabId);
+  const src = m?.blob ?? (svg != null ? new Blob([svg], { type: IMAGE.svg }) : null);
+  if (!src) throw new Error('The image is still opening');
+  const url = m?.blob ? m.url! : URL.createObjectURL(src);
+  try {
+    let png = src;
+    if (src.type !== 'image/png') {
+      const img = new Image(); img.src = url; await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || m?.w || 512; c.height = img.naturalHeight || m?.h || 512;
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      png = await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Could not draw the image'))), 'image/png'));
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  } finally { if (url !== m?.url) URL.revokeObjectURL(url); }
+}
+
+/** A PDF's text, every page (the pages search has not read yet are read now). */
+export async function pdfText(tabId: string): Promise<string> {
+  const m = state.get(tabId), pdf = m?.pdf;
+  if (!pdf) throw new Error('The PDF is still opening');
+  const out: string[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) out.push((m.texts?.[i - 1] ?? await pageText(pdf, i)).text.trimEnd());
+  return out.join('\n\n');
+}
+async function pageText(pdf: PDFDocumentProxy, n: number): Promise<PageText> {
+  const tc = await (await pdf.getPage(n)).getTextContent();
+  const strs: string[] = [], starts: number[] = []; let text = '';
+  for (const it of tc.items) if ('str' in it) { starts.push(text.length); strs.push(it.str); text += it.str + (it.hasEOL ? '\n' : ''); }
+  return { text, starts, strs };
+}
+
 const scaleOf = (m: Media) => (m.zoom === 'fit' ? m.fit : m.zoom);
 const MIN = 0.05, MAX = 8;
 const STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
@@ -99,10 +135,12 @@ interface BodyProps {
   tabId: string; focused: boolean; ctx: Ctx; path: string; kind: MediaKind; m: Media;
   /** The file view's search (`/` over a PDF's text) and its selection bar. */
   search: ReaderSearch; setReader: (r: Searchable) => void; onSel: (text: string | null) => void;
+  /** Copy the image (y, mod-c), and the copy menu a right-click on it opens. */
+  onCopy: () => void; onMenu: (at: DOMRect) => void;
 }
 
 /** The body: loads the bytes and draws the image or the pages. */
-export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReader, onSel }: BodyProps) {
+export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReader, onSel, onCopy, onMenu }: BodyProps) {
   const box = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const full = ctx.dir.replace(/[\\/]+$/, '') + '/' + path;
@@ -119,11 +157,11 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
         Object.assign(m, { pdf, pages, texts: [] });
         void loadTexts(m);
       } else {
-        const url = URL.createObjectURL(new Blob([b as BlobPart], { type: IMAGE[path.toLowerCase().split('.').pop()!] }));
+        const blob = new Blob([b as BlobPart], { type: IMAGE[path.toLowerCase().split('.').pop()!] }), url = URL.createObjectURL(blob);
         const img = new Image(); img.src = url;
         try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); throw e; }
         // an SVG without a size draws at 300 × 150; give it a page-like box instead
-        Object.assign(m, { url, w: img.naturalWidth || 512, h: img.naturalHeight || 512 });
+        Object.assign(m, { url, blob, w: img.naturalWidth || 512, h: img.naturalHeight || 512 });
       }
     }).catch(e => { m.err = loadErr(e, kind); })
       .finally(() => { m.loading = false; update(); });
@@ -263,6 +301,7 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
       if (nativeTarget() && (k === 'enter' || k === 'space')) return false;
       if (k === ':') { openCmdline(); return true; }
       if (!el) return k.length === 1;
+      if (kind !== 'pdf' && (k === 'y' || k === canon('mod-c'))) { onCopy(); return true; }
       if (kind === 'pdf') {
         if (k === '/' || k === '?' || ((k === 'n' || k === 'N') && search.active)) return search.key(k, 1);
         if (k === 'n' || k === 'N') { search.next(1); return true; }
@@ -301,7 +340,8 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
         ? <div ref={content} className="pdf-pages" style={{ '--total-scale-factor': s, '--scale-factor': s } as React.CSSProperties}>{m.pages.map((p, i) => (
             <PdfPage key={i} root={box} pdf={m.pdf!} n={i + 1} w={p.w} h={p.h} rs={m.rs || s} text={m.texts?.[i]}
               hits={hitsBy.get(i) ?? NONE} cur={m.cur?.i === i ? m.cur : undefined} />))}</div>
-        : <div ref={content} className="frame" style={{ width: m.w! * s, height: m.h! * s }}><img src={m.url} alt="" draggable={false} /></div>}
+        : <div ref={content} className="frame" style={{ width: m.w! * s, height: m.h! * s }}
+            onContextMenu={e => { e.preventDefault(); onMenu(new DOMRect(e.clientX, e.clientY, 0, 0)); }}><img src={m.url} alt="" draggable={false} /></div>}
     </div>
   );
 }
@@ -311,12 +351,7 @@ async function loadTexts(m: Media) {
   const pdf = m.pdf!;
   for (let i = 1; i <= pdf.numPages; i++) {
     if (m.pdf !== pdf) return;
-    try {
-      const tc = await (await pdf.getPage(i)).getTextContent();
-      const strs: string[] = [], starts: number[] = []; let text = '';
-      for (const it of tc.items) if ('str' in it) { starts.push(text.length); strs.push(it.str); text += it.str + (it.hasEOL ? '\n' : ''); }
-      m.texts![i - 1] = { text, starts, strs };
-    } catch { m.texts![i - 1] = { text: '', starts: [], strs: [] }; }
+    try { m.texts![i - 1] = await pageText(pdf, i); } catch { m.texts![i - 1] = { text: '', starts: [], strs: [] }; }
     if (m.q) update();
   }
 }

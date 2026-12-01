@@ -1228,7 +1228,7 @@ await test('file menu: Cursor\'s actions Skein has, in its order; discard only w
   await fileMenu(p).waitFor();
   const [reveal, ...rest] = await rows(p);
   assert.match(reveal, /^Reveal in (Finder|File Explorer)$|^Show in folder$/);
-  assert.deepEqual(rest, ['Copy relative path', 'Copy remote URL', 'Diff view', 'Line numbers', 'Word wrap']);
+  assert.deepEqual(rest, ['Copy contents', 'Copy relative path', 'Copy remote URL', 'Diff view', 'Line numbers', 'Word wrap']);
   assert.equal(await fileMenu(p).locator('.mx:has(.msep)').count(), 2, 'rules between the groups');
   await p.keyboard.press('Escape');
   await fileMenu(p).waitFor({ state: 'detached' });
@@ -1308,6 +1308,17 @@ await test('file menu: reveal, copy relative path and copy remote URL', async p 
   await more(p).click();
   await fileMenu(p).getByText('Copy relative path').click();
   await p.waitForFunction(() => /Copied package\.json/.test(document.querySelector('.toast')?.textContent || ''));
+  // Copy contents: the text as shown, unsaved edits included
+  await keys(p, 'i');
+  await p.keyboard.type('x');
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+  await more(p).click();
+  await fileMenu(p).getByText('Copy contents').click();
+  await p.waitForFunction(() => /Copied the contents of package\.json/.test(document.querySelector('.toast')?.textContent || ''));
+  const text = await FV(p).locator('.cm-content').evaluate(e => e.cmView?.view.state.doc.toString() ?? null);
+  const got = await p.evaluate(async () => (await import('/src/input/register.ts')).getReg().text);
+  assert.match(got, /^x\{/, 'the unsaved edit is in it');
+  if (text != null) assert.equal(got, text);
   await p.keyboard.press(`${mod}+k`);
   await p.keyboard.type('copy remote');
   await p.locator('.menu.pal .mi.sel', { hasText: 'Copy remote URL' }).waitFor();

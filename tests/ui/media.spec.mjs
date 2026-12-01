@@ -1,5 +1,5 @@
 // Images and PDFs in the file view (views/tools/MediaView.tsx), against the fake repo's docs/ and resources/:
-// docs/screenshot.png (2200 × 1350), resources/icon.png (512², transparent), resources/mark.svg, docs/store-design.pdf
+// docs/screenshot.png (2400 × 1500), resources/icon.png (512², transparent), resources/mark.svg, docs/store-design.pdf
 // (4 pages, text), docs/long.pdf (150 pages), docs/scan.pdf (a JPEG 2000 image), docs/broken.pdf (not a PDF).
 import { assert, keys, settle, test as base } from './harness.mjs';
 
@@ -183,4 +183,69 @@ await test('pdf: a file that is not a PDF says so', async p => {
   await open(p, 'broken.pdf', '.r-empty.bin');
   assert.equal(await F(p).locator('.r-empty.bin').innerText(), 'Not a PDF this viewer can read');
   assert.equal(await F(p).locator('[data-k=find]').count(), 0, 'no search on an error');
+});
+
+// ---------- copying (the ⋯ menu, y / mod-c and a right-click on an image) ----------
+/** Catch what goes to the system clipboard: each image's type and size. */
+const catchClip = p => p.evaluate(() => {
+  window.__clip = [];
+  navigator.clipboard.write = async items => {
+    for (const it of items) for (const t of it.types) { const bm = await createImageBitmap(await it.getType(t)); window.__clip.push({ t, w: bm.width, h: bm.height }); }
+  };
+});
+const clipped = async (p, n) => { await p.waitForFunction(n => window.__clip.length >= n, n); return p.evaluate(() => window.__clip.at(-1)); };
+const reg = p => p.evaluate(async () => (await import('/src/input/register.ts')).getReg().text);
+const fileMenu = p => p.locator('.menu.file-menu');
+const menuRows = p => fileMenu(p).locator('.mi:not(.head)').evaluateAll(es => es.map(e => e.querySelector('.ml').textContent));
+const toastSays = (p, re) => p.waitForFunction(s => new RegExp(s).test(document.querySelector('.toast')?.textContent || ''), re.source);
+
+await test('copy: an image goes to the clipboard as a PNG from the ⋯ menu, y, mod-c and a right-click', async p => {
+  await open(p, 'screenshot.png', '.media.img img');
+  await catchClip(p);
+  await F(p).locator('[data-k=more]').click();
+  const rs = await menuRows(p);
+  assert.ok(rs.includes('Copy image'), 'Copy image in the menu');
+  assert.ok(!rs.includes('Copy contents'), 'no text to copy in an image');
+  await fileMenu(p).getByText('Copy image').click();
+  assert.deepEqual(await clipped(p, 1), { t: 'image/png', w: 2400, h: 1500 }, 'the image at its own size');
+  await toastSays(p, /Copied screenshot\.png as an image/);
+  await keys(p, 'y');
+  await clipped(p, 2);
+  await p.keyboard.press('Control+c');
+  await clipped(p, 3);
+  const b = await F(p).locator('.media .frame').boundingBox();
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: 'right' });
+  await fileMenu(p).waitFor();
+  assert.deepEqual(await menuRows(p), ['Copy image'], 'a right-click offers Copy image');
+  await p.keyboard.press('Enter');
+  await clipped(p, 4);
+  await fileMenu(p).waitFor({ state: 'detached' });
+});
+
+await test('copy: an SVG copies as a PNG and its source as text, from Preview or Source', async p => {
+  await open(p, 'mark.svg', '.media.img img');
+  await catchClip(p);
+  await F(p).locator('[data-k=more]').click();
+  const rs = await menuRows(p);
+  assert.ok(rs.includes('Copy image') && rs.includes('Copy contents'), 'both rows');
+  await fileMenu(p).getByText('Copy contents').click();
+  await toastSays(p, /Copied the contents of mark\.svg/);
+  assert.match(await reg(p), /^<svg/, 'the source');
+  await F(p).getByRole('button', { name: 'Source', exact: true }).click();
+  await F(p).locator('.src .cm-editor').waitFor();
+  await F(p).locator('[data-k=more]').click();
+  await fileMenu(p).getByText('Copy image').click();
+  assert.equal((await clipped(p, 1)).t, 'image/png', 'drawn from the source');
+});
+
+await test('copy: a PDF\'s ⋯ menu copies the text of every page', async p => {
+  await open(p, 'store-design.pdf', '.textLayer span');
+  await F(p).locator('[data-k=more]').click();
+  const rs = await menuRows(p);
+  assert.ok(rs.includes('Copy text') && !rs.includes('Copy image'), 'Copy text, no image');
+  await fileMenu(p).getByText('Copy text').click();
+  await toastSays(p, /Copied the text of store-design\.pdf/);
+  const t = await reg(p);
+  assert.match(t, /Sessions are written/);
+  assert.equal(t.split('\n\n').length >= 4, true, 'all four pages');
 });
