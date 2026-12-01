@@ -2548,7 +2548,9 @@ async function pageThrough(p) {
     await keys(p, 'Control+d'); downs++;
     const n = await st();
     assert.ok(n.top > s.top, `ctrl-d ${downs} scrolled (${s.top} to ${n.top} of ${n.max})`);
-    assert.ok(n.top - s.top <= n.half + 2 && (n.top - s.top >= n.half - 2 || n.top >= n.max - 1), `by half a page (${n.top - s.top}, half ${n.half}, at ${n.top} of ${n.max})`);
+    // a step that ends within 40px of the bottom sticks there (ChatView's stick), so the last one may go a little further
+    const end = n.top >= n.max - 1;
+    assert.ok(n.top - s.top <= n.half + (end ? 40 : 2) && (n.top - s.top >= n.half - 2 || end), `by half a page (${n.top - s.top}, half ${n.half}, at ${n.top} of ${n.max})`);
     assert.ok(n.shows, `the cursor is on screen after ctrl-d ${downs}`);
     assert.ok(downs < 200); s = n;
   }
