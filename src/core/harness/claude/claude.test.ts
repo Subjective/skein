@@ -377,6 +377,98 @@ describe('Claude driver', () => {
     await d.release();
   });
 
+  it('edit and resend while a reply streams: the stopped reply goes with the message, and nothing of it comes back', async () => {
+    const said = (m: SDKUserMessage) => (m.message.content as { type: string; text?: string }[]).at(-1)?.text;
+    const sdk: ReturnType<typeof fakeSdk> = fakeSdk(async function* (m) {
+      if (said(m) === 'first') {
+        yield { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } }, parent_tool_use_id: null } as never;
+        yield { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, parent_tool_use_id: null } as never;
+        yield { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Half a repl' } }, parent_tool_use_id: null } as never;
+        await until(() => sdk.interrupted);
+        // stopped: Claude Code still hands over the message it had, then ends the turn
+        yield { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [{ type: 'text', text: 'Half a repl' }] }, parent_tool_use_id: null } as never;
+        yield { type: 'result', subtype: 'error_during_execution', duration_ms: 3000, is_error: true, errors: ['Request was aborted.'] } as never;
+        return;
+      }
+      yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'Whole reply' }] }, parent_tool_use_id: null } as never;
+      yield result();
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '77777777-7777-7777-7777-777777777777' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: 'first' });
+    await until(() => h.view().some(e => e.id === 'm1:0'));
+    const first = h.view()[0].id;
+    // the chat cuts back to before the message at once (ChatView resend), then the driver stops the turn
+    const cut = { id: first, after: h.events.length };
+    await d.send({ text: 'second', rewind: first });
+    await until(() => h.view().some(e => e.id === 'm2:0') && h.thread('t1').status === 'idle');
+    expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining([first, 'm1:0']));
+    expect(h.view(cut).map(e => (e.t === 'user' || e.t === 'text' ? e.text : e.t))).toEqual(['second', 'Whole reply', 'worked']);
+    await d.release();
+  });
+
+  it('retry after a crash mid-reply: the failed run and its error go, and the message runs again once', async () => {
+    let starts = 0;
+    const query: QueryFn = p => {
+      const first = ++starts === 1;
+      async function* run(): AsyncGenerator<SDKMessage> {
+        for await (const _m of p.prompt) {
+          if (first) {
+            yield { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } }, parent_tool_use_id: null } as never;
+            yield { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, parent_tool_use_id: null } as never;
+            yield { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Half' } }, parent_tool_use_id: null } as never;
+            await tick(80);
+            throw new Error('Claude Code process exited with code 1');
+          }
+          yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'Whole' }] }, parent_tool_use_id: null } as never;
+          yield result();
+        }
+      }
+      return Object.assign(run(), { interrupt: async () => {}, close: () => {}, setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {}, getContextUsage: async () => null }) as unknown as Query;
+    };
+    const h = fakeHost([{ id: 't1', sessionId: '88888888-8888-8888-8888-888888888888' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => query);
+    await d.send({ text: 'hi' });
+    await until(() => h.view().some(e => e.t === 'error'));
+    expect(h.view().map(e => e.t)).toEqual(['user', 'text', 'error']);
+    await d.send({ text: '', retry: true });
+    await until(() => h.view().some(e => e.id === 'm2:0') && h.thread('t1').status === 'idle');
+    expect(h.view().map(e => (e.t === 'user' || e.t === 'text' ? e.text : e.t))).toEqual(['hi', 'Whole', 'worked']);
+    await d.release();
+  });
+
+  it('edit a message read from the transcript: it and all after it go, the turn shown live since too', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'skein-rewind-'));
+    const sid = '99999999-9999-9999-9999-999999999999';
+    mkdirSync(join(home, '.claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'projects', '-p', sid + '.jsonl'), [
+      user('h1', null, 'old question'), asst('ha1', 'h1', 'hm1', { type: 'text', text: 'old answer' }),
+      user('h2', 'ha1', 'later question'), asst('ha2', 'h2', 'hm2', { type: 'text', text: 'later answer' }),
+    ].join('\n'));
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CFG: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const sdk = fakeSdk(async function* () {
+        yield { type: 'assistant', uuid: 'n1', message: { id: 'nm1', content: [{ type: 'text', text: 'new answer' }] }, parent_tool_use_id: null } as never;
+        yield result();
+      });
+      const h = fakeHost([{ id: 't1', sessionId: sid }]);
+      const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+      await d.send({ text: 'new question' });
+      await until(() => h.thread('t1').status === 'idle' && h.view().some(e => e.id === 'nm1:0'));
+      const live = h.view().map(e => e.id);
+      await d.send({ text: 'later, reworded', rewind: 'h2' });
+      expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining(['h2', 'hm2:0', ...live]));
+      expect(h.drops.at(-1)!.ids).not.toContain('h1');
+      // the session resumes from just before that message
+      expect(sdk.calls.at(-1)).toMatchObject({ resumeSessionAt: 'ha1' });
+      await d.release();
+    } finally {
+      for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('forks a side chat from the parent session at the chosen event', async () => {
     const sdk = fakeSdk(async function* () { yield result(); });
     const h = fakeHost([

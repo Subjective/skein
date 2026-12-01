@@ -73,6 +73,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     event: (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => chatEvent(thread, event, replace),
     // what the driver's process writes as it exits is its own; a turn that starts meanwhile keeps the thread
     closing: (id: string, on: boolean) => ownUntil.set(id, on || ['running', 'wait'].includes(threads.get(id).status) ? Infinity : Date.now() + 5000),
+    drop: (thread: string, ids: string[]) => { if (ids.length) emit({ type: 'chat.drop', thread, ids }); },
   };
   const driver = (id: string) => {
     let d = drivers.get(id);
