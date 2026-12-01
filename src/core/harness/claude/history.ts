@@ -40,6 +40,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
   const fold = new ClaudeFold(c.emit, Date.now, sub ? subPromptId(sub) : undefined);
   const chain = currentChain((typeof text === 'string' ? jsonLines(text) : text) as Entry[], !!sub);
   let turnStart: number | null = null, turnEnd = 0, turnId = '';
+  const sent = new Map<string, number>();   // your messages' times (a turn's changes are found by them)
   const endTurn = () => {
     // a subagent's time shows on its row in the thread, not as a line of its own
     if (!sub && turnStart != null && turnEnd - turnStart >= 1000) fold.worked('w-' + turnId, turnEnd - turnStart);
@@ -49,7 +50,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
     const at = e.timestamp ? Date.parse(e.timestamp) : NaN;
     if (e.type === 'user') {
       const p = promptOf(e as unknown as UserIn);
-      if (p && p !== 'interrupted') { endTurn(); turnStart = at; turnId = String(e.uuid); }
+      if (p && p !== 'interrupted') { endTurn(); turnStart = at; turnId = String(e.uuid); if (e.uuid && !Number.isNaN(at)) sent.set(e.uuid, at); }
       fold.user(e as unknown as UserIn);
       if (!Number.isNaN(at)) turnEnd = at;
     } else if (e.type === 'assistant') {
@@ -66,6 +67,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
     }
   }
   endTurn();
+  for (const e of c.list) if (e.t === 'user' && e.at == null && sent.has(e.id)) e.at = sent.get(e.id);
   return { events: c.list, fold };
 }
 

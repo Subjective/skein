@@ -4,20 +4,27 @@ import * as A from '../../state/actions';
 import { allTabs, mkTab, type Tab } from '../../state/layout';
 import { toast, update, ws } from '../../state/store';
 import { tabHook } from './hooks';
-import { ctxOf, viewState, type Ctx } from './repo';
+import { ctxOf, turnAsks, viewState, type Ctx, type TurnPin } from './repo';
 
 /** The file view's state that outlives a render: history and where to put the cursor next. */
 export interface FileNav { hist: { path: string; line: number }[]; hi: number; goto?: { line: number; col?: number }; anchor?: string }
 export const fileNav = (t: Tab) => viewState<FileNav>(t.id + ':nav', () => ({ hist: [{ path: t.path || '', line: 1 }], hi: 0 }));
 
 /** Changes, Files or a Browser beside the current tab: an open one for the same folder is reused. */
-export function openTool(kind: 'changes' | 'files' | 'browser', from: Tab = A.currentTab()) {
+export function openTool(kind: 'changes' | 'files' | 'browser', from: Tab = A.currentTab()): Tab {
   const c = ctxOf(from);
   const hit = allTabs(ws()).find(x => x.tab.kind === kind && ctxOf(x.tab).dir === c.dir && ctxOf(x.tab).machine === c.machine);
-  if (hit?.pane) { A.activate(hit.pane.id, hit.tab.id); return; }
-  if (hit) { update(() => { ws().pf = hit.tab.id; }); return; }
+  if (hit?.pane) { A.activate(hit.pane.id, hit.tab.id); return hit.tab; }
+  if (hit) { update(() => { ws().pf = hit.tab.id; }); return hit.tab; }
   const t = mkTab(kind, { machine: c.machine, dir: c.dir, thread: from.thread });
   A.openBeside(t, { from });
+  return t;
+}
+
+/** Changes beside the thread, showing one of its turns (a reply's Edited card: View changes). */
+export function openTurnChanges(pin: TurnPin, from: Tab = A.currentTab()) {
+  const t = openTool('changes', from);
+  turnAsks.set(t.id, pin); update();
 }
 
 /** Open `path` (relative to `ctx.dir`). From an open file it moves that tab (with history); otherwise an open

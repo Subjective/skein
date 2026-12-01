@@ -39,9 +39,9 @@ const HL = typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown a
 declare const Highlight: { new (...r: Range[]): unknown };
 
 /** Lines that are a single thing rather than prose. */
-export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .m-more';
+export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .m-more, .ec-head, .ec-file, .ec-more';
 /** Rows of buttons: h / l move between the buttons, enter / space press one. */
-const KROWS = '.af, .m-acts';
+const KROWS = '.af, .m-acts, .ec-head';
 const BLOCKS = '[data-src], .ag, .sc-link, .sc-anchor';
 /** The margin reveal keeps between the cursor and the transcript's edges. */
 const MARGIN = 24;
@@ -52,7 +52,7 @@ const FOLD = 32;
 export const SEL_BLOCK = '[data-read] > *';
 /** Text a selection may cover: not a reply's action row (copy, fork, side chat and its age), nor its "Worked for"
  *  header. */
-export const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .m-more');
+export const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .m-more, .ec-view, .ec-more');
 /** A reply's work (under "Worked for") and its answer are selected apart: a selection stays on the side it began. */
 const part = (n: Node) => n.parentElement?.closest('.turn') ?? null;
 
@@ -105,7 +105,7 @@ export class Reader {
     const root = this.root; if (!n || !root || !root.contains(n)) return false;
     const e = n.parentElement; if (!e) return false;
     if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop')) return false;
-    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more')) return false;
+    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more')) return false;
     return true;
   }
   /** The text of the messages on screen or a screen away: what a line on screen can be found in, without measuring
@@ -304,7 +304,7 @@ export class Reader {
     root.querySelectorAll('.rowcur').forEach(x => x.classList.remove('rowcur'));
     const row = mode === 'n' ? f.n.parentElement?.closest<HTMLElement>(ROWS) : null;
     this.row = row && root.contains(row) ? row : null;
-    root.querySelectorAll('.af .kcur, .m-acts .kcur').forEach(x => { if (!this.row?.contains(x)) x.classList.remove('kcur'); });
+    root.querySelectorAll('.af .kcur, .m-acts .kcur, .ec-head .kcur').forEach(x => { if (!this.row?.contains(x)) x.classList.remove('kcur'); });
     if (this.row) {
       this.row.classList.add('rowcur'); HL?.delete('vcur'); s.removeAllRanges();
       if (this.row.matches(KROWS) && !this.row.querySelector('.kcur')) (this.row.querySelector('.primary') || this.row.querySelector('button'))?.classList.add('kcur');
@@ -612,8 +612,10 @@ export class Reader {
         const to = d ? i + d : k === '0' || k === 'home' ? 0 : k === '$' || k === 'end' ? ls.length - 1 : null;
         if (to != null) { const p = ls[Math.max(0, Math.min(ls.length - 1, to))]; const q = p !== row && this.firstText(p); if (q) { this.f = this.a = q; this.x = null; this.draw(); } return true; }
       }
-      if (k === 'l' || k === 'right') { if (det) det.open = true; this.draw(); return true; }
-      if (k === 'h' || k === 'left') { if (det) det.open = false; this.draw(); return true; }
+      // an Edited card's Show N more files: l shows them, h collapses them, as a fold
+      const more = row.matches('.ec-more') ? row as HTMLButtonElement : null;
+      if (k === 'l' || k === 'right') { if (det) det.open = true; if (more?.ariaExpanded === 'false') more.click(); this.draw(); return true; }
+      if (k === 'h' || k === 'left') { if (det) det.open = false; if (more?.ariaExpanded === 'true') more.click(); this.draw(); return true; }
       if (k === 'enter' || k === 'o') {
         if (det) { det.open = !det.open; this.draw(); return true; }
         // nothing to unfold: a row that names a file (Read) opens it; a button row is pressed
@@ -621,7 +623,7 @@ export class Reader {
         if (link) { this.clear(); getSelection()?.removeAllRanges(); link.click(); }
         // Show more / less stays on its row. Otherwise the reader lets go after the press, not before: a popup the press
         // opens (a subagent, a side chat) notes the reading cursor as the place to come back to (rule 15)
-        else if (b) { const keep = row.matches('.m-more'); b.click(); if (keep && this.on && this.alive()) this.draw(); else if (!keep && this.on) this.clear(); }
+        else if (b) { const keep = row.matches('.m-more, .ec-more'); b.click(); if (keep && this.on && this.alive()) this.draw(); else if (!keep && this.on) this.clear(); }
         else row.querySelector<HTMLElement>('[data-zoom]')?.click();   // an image opens large
         return true;
       }

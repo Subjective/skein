@@ -174,7 +174,7 @@ export function openPaneSearch(anchor?: DOMRect | null) {
       data: () => (pane ? A.activate(pane.id, tab.id) : update(x => { w.pf = tab.id; x.tick++; })) };
   });
   const more: MenuItem<Run>[] = !s ? [] : [
-    ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files'], ['browser', 'globe', 'Browser']] as const).filter(([k]) => !has(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => openTool(k, cur) })),
+    ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files'], ['browser', 'globe', 'Browser']] as const).filter(([k]) => !has(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => { openTool(k, cur); } })),
     { label: 'Shell', icon: <Icon name="terminal" />, hint: tildify(s.machine, s.dir), data: () => { update(x => { A.addTab(g, mkTab('shell', { machine: s.machine, dir: s.dir })); x.tick++; }); A.save(); } },
   ];
   const pane: MenuItem<Run>[] = [

@@ -9,6 +9,7 @@ import { S } from './state/store';
 import { termOf } from './views/terminal/TerminalView';
 import { EditorView } from '@codemirror/view';
 import { getReg } from './input/register';
+import { addTurn } from './views/tools/repo';
 
 document.body.insertAdjacentHTML('afterbegin', spriteHtml());
 startKeyboard();
@@ -18,6 +19,8 @@ startKeyboard();
   sel: (tabId: string) => { const t = termOf(tabId); return t ? { text: t.term.getSelection(), line: t.term.getSelectionPosition()?.start.y ?? null } : null; },
   /** The app's one register (input/register). */
   reg: () => getReg(),
+  /** Record an agent turn's snapshot (views/tools/repo), as a thread's start and end do. */
+  addTurn,
   /** A code editor's state (ui/editor), from a selector inside it: the cursor, the selection and the text. */
   /** A code editor's or field's selection, from any element in it: [from, to, head]. */
   at: (el: Element) => { const v = EditorView.findFromDOM(el.closest('.cm-editor') as HTMLElement); const m = v?.state.selection.main; return m ? [m.from, m.to, m.head] : [0, 0, 0]; },

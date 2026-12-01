@@ -13,6 +13,8 @@ import { harnessName } from '../../shell/meta';
 import { Markdown } from './markdown';
 import { MOTION, reduced } from '../../ui/motion';
 import { INSTALL } from './options';
+import { Nums } from '../tools/code';
+import { openTurnChanges } from '../tools/open';
 import { answer, pending, plain } from './state';
 
 type Ev<T extends ThreadEvent['t']> = Extract<ThreadEvent, { t: T }>;
@@ -178,14 +180,44 @@ function Run({ run, c, f, open }: { run: Step[]; c: TranscriptCtx; f: Folds; ope
   );
 }
 
-/** The files a folded turn edited, under its answer, so a shut fold still says what changed. */
-function Edited({ edits }: { edits: Ev<'edit'>[] }) {
+/** The files a turn edited, under its answer (as Codex): a card with the totals and View changes, then a row per file
+ *  with its counts. Past FEW files the rest wait behind Show N more files; the choice is kept per turn, as Show more is. */
+const FEW = 3;
+const SHOWN = new Set<string>();
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** A path as the thread shows it: relative to the thread's folder when inside it. */
+const relTo = (p: string, dir: string) => {
+  const d = dir.replace(/[\\/]+$/, '');
+  return d && p.length > d.length + 1 && p.startsWith(d) && /[\\/]/.test(p[d.length]) ? p.slice(d.length + 1) : p;
+};
+
+function Edited({ edits, c, since, until }: { edits: Ev<'edit'>[]; c: TranscriptCtx; since?: number; until?: number }) {
+  const key = edits[0].id;
+  const [all, setAll] = useState(() => SHOWN.has(key));
   const by = new Map<string, { add: number; del: number }>();
   for (const e of edits) { const x = by.get(e.path) || { add: 0, del: 0 }; x.add += e.add; x.del += e.del; by.set(e.path, x); }
+  const files = [...by], add = files.reduce((a, [, x]) => a + x.add, 0), del = files.reduce((a, [, x]) => a + x.del, 0);
+  const more = files.length - FEW, shown = more > 0 && !all ? files.slice(0, FEW) : files;
+  const toggle = () => { const v = !all; if (v) SHOWN.add(key); else SHOWN.delete(key); setAll(v); };
   return (
-    <div className="tool edited"><div className="sum"><Icon name="diff" /><span className="v">Edited</span>
-      {[...by].map(([p, x]) => <span key={p} className="ef"><code className="flink" data-p={p} title={`Open ${p} · g f`}>{p.split(/[\\/]/).pop()}</code><span className="meta"><span className="c-add">+{x.add}</span> <span className="c-del">−{x.del}</span></span></span>)}
-    </div></div>
+    <div className="edited" data-src={`${c.src}:${key}:edited`}>
+      <div className="ec-head">
+        <Icon name="diff" />
+        <span className="v">Edited {plural(files.length, 'file')}</span>
+        <Nums add={add} del={del} small />
+        {since != null && c.main && <Button small className="ec-view" title="Open this turn in Changes" onClick={() => openTurnChanges({ thread: c.thread.id, since, until })}>View changes</Button>}
+      </div>
+      {shown.map(([p, x]) => {
+        const r = relTo(p, c.thread.dir), cut = Math.max(r.lastIndexOf('/'), r.lastIndexOf('\\')) + 1;
+        return (
+          <div key={p} className="ec-file">
+            <code className="flink" data-p={p} title={`Open ${r} · enter`}>{cut > 0 && <span className="ec-dir">{r.slice(0, cut)}</span>}{r.slice(cut)}</code>
+            <Nums add={x.add} del={x.del} small />
+          </div>
+        );
+      })}
+      {more > 0 && <button type="button" className="ec-more" aria-expanded={all} onClick={toggle}>{all ? 'Collapse files' : `Show ${plural(more, 'more file')}`}<Icon name="down" /></button>}
+    </div>
   );
 }
 
@@ -338,7 +370,7 @@ function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
   return <div className="sc-links">{sides.map(x => <button key={x.id} type="button" className="sc-link" onClick={() => c.onOpenSide?.(x.id)}><Icon name="chat" /><span>{x.title}</span></button>)}</div>;
 }
 
-function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean }): ReactNode[] {
+function Turn({ reply, c, f, live, since, until }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number }): ReactNode[] {
   const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
   const evs = reply.filter(e => e.t !== 'worked');
   let last = -1; evs.forEach((e, i) => { if (isStep(e)) last = i; });
@@ -356,7 +388,7 @@ function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f
     i--;
     nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (live && i === work.length - 1)} />);
   }
-  const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact', open = f.open(k, def);
+  const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact';
   const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
   return [
     <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={<span className="v">{live ? 'Working' : worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
@@ -365,7 +397,7 @@ function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
     ...inOrder(evs.filter(pinned), c, f),
     ...inOrder(evs.slice(end).filter(e => !pinned(e)), c, f),
-    ...(!live && !open && edits.length ? [<Edited key="edited" edits={edits} />] : []),
+    ...(!live && edits.length ? [<Edited key="edited" edits={edits} c={c} since={since} until={until} />] : []),
   ];
 }
 
@@ -403,7 +435,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   let end = reply.length;
   if (!live) while (end > 0 && reply[end - 1].t === 'notice') end--;
   const after = reply.slice(end);
-  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting });   // a turn waiting on your answer is still open
+  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (live && !streaming) body.push(<Live key="live" since={since} />);
   const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');
