@@ -1050,7 +1050,7 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .seg button.drv { position: relative; }
 .seg button.drv::after { content: ""; position: absolute; right: 4px; top: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--claude); }
 /* the queue (views/chat/QueueTray): messages waiting for the running turn, tucked under the composer's top edge */
-.qtray { position: relative; z-index: 0; margin: 0 16px -34px; padding: 4px 4px 26px; border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); animation: fadeUp .18s ease; }
+.qtray { position: relative; z-index: 0; margin: 0 16px -34px; padding: 4px 4px 26px; border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); overflow: hidden; }
 .qtray + .comp { position: relative; z-index: 1; }
 .qrows { max-height: 186px; overflow-y: auto; }
 .qhead { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; color: var(--fg-3); font-size: 12.500px; }

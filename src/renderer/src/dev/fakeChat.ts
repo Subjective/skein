@@ -161,9 +161,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     push(thread, user(m.text, m.images));
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
   };
+  const held = new Map<string, string>();   // thread → the queued message being edited, which waits
   const next = (thread: string) => {
     const t = th(thread), [head, ...rest] = t.queue ?? [];
-    if (!head || t.queuePaused || t.status === 'running') return;
+    if (!head || t.queuePaused || t.status === 'running' || held.get(thread) === head.id) return;
     setQueue(thread, rest); turn(thread, head);
   };
   let qn = 0;
@@ -177,6 +178,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     edit: async (thread: string, qid: string, text: string) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text } : x)),
     order: async (thread: string, ids: string[]) => { const q = th(thread).queue ?? []; setQueue(thread, ids.map(i => q.find(x => x.id === i)!).filter(Boolean)); },
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
+    hold: async (thread: string, qid: string | null) => { if (qid) held.set(thread, qid); else { held.delete(thread); next(thread); } },
   };
   return {
     settings,

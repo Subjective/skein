@@ -250,6 +250,57 @@ describe('Codex driver', () => {
     await until(() => h.thread('t1').queue?.length === 0);
   });
 
+  it('holds a queued message while it is edited: once it is the head it and the rest leave Codex\'s queue, then go back in order', async () => {
+    let q: { id: string; input: { type: string; text: string }[]; clientUserMessageId: string }[] = [], n = 0;
+    const srv: ReturnType<typeof fakeServer> = fakeServer((method, p) => {
+      const P = p as { input?: { type: string; text: string }[]; clientUserMessageId?: string; queuedSubmissionId?: string; queuedSubmissionIds?: string[] };
+      const changed = () => queueMicrotask(() => srv.notify('thread/queue/changed', { threadId: 'cx-1' }));
+      if (method === 'turn/start') return { turn: { id: 'turn-1' } };
+      if (method === 'thread/queue/list') return { data: q, nextCursor: null };
+      if (method === 'thread/queue/add') { const s = { id: 'q' + ++n, input: P.input!, clientUserMessageId: P.clientUserMessageId! }; q.push(s); changed(); return { queuedSubmission: s }; }
+      if (method === 'thread/queue/delete') { q = q.filter(x => x.id !== P.queuedSubmissionId); changed(); return { deleted: true }; }
+      if (method === 'thread/queue/update') { q = q.map(x => (x.id === P.queuedSubmissionId ? { ...x, input: P.input! } : x)); changed(); return {}; }
+      if (method === 'thread/queue/reorder') { q = P.queuedSubmissionIds!.map(i => q.find(x => x.id === i)!); changed(); return {}; }
+      return {};
+    });
+    const texts = () => h.thread('t1').queue?.map(x => x.text);
+    const server = () => q.map(x => x.input[0].text);
+    // a turn ends the way the app-server ends one: its queue's head starts as the next turn by itself
+    let turns = 1;
+    const endTurn = async () => {
+      srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-' + turns, status: 'completed', error: null, durationMs: 10 } });
+      const head = q.shift(); if (!head) return;
+      srv.notify('thread/queue/changed', { threadId: 'cx-1' });
+      srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-' + ++turns } });
+      return head.input[0].text;
+    };
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'first' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    for (const t of ['a', 'b', 'c']) await d.send({ text: t, queue: true });
+    await until(() => texts()?.length === 3);
+    const b = h.thread('t1').queue![1].id;
+    // held behind a: nothing moves yet
+    await d.holdQueued(b);
+    expect(server()).toEqual(['a', 'b', 'c']);
+    // a starts; b is the head now, so b and c come out of Codex's queue (still shown, in place)
+    expect(await endTurn()).toBe('a');
+    await until(() => q.length === 0);
+    await until(() => texts()?.join() === 'b,c');
+    // one queued meanwhile waits behind them; the edit lands on the held copy
+    await d.send({ text: 'd', queue: true });
+    await d.editQueued(b, 'b, edited');
+    await until(() => texts()?.join() === 'b, edited,c,d');
+    expect(q).toEqual([]);
+    // the turn ends with b still held: nothing starts
+    expect(await endTurn()).toBeUndefined();
+    // the edit ends: they go back in order
+    await d.holdQueued(null);
+    expect(server()).toEqual(['b, edited', 'c', 'd']);
+    await until(() => texts()?.join() === 'b, edited,c,d');
+  });
+
   it('continues a stopped turn: a turn with no input and a Continued note, live and in history', async () => {
     const { srv, h, d } = setup({ sessionId: 'cx-1' });
     await d.send({ text: '', resume: true });
