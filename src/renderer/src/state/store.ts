@@ -68,6 +68,15 @@ export function update(fn?: (s: AppState) => void) {
   queueMicrotask(() => { queued = false; for (const f of subs) f(); });
 }
 export const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
+/** What `get` finds once the state holds it (checked now and after each update), or undefined after `ms`. */
+export function until<T>(get: () => T | undefined, ms: number): Promise<T | undefined> {
+  return new Promise(res => {
+    const done = (v: T | undefined) => { off(); clearTimeout(timer); res(v); };
+    const look = () => { const v = get(); if (v !== undefined) done(v); };
+    const off = subscribe(look), timer = setTimeout(() => done(undefined), ms);
+    look();
+  });
+}
 /** Re-render this component on every state change. */
 export function useApp(): AppState { useSyncExternalStore(subscribe, () => version); return S; }
 

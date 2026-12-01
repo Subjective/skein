@@ -9,7 +9,7 @@ import type { KeyLike } from '../../input/keys';
 import { registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
-import { machine, S, thread, toast, update, useApp, ws } from '../../state/store';
+import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Dot, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
@@ -267,10 +267,17 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const dropQueued = (id: string) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
     void api.chat.dropQueued(th.id, id);
-    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void api.chat.send(th.id, { text: m.text, images: m.images, queue: true }).then(() => {
-      const now = thread(th.id)?.queue ?? [], back = now.at(-1); if (!back) return;
-      const ids = now.slice(0, -1).map(x => x.id); ids.splice(i, 0, back.id); void api.chat.orderQueue(th.id, ids);
-    }) } });
+    // Undo queues it again (at the end), then moves it back to where it was. The queue change reaches the store as a
+    // push that can land after send resolves (Codex mirrors its queue on thread/queue/changed), so wait for the new id
+    const undo = async () => {
+      const had = new Set((thread(th.id)?.queue ?? []).map(x => x.id));
+      await api.chat.send(th.id, { text: m.text, images: m.images, queue: true });
+      const back = await until(() => thread(th.id)?.queue?.find(x => !had.has(x.id))?.id, 5000);
+      if (!back) return;   // it never queued: the turn ended first and it started instead
+      const ids = (thread(th.id)?.queue ?? []).map(x => x.id).filter(x => x !== back);
+      ids.splice(Math.min(i, ids.length), 0, back); void api.chat.orderQueue(th.id, ids);
+    };
+    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void undo() } });
   };
   const queueMenu = (id: string, anchor: DOMRect) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
@@ -461,23 +468,26 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // (VISUAL), a triple click selects lines. A click outside a message being edited cancels the edit first. A click
   // on nothing readable still leaves INSERT: the composer lets go and the tab is in NORMAL.
   /** Where the button went down: a double-click that started on text and was dragged off it is a word-wise selection. */
-  const downAt = useRef({ x: 0, y: 0 });
+  /** Null when the press began outside the thread: a menu item picks on mousedown and closes, so its mouseup lands on
+   *  whatever was under the menu, and that is not a click in the transcript (it would take the keys from an edit). */
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const onMouseUp = (e: React.MouseEvent) => {
-    const root = read.current; if (!root || e.button !== 0) return;
+    const root = read.current, down = downAt.current; downAt.current = null;
+    if (!root || !down || e.button !== 0) return;
     const ev = e.nativeEvent, target = ev.target as Element;
     // a press on a control is the control's; a drag that only ends on one (from text above it) is still a selection.
     // A link in the text is text too: a click puts the cursor on it (and onLinkClick then follows it)
     const ctl = target.closest('.m-edit, .menu, .seltb, button, input, textarea, a:not(.clink), [role=dialog], img[data-zoom], summary .flink');
-    if (ctl && (ctl.contains(document.elementFromPoint(downAt.current.x, downAt.current.y)) || !getSelection()?.toString())) return;
+    if (ctl && (ctl.contains(document.elementFromPoint(down.x, down.y)) || !getSelection()?.toString())) return;
     if (target.closest('summary') && ev.detail < 2) return;   // a click folds; a double-click selects its words (VISUAL)
     if (target.closest('.m-user.can-edit') && !target.closest('.clink, .flink') && !getSelection()?.toString()) return;   // that click opens the edit box
     setTimeout(() => {
       const s = getSelection();
       // a double-click on blank space (beside a line, the margin, next to a bubble) does nothing: no stray VISUAL
       // (a drag that started on text and ended past a line's or paragraph's end keeps its selection)
-      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(downAt.current.x, downAt.current.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
+      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(down.x, down.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
       if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
-      reader.fromMouse(ev, root, downAt.current);   // first, while the text under the pointer is where it was clicked
+      reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
       if (tc.edit && (!s || s.isCollapsed)) { tc.edit = undefined; bump(); }
       if (!reader.on) {
         const el = document.activeElement as HTMLElement | null;

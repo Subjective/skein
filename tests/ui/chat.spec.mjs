@@ -1,5 +1,11 @@
 // Chat view: every interactive state.
 import { assert, keys, mod, mode, settle, test, URL } from './harness.mjs';
+/** A chip's text once it reads `want`: a pick lands as a thread push after the menu closes, as IPC's does. */
+async function chipReads(chip, want, msg) {
+  const read = async () => (await chip.innerText()).replace(/\s+/g, ' ').trim();
+  for (let t = 0; t < 40 && (await read()) !== want; t++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(await read(), want, msg);
+}
 
 /** Open a thread from the sidebar in its chat view. */
 async function openChat(p, title) {
@@ -1159,7 +1165,6 @@ await test('model picker: search, harness marks, effort track, Ultracode', async
 await test('model picker: fast mode is a switch for the models that have it, keys and pointer, shown on the chip', async p => {
   await openChat(p, 'Fix session-restore race');   // Claude, Opus 5.5: Claude Code lists fast mode for it
   const chip = p.locator('.pane.focus .cf .chip[title="Model and effort"]');
-  const text = async () => (await chip.innerText()).replace(/\s+/g, ' ').trim();
   await chip.click();
   const menu = p.locator('.menu.model');
   await menu.waitFor();
@@ -1183,18 +1188,18 @@ await test('model picker: fast mode is a switch for the models that have it, key
   assert.equal(await fast.count(), 0, 'no Fast mode row for Haiku 5.5');
   await p.keyboard.press('Enter');                      // picking it turns fast mode off
   await menu.waitFor({ state: 'detached' });
-  assert.equal(await text(), 'Haiku 5.5 Medium');
+  await chipReads(chip, 'Haiku 5.5 Medium');
   await chip.click();
   await menu.waitFor();
   await menu.locator('.mi', { hasText: 'Opus 5.5' }).click();
   await menu.waitFor({ state: 'detached' });
-  assert.equal(await text(), 'Opus 5.5 Medium', 'back on Opus: still off');
+  await chipReads(chip, 'Opus 5.5 Medium', 'back on Opus: still off');
   await chip.click();
   await fast.click();                                   // the pointer toggles it too
   await fast.locator('.sw.on').waitFor();
   await fast.click();
   await fast.locator('.sw:not(.on)').waitFor();
-  assert.equal(await text(), 'Opus 5.5 Medium');
+  await chipReads(chip, 'Opus 5.5 Medium');
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
 });
 
@@ -1260,8 +1265,7 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   assert.equal(await eff(), 'High', 'back on the picked model, its own effort');
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
-  const chip = (await p.locator('.pane.focus .cf .chip[title="Model and effort"]').innerText()).replace(/\s+/g, ' ').trim();
-  assert.equal(chip, 'GPT-6.2 Sol High', 'enter on the effort row keeps the current model with the effort');
+  await chipReads(p.locator('.pane.focus .cf .chip[title="Model and effort"]'), 'GPT-6.2 Sol High', 'enter on the effort row keeps the current model with the effort');
   // enter on a model row picks it with the current effort
   await p.locator('.pane.focus .cf .chip[title="Model and effort"]').click();
   await menu.waitFor();
