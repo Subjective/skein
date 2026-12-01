@@ -661,7 +661,7 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .composer-menu .mh { font-size: 13px; }
 .composer-menu .mr:empty { display: none; }
 .composer-menu .m-s { min-height: 34px; padding: 3px 10px 6px; margin-bottom: 3px; border: 0; }
-.composer-menu .m-empty { padding: 6px 10px; color: var(--fg-3); font-size: 13px; }
+.menu.composer-menu .m-empty { display: flex; align-items: center; min-height: 32px; padding: 0 10px; color: var(--fg-3); font-size: 13px; }   /* a row's height (app.css's .menu .m-empty comes later) */
 /* The permission menu (Codex desktop's): icon, name, and a line on what the mode allows under the name; it is wide
    enough for the descriptions, which wrap rather than cut off in a narrow window. The mode without limits is in the
    warning tone, chip too. */

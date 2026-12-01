@@ -118,6 +118,26 @@ await test('@ files: lists the folder, a folder goes in, a file is inserted', as
   assert.equal(await composer(p).inputValue(), 'look at @README.md and @sessions/');
 });
 
+await test('@ files: the menu hugs its rows after "Loading…", going into a folder and back out', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  // a slow disk, so each new folder shows "Loading…" first
+  await p.evaluate(() => { const fs = window.__skein.api.fs, list = fs.list; fs.list = (...a) => new Promise(r => setTimeout(r, 300)).then(() => list(...a)); });
+  const menu = p.locator('.composer-menu');
+  const gap = () => menu.evaluate(m => m.offsetHeight - m.querySelector('.m-l').offsetHeight);
+  await composer(p).pressSequentially('@sessions');
+  await menu.locator('.mi', { hasText: 'sessions/' }).waitFor();
+  const hug = await gap();
+  await composer(p).pressSequentially('/');
+  await menu.locator('.m-empty', { hasText: 'Loading' }).waitFor();
+  await menu.locator('.mi', { hasText: 'store.ts' }).waitFor();
+  await composer(p).press('Backspace');   // back to the top folder: "Loading…" again, then the one row
+  await menu.locator('.m-empty', { hasText: 'Loading' }).waitFor();
+  await menu.locator('.mi', { hasText: 'sessions/' }).waitFor();
+  await settle(p);
+  assert.equal(await menu.locator('.mi').count(), 1);
+  assert.equal(await gap(), hug, 'no room left over from "Loading…" under the row');
+});
+
 await test('esc goes NORMAL, k reads the thread, j comes back', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).press('Escape');
@@ -1273,7 +1293,7 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   await keys(p, 'j');
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
-  assert.equal((await p.locator('.pane.focus .cf .chip[title="Model and effort"]').innerText()).replace(/\s+/g, ' ').trim(), 'GPT-6.2 Astra High');
+  await chipReads(p.locator('.pane.focus .cf .chip[title="Model and effort"]'), 'GPT-6.2 Astra High', 'the model is set after the menu closes');
 });
 
 await test('model picker: the effort track shows the levels of the model under the cursor; picking snaps the effort', async p => {
