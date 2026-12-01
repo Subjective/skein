@@ -26,6 +26,7 @@ import { OS } from '../../input/platform';
 import { Button, cx, Icon } from '../../ui/primitives';
 import { isReading, readerKey } from './scrollback';
 import { mouseGate, type MouseGate } from './mouse';
+import { closesOnExit } from './exit';
 
 export interface TermEntry {
   term: Terminal;
@@ -42,6 +43,8 @@ export interface TermEntry {
   onEnter?: () => void;
   /** Closed for a handoff to chat: start again from the view's current spec, without first-launch arguments. */
   resume?: boolean;
+  /** When its program started (Date.now()). */
+  started?: number;
   /** Paces wheel and hover reports to the program (mouse.ts). */
   mouse: MouseGate;
 }
@@ -117,7 +120,7 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
 
 export async function startPty(t: TermEntry) {
   if (t.ptyId) return;
-  t.exited = undefined;
+  t.exited = undefined; t.started = Date.now();
   try {
     t.ptyId = await api.pty.spawn({ ...t.spec, cols: t.term.cols, rows: t.term.rows });
     byPty.set(t.ptyId, t);
@@ -212,7 +215,11 @@ function detect(tab: Tab, e: TermEntry, seen?: Harness) {
 }
 
 export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; spec: PtySpec }) {
-  const host = useTerminal(t, focused, spec);
+  // the shell ended: its tab closes (and its pane with its last tab), unless it failed as it started
+  const host = useTerminal(t, focused, spec, code => {
+    const e = cache.get(t.id);
+    if (e && closesOnExit(code, Date.now() - (e.started ?? 0), !!machine(spec.machine)?.ssh)) A.closeExitedShell(t.id);
+  });
   useEffect(() => {
     const e = cache.get(t.id);
     if (!e || spec.run.kind !== 'shell') return;
