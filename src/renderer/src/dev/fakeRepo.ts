@@ -46,11 +46,20 @@ export function count(s: Store) {
   return s.sessions.length;
 }
 `;
+/** Images and PDFs in the fake project: the text stands in (it has a zero byte, as binaries do); fakeMedia has the bytes. */
+const BIN = '\u0000';
+export const fakeMedia: Record<string, string> = {
+  'docs/screenshot.png': new URL('../../../../docs/screenshot-dark.png', import.meta.url).href,
+  'docs/store-design.pdf': new URL('./media/sample.pdf', import.meta.url).href,
+  'resources/icon.png': new URL('../../../../resources/icon.png', import.meta.url).href,
+};
 const c1 = T({
   'README.md': '# Skein\n\nThreads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm\n2. Run `pnpm dev`\n',
   'package.json': '{\n  "name": "skein",\n  "version": "0.1.0",\n  "private": true\n}\n',
   'sessions/store.ts': store,
   'sessions/types.ts': 'export interface Session {\n  id: string;\n  title: string;\n}\n',
+  'docs/screenshot.png': BIN, 'docs/store-design.pdf': BIN, 'resources/icon.png': BIN,
+  'resources/mark.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">\n  <circle cx="32" cy="32" r="26" fill="none" stroke="#4aa3ff" stroke-width="5"/>\n  <path d="M18 34c6-10 22-10 28 0M22 26c4 8 16 8 20 0" fill="none" stroke="#e2a53c" stroke-width="4" stroke-linecap="round"/>\n</svg>\n',
   'ui/theme.css': ':root {\n  --bg: #212121;\n  --fg: #ececec;\n}\n\nbody {\n  margin: 0;\n}\n',
   'docs/notes.txt': 'Notes\n',
   'docs/PLAN.md': '# Release plan\n\nShip the **CodeMirror editor** behind a draft PR, then make *Preview* editable. See [the guide](GUIDE.md) and `pnpm test`.\n\n## Checklist\n\n- [x] Rebase on main\n- [ ] Try it on Windows\n- [ ] Write the ~~old~~ new docs\n\n> Josh: keep the preview rendered while editing, where it makes sense.\n\n## Numbers\n\n| Suite | Tests |\n|-------|------:|\n| Unit  |   239 |\n| UI    |   263 |\n\n```ts\nexport const live = true;\n```\n\n---\n\n1. Rendered headings, emphasis and links\n2. Tables drawn, code raw\n',
@@ -172,6 +181,12 @@ export const fakeFs = {
     for (const p of work.keys()) if (p.startsWith(r)) { const rest = p.slice(r.length); kids.set(rest.split('/')[0], rest.includes('/')); }
     if (!r) for (const d of ignored) kids.set(d, true);
     return delay([...kids].map(([name, d]) => ({ name, dir: d, hidden: name.startsWith('.') })).sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1)));
+  },
+  readBytes: async (p: string): Promise<Uint8Array> => {
+    const r = rel(p);
+    if (fakeMedia[r]) return new Uint8Array(await (await fetch(fakeMedia[r])).arrayBuffer());
+    const t = work.get(r); if (t == null) throw new Error(`ENOENT: no such file, open '${p}'`);
+    return new TextEncoder().encode(t);
   },
   read: async (p: string) => { const t = work.get(rel(p)); if (t == null) throw new Error(`ENOENT: no such file, open '${p}'`); return delay(t); },
   write: async (p: string, text: string) => { work.set(rel(p), text); touch(); await delay(0, 30); },

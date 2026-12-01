@@ -154,6 +154,8 @@ export interface SkeinApi {
   fs: {
     list(machine: string, dir: string): Promise<DirEntry[]>;
     read(machine: string, path: string): Promise<string>;
+    /** A file's bytes as they are (images, PDFs). Over SSH they come as base64. Refuses files over `cap` bytes. */
+    readBytes(machine: string, path: string, cap?: number): Promise<Uint8Array>;
     write(machine: string, path: string, text: string): Promise<void>;
     /** Expand ~ and return an absolute path on that machine. */
     resolve(machine: string, path: string): Promise<string>;
@@ -289,7 +291,7 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'write', 'resolve', 'find'],
+  fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'info', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],

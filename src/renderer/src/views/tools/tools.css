@@ -132,3 +132,21 @@
    wrap and diff view toggles are the code editor's (ui/editor/theme.ts). */
 .mx:has(.msep) { margin: 4px 0; padding: 0; height: 0; }
 .file-menu .mr .sw { margin-left: 6px; }
+
+/* ---------- images and PDFs (MediaView) ---------- */
+.tool-h .media-meta { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin: 0 6px; color: var(--fg-3); font: var(--mono-w) 11.5px var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.zoomer { flex: none; display: inline-flex; align-items: center; gap: 0; padding: 0 2px; border-radius: 8px; background: var(--hover); }
+.zoomer .pct { min-width: 44px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--fg-2); font: var(--mono-w) 11.5px var(--mono); font-variant-numeric: tabular-nums; }
+.zoomer .pct:hover { background: var(--hover); color: var(--fg); }
+.zoomer .pct.fit { color: var(--fg-3); }
+.media { flex: 1; min-height: 0; overflow: auto; display: grid; padding: 24px; outline: none; }
+.media.img { place-items: center; }
+.media.img .frame { position: relative; border-radius: 3px; box-shadow: 0 0 0 1px var(--line);
+  background: repeating-conic-gradient(var(--bg-2) 0 25%, transparent 0 50%) 0 0 / 16px 16px; transition: width .16s ease, height .16s ease; }
+.media.img .frame img { display: block; width: 100%; height: 100%; user-select: none; }
+.media.px .frame img { image-rendering: pixelated; }
+.media.grabbing { cursor: grabbing; }
+.media.pdf { justify-items: center; align-content: start; background: var(--bg-2); }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pdf-page { position: relative; flex: none; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgba(0, 0, 0, .18); }
+.pdf-page canvas { display: block; width: 100%; height: 100%; }
