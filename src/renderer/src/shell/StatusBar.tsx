@@ -17,9 +17,9 @@ import { wsWaiting } from './switcher';
 
 const LEADER: [string, string][] = [['v', 'split →'], ['s', 'split ↓'], ['%', 'shell →'], ['"', 'shell ↓'], ['c', 'new tab'], ['q', 'close tab'], ['t', 'chat ⇄ term'], ['z', 'zoom'], ['w', 'workspaces'], ['g', 'branch'], ['m', 'move'], ['hjkl', 'focus'], ['HJKL', 'move'], ['<>', 'resize'], ['x', 'swap'], ['esc', 'normal']];
 
-// every mode the pill can show (the Record makes a new mode a type error here): the pill keeps the widest one's
-// width, so a pane whose mode has a longer name (a terminal's TERMINAL) doesn't push the rest of the bar along
-const MODES = Object.keys({ NORMAL: 0, INSERT: 0, VISUAL: 0, 'V-LINE': 0, TERMINAL: 0 } satisfies Record<Mode, 0>);
+// every mode the pill can show (the Record makes a new mode a type error here): the pill keeps the longest name's
+// width (it is set in the mono font), so a pane whose mode is longer (a terminal's TERMINAL) doesn't push the bar along
+const WIDEST = Object.keys({ NORMAL: 0, INSERT: 0, VISUAL: 0, 'V-LINE': 0, TERMINAL: 0 } satisfies Record<Mode, 0>).reduce((a, b) => b.length > a.length ? b : a);
 
 export function StatusBar() {
   const s = useApp();
@@ -33,8 +33,7 @@ export function StatusBar() {
   const where = <><Icon name={m?.ssh ? 'host' : 'laptop'} /><span className="mn">{m?.name}</span><span className="dim">{dir && tildify(m?.id, dir)}</span></>;
   return (
     <div id="status">
-      {s.settings.vim && <span className={cx('vim', mode === 'INSERT' && 'ins', mode === 'TERMINAL' && 'trm', mode.startsWith('V') && 'vis')} role="status" aria-live="polite" aria-label={`Mode ${mode}`}>
-        <span>{mode}</span>{MODES.map(x => <span key={x} className="vim-w" aria-hidden>{x}</span>)}</span>}
+      {s.settings.vim && <span className={cx('vim', mode === 'INSERT' && 'ins', mode === 'TERMINAL' && 'trm', mode.startsWith('V') && 'vis')} role="status" aria-live="polite" aria-label={`Mode ${mode}`} data-w={WIDEST}>{mode}</span>}
       <button className="wsb" title={`Workspaces · ${kb('ctrl-tab')} goes to the last one`} onClick={() => run('workspace')}>{ws().name}{s.workspaces.some(x => x.id !== s.wid && wsWaiting(x)) && <i className="wdot" />}</button>
       {s.leader
         ? <span className="lead">{LEADER.map(([k, l]) => <span key={k}><kbd>{k}</kbd>{l}</span>)}</span>
