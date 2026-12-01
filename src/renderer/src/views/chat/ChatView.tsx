@@ -554,7 +554,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
-      {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={events.length} />}
       <div className="compw"><div className="col">
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />
@@ -582,7 +582,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} onMenu={queueMenu} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
-            showContext={!th.side && t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
+            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
           </>

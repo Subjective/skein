@@ -650,6 +650,21 @@ await test('side chat: no footer; Add to Chat quotes into the thread, Add to Sid
   assert.equal(await sides(), before, 'no new side chat');
 });
 
+await test('side chat popup: the context ring in its composer and the timeline beside it, as a thread has', async p => {
+  await openChat(p, 'Fix session-restore race');
+  await p.evaluate(() => window.__skein.api.threads.update('s1', { ctx: 18 }));
+  await p.locator('.pane.focus .sc-link', { hasText: 'Why not a mutex here?' }).click();
+  const pop = p.locator('.peek.focus');
+  await pop.locator('.sc-anchor').waitFor();
+  await pop.locator('.cf [aria-label="Context usage: 18% used"]').waitFor();
+  // the timeline shows from a second message on, as in a thread
+  assert.equal(await pop.locator('.ticks button').count(), 0, 'no timeline for one message');
+  const box = pop.locator('.compw .cm-content');
+  await box.pressSequentially('And on Windows?');
+  await box.press('Enter');
+  await pop.locator('.ticks button').nth(1).waitFor({ state: 'attached' });   // hidden while the popup is narrow
+});
+
 await test('side chat links on one reply: h / l move the cursor between them; enter opens one', async p => {
   await openChat(p, 'Fix session-restore race');
   // a second side chat from the same reply
