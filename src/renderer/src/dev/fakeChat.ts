@@ -136,6 +136,22 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
   const setQueue = (thread: string, q: Queued[], paused = th(thread).queuePaused) => {
     const t = th(thread); t.queue = q; t.queuePaused = q.length ? paused : false; emit({ type: 'thread', thread: { ...t } });
   };
+  // background processes (ThreadMeta.tasks): a dev server, a test watcher and a subagent still running, a build that
+  // ended; what each printed answers chat.taskOutput (fakeApi)
+  const background = (thread: string) => {
+    const t = th(thread), now = Date.now();
+    push(thread, { t: 'tool', id: 'bgrow0', name: 'Bash', arg: 'pnpm build', status: 'done', bg: 'bg4', meta: '1m 12s' });
+    push(thread, { t: 'tool', id: 'bgrow1', name: 'Bash', arg: 'pnpm dev', status: 'running', bg: 'bg1' });
+    push(thread, { t: 'sub', id: 'bgsub', name: 'Test runner', task: 'Run the sessions suite and report failures', status: 'running', dur: '42s', events: [
+      tool('Bash', 'pnpm test sessions', { out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts' })] });
+    t.tasks = [
+      { id: 'bg1', kind: 'shell', label: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1' },
+      { id: 'bg2', kind: 'shell', label: 'pnpm vitest --watch sessions', status: 'running', started: now - 96_000 },
+      { id: 'bg3', kind: 'agent', label: 'Test runner: Run the sessions suite and report failures', status: 'running', started: now - 42_000, from: 'bgsub' },
+      { id: 'bg4', kind: 'shell', label: 'pnpm build', status: 'done', started: now - 410_000, ended: now - 338_000, from: 'bgrow0' },
+    ];
+    emit({ type: 'thread', thread: { ...t } });
+  };
   const turn = (thread: string, m: { text: string; images?: string[] }) => {
     push(thread, user(m.text, m.images));
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
@@ -189,6 +205,8 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
       else push(thread, user(m.text, m.images));
+      // say "background" and the agent starts background processes (tests/ui background)
+      if (/\bbackground\b/i.test(m.text)) background(thread);
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
       // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")

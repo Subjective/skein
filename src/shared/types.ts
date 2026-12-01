@@ -85,7 +85,27 @@ export interface ThreadMeta {
   queue?: Queued[];
   /** The queue waits: the turn was stopped, so nothing more starts until you resume (Codex's own behaviour). */
   queuePaused?: boolean;
+  /** Background processes: work that runs on after the call that started it. Claude Code's background shells,
+   *  subagents and monitors (its task_* messages); Codex's background terminals. An ended one stays, saying how it
+   *  ended, until it's dismissed or your next message. Live only: nothing of it survives a restart. */
+  tasks?: BgTask[];
 }
+
+export interface BgTask {
+  id: string;
+  kind: 'shell' | 'agent' | 'monitor';
+  /** The command, or the subagent's task. */
+  label: string;
+  status: 'running' | 'done' | 'failed' | 'stopped';
+  started: number;
+  ended?: number;
+  exit?: number;
+  /** The tool row that started it. */
+  from?: string;
+}
+
+/** The end of what a background process printed (Claude Code keeps its last 8 KiB). */
+export interface TaskOutput { text: string; truncated?: boolean }
 
 /** A queued message: its own id, the text and images it will send. */
 export interface Queued { id: string; text: string; images?: string[] }
@@ -99,7 +119,7 @@ export type ThreadEvent =
   | { t: 'user'; id: string; text: string; images?: string[]; at?: number }
   | { t: 'text'; id: string; text: string; streaming?: boolean }
   | { t: 'thinking'; id: string; text: string }
-  | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind }
+  | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind; /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string }
   | { t: 'edit'; id: string; path: string; add: number; del: number; diff?: string; status: 'running' | 'done' | 'failed' }
   | { t: 'todo'; id: string; items: { text: string; done: boolean }[] }
   /** A subagent. `events`: its turns as they stream in (the full record comes from api.threads.sub). `agent`: the

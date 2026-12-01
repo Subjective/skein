@@ -9,7 +9,7 @@ import { extname, join } from 'node:path';
 import type { CanUseTool, FastModeDisabledReason, FastModeState, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatSend } from '../../../shared/api';
 import { CLAUDE_FAST, EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, BgTask, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
@@ -18,6 +18,7 @@ import { contextLine, deferred, errorKind, replaceDiff, statusRows, throttle, ti
 import { COMMAND_KIND, commandKind, type CommandInfo } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
+import { exitOf, TaskList } from '../tasks';
 
 export type QueryFn = (p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
 
@@ -164,6 +165,10 @@ export class ClaudeDriver implements ChatDriver {
   /** The next result is the info command's turn. */
   private quietSent = false;
   private quietText: string[] = [];
+  /** Background processes (ThreadMeta.tasks), from Claude Code's task_* messages. */
+  private tasks = new TaskList(tasks => this.host.update(this.id, { tasks }));
+  /** Every task Claude Code registered, background or not yet: a foreground one joins the tray when it's sent there. */
+  private known = new Map<string, Omit<BgTask, 'status'>>();
 
   constructor(private id: string, private host: ChatHost, private query: () => Promise<QueryFn>) {
     this.turnDone.resolve();
@@ -211,6 +216,7 @@ export class ClaudeDriver implements ChatDriver {
     // (/compact) shows no message of yours, only that notice
     this.command = /^\/[\w:-]+(\s|$)/.test(text.trim());
     if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
+    this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
     if (this.t.queuePaused) this.setQueue(this.queue, false);
     if (!this.running) this.startTurn(uuid);
@@ -282,6 +288,54 @@ export class ClaudeDriver implements ChatDriver {
   }
   async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
 
+  // ---- background processes (ThreadMeta.tasks) ----
+  async stopTask(id: string): Promise<void> {
+    if (this.tasks.get(id)?.status !== 'running' || !this.q) return;
+    await this.q.stopTask(id).catch(e => log('claude', 'stop task', e));
+  }
+  async dismissTask(id: string): Promise<void> { if (this.tasks.get(id)?.status !== 'running') this.tasks.dismiss(id); }
+  /** The last 8 KiB a shell or monitor printed, as Claude Code's /tasks view reads it. */
+  async taskOutput(id: string): Promise<TaskOutput> {
+    const q = this.q as (Query & { getTaskOutput?(id: string): Promise<{ output: string; truncated: boolean }> }) | null;
+    if (!q?.getTaskOutput) return { text: '' };
+    const r = await q.getTaskOutput(id).catch(() => null);
+    return r ? { text: r.output.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, ''), ...(r.truncated ? { truncated: true } : {}) } : { text: '' };
+  }
+
+  /** Every live background task (a level, so a missed start or end can't leave the tray wrong): one that left it ended. */
+  private onTaskLevel(level: { task_id: string; task_type: string; description: string; subagent_type?: string; ambient?: boolean }[]) {
+    const live = new Set(level.map(x => x.task_id));
+    for (const t of this.tasks.running) if (!live.has(t.id)) this.tasks.end(t.id, 'done');
+    for (const x of level) {
+      if (x.ambient || this.tasks.get(x.task_id)) continue;
+      const k = this.known.get(x.task_id);
+      const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
+      this.tasks.add({ ...(k ?? { id: x.task_id, kind, label: tidy(kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description}` : x.description, 200), started: Date.now() }), status: 'running' });
+    }
+  }
+
+  private onTask(m: SDKMessage & { type: 'system' }) {
+    const x = m as unknown as { subtype: string; task_id: string; tool_use_id?: string; task_type?: string; description?: string; subagent_type?: string; is_backgrounded?: boolean;
+      skip_transcript?: boolean; ambient?: boolean; status?: string; summary?: string; patch?: { status?: string; is_backgrounded?: boolean; description?: string }; usage?: { duration_ms?: number } };
+    if (x.subtype === 'task_started') {
+      if (x.skip_transcript || x.ambient) return;
+      const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
+      const label = kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description ?? ''}` : x.description ?? '';
+      const k = { id: x.task_id, kind, label: tidy(label, 200), started: Date.now(), ...(x.tool_use_id ? { from: x.tool_use_id } : {}) };
+      this.known.set(x.task_id, k);
+      if (x.is_backgrounded) this.tasks.add({ ...k, status: 'running' });
+    } else if (x.subtype === 'task_updated') {
+      const k = this.known.get(x.task_id);
+      if (k && x.patch?.is_backgrounded && !this.tasks.get(x.task_id)) this.tasks.add({ ...k, status: 'running' });
+      const st = x.patch?.status;
+      if (st === 'completed' || st === 'failed' || st === 'killed') this.tasks.end(x.task_id, st === 'completed' ? 'done' : st === 'killed' ? 'stopped' : 'failed');
+    } else if (x.subtype === 'task_notification') {
+      const exit = exitOf(x.summary);
+      this.tasks.end(x.task_id, x.status === 'completed' && !exit ? 'done' : x.status === 'stopped' ? 'stopped' : 'failed', exit);
+      if (x.tool_use_id) this.fold.taskEnded(x.tool_use_id, x.status ?? 'completed', x.summary, x.usage?.duration_ms);
+    }
+  }
+
   async interrupt(): Promise<void> {
     this.interrupted = true;
     for (const [rid, p] of this.approvals) this.settle(rid, p, { behavior: 'deny', message: 'The user interrupted.', interrupt: true }, 'Cancelled');
@@ -347,6 +401,8 @@ export class ClaudeDriver implements ChatDriver {
     clearTimeout(timer);
     this.q = null; this.inbox = null; this.pump = null; this.closing = false;
     this.host.closing?.(this.id, false);
+    // its background processes ended with it
+    this.tasks.stopAll(); this.known.clear();
   }
 
   /** The chat opened a thread Skein has no context count for: Claude Code reports one only from a live session, so
@@ -387,6 +443,8 @@ export class ClaudeDriver implements ChatDriver {
       includePartialMessages: true,
       // a subagent's whole conversation, not only its tool calls: its popup shows its turns as they happen
       forwardSubagentText: true,
+      // Skein stops each background process from its tray, so Stop ends only the turn (without this the CLI kills them)
+      perTaskStopAffordance: true,
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       settingSources: ['user', 'project', 'local'],
       canUseTool: this.canUseTool,
@@ -446,6 +504,7 @@ export class ClaudeDriver implements ChatDriver {
       const text = (failure instanceof Error ? failure.message : failure ? String(failure) : '') || this.stderr.trim().split('\n').slice(-3).join('\n') || 'Claude Code stopped unexpectedly.';
       const kind = errorKind(text + ' ' + this.stderr);
       this.fold?.settleRunning('failed');
+      this.tasks.stopAll();
       this.ev({ t: 'error', id: 'e-' + randomUUID(), kind: kind === 'other' ? 'crash' : kind, text: tidy(text, 600) });
       this.status('error');
       if (this.queue.length) this.setQueue(this.queue, true);
@@ -454,12 +513,16 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private onMessage(m: SDKMessage) {
+    // a background process ended while no turn ran: Claude Code starts a turn by itself to tell the model, which
+    // works like any other (the Working line, its time)
+    if ((m.type === 'stream_event' || m.type === 'assistant') && !m.parent_tool_use_id && !this.running && !this.quietSent && !this.closing) this.startTurn('auto-' + randomUUID());
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
           if (m.session_id && m.session_id !== this.t.sessionId) this.host.update(this.id, { sessionId: m.session_id });
         } else if (m.subtype === 'compact_boundary') this.fold.notice('c-' + m.uuid, 'Context compacted');
-        else if (m.subtype === 'task_notification' && m.tool_use_id) this.fold.subEnded(m.tool_use_id, m.status, m.usage?.duration_ms);
+        else if (m.subtype === 'task_started' || m.subtype === 'task_updated' || m.subtype === 'task_notification') this.onTask(m);
+        else if (m.subtype === 'background_tasks_changed') this.onTaskLevel(m.tasks);
         return;
       case 'stream_event': return this.onStream(m.event as unknown as StreamEv, m.parent_tool_use_id);
       case 'assistant':

@@ -130,6 +130,10 @@ function Live({ since, text }: { since: number; text?: string }) {
 }
 
 type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'>;
+/** A step's state. A background command whose process is gone (the harness stopped, the app restarted) without a
+ *  word of how it ended isn't running any more. */
+const stepStatus = (e: Step, th: ThreadMeta): 'running' | 'done' | 'failed' =>
+  e.t === 'thinking' ? 'done' : e.t === 'tool' && e.bg && e.status === 'running' && th.tasks?.find(x => x.id === e.bg)?.status !== 'running' ? 'done' : e.status;
 const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit';
 
 /** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
@@ -140,7 +144,9 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
-  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={e.status} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={e.meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+  // started in the background: tagged, and running for as long as it does (Background processes over the composer)
+  const meta = e.bg ? <><span className="bgtag" title="Runs in the background">background</span>{e.meta && <> {e.meta}</>}</> : e.meta;
+  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={stepStatus(e, c.thread)} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
 }
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
@@ -164,7 +170,7 @@ function summary(run: Step[]): { text: string; icon: IconName } {
 /** Steps between two of the agent's notes: one row each when it is a single step, else one row that opens to them. */
 function Run({ run, c, f, open }: { run: Step[]; c: TranscriptCtx; f: Folds; open: boolean }) {
   if (run.length === 1) return <StepRow e={run[0]} c={c} f={f} />;
-  const sm = summary(run), live = run.some(e => 'status' in e && e.status === 'running');
+  const sm = summary(run), live = run.some(e => stepStatus(e, c.thread) === 'running');
   return (
     <Fold f={f} k={'run:' + run[0].id} def={open} className="run" src={`${c.src}:${run[0].id}:run`} head={<>{live ? <Spinner /> : <Icon name={sm.icon} />}<span className="v">{sm.text}</span></>}>
       <div className="fold-b">{run.map(e => <StepRow key={e.id} e={e} c={c} f={f} />)}</div>

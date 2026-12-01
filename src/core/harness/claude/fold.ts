@@ -10,6 +10,7 @@ import { dur as fmtDur } from '../../../shared/duration';
 import { commandKind } from '../../../shared/commands';
 import type { StepKind, ThreadEvent } from '../../../shared/types';
 import { clip, countDiff, errorKind, replaceDiff, textOf, tidy } from '../common';
+import { exitOf } from '../tasks';
 
 type Block = { type: string; [k: string]: unknown };
 type Emit = (e: ThreadEvent, replace: boolean) => void;
@@ -119,13 +120,14 @@ export function promptOf(m: UserIn): { text: string; images: string[] } | 'inter
 /** The id of a subagent's prompt event (see the constructor's promptId). */
 export const subPromptId = (toolId: string) => `p-${toolId}`;
 
-/** What a <task-notification> message (a background subagent stopped) says. */
-function taskNotification(blocks: Block[]): { toolId: string; status: string; ms?: number } | null {
+/** What a <task-notification> message (a background subagent or command ended) says. */
+function taskNotification(blocks: Block[]): { toolId: string; status: string; ms?: number; summary?: string } | null {
   const raw = blocks.filter(b => b.type === 'text').map(b => String(b.text)).join('\n');
   if (!raw.trimStart().startsWith('<task-notification>')) return null;
   const tag = (n: string) => raw.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1]?.trim();
   const toolId = tag('tool-use-id'), status = tag('status'), ms = Number(tag('duration_ms'));
-  return toolId && status ? { toolId, status, ...(Number.isFinite(ms) ? { ms } : {}) } : null;
+  const summary = tag('summary');
+  return toolId && status ? { toolId, status, ...(Number.isFinite(ms) ? { ms } : {}), ...(summary ? { summary } : {}) } : null;
 }
 
 
@@ -178,7 +180,7 @@ export class ClaudeFold {
     for (const r of results) this.toolResult(String(r.tool_use_id), r.content, !!r.is_error, m.toolUseResult, m.uuid);
     if (results.length || m.isMeta || m.isSynthetic || m.isCompactSummary || m.isVisibleInTranscriptOnly) { if (m.uuid) this.last = m.uuid; return; }
     const note = taskNotification(blocks);
-    if (note) { this.subEnded(note.toolId, note.status, note.ms); if (m.uuid) this.last = m.uuid; return; }
+    if (note) { this.taskEnded(note.toolId, note.status, note.summary, note.ms); if (m.uuid) this.last = m.uuid; return; }
     const p = promptOf(m);
     if (p === 'interrupted') { this.put({ t: 'interrupted', id: m.uuid ?? 'i' + this.now() }, m.uuid); return; }
     if (!p) { if (m.uuid) this.last = m.uuid; return; }
@@ -208,11 +210,16 @@ export class ClaudeFold {
 
   get lastUuid() { return this.last; }
 
-  /** A background subagent stopped (the SDK's task_notification, or the <task-notification> the transcript keeps). */
-  subEnded(toolId: string, status: string, ms?: number) {
+  /** A background subagent or command ended (the SDK's task_notification, or the <task-notification> the transcript
+   *  keeps): its row says how. */
+  taskEnded(toolId: string, status: string, summary?: string, ms?: number) {
     const e = this.tools.get(toolId);
-    if (e?.t !== 'sub') return;
-    this.update(toolId, { status: status === 'completed' ? 'done' : 'failed', ...(ms && ms > 0 ? { dur: fmtDur(ms) } : {}) });
+    if (e?.t === 'sub') { this.update(toolId, { status: status === 'completed' ? 'done' : 'failed', ...(ms && ms > 0 ? { dur: fmtDur(ms) } : {}) }); return; }
+    if (e?.t !== 'tool' || !e.bg || e.status !== 'running') return;
+    const exit = exitOf(summary);
+    const failed = status === 'failed' || (exit != null && exit !== 0);
+    const meta = [status === 'stopped' ? 'stopped' : exit != null && exit !== 0 ? `exit ${exit}` : '', ms && ms > 0 ? fmtDur(ms) : ''].filter(Boolean).join(' · ');
+    this.update(toolId, { status: failed ? 'failed' : 'done', ...(meta ? { meta } : {}) } as Partial<ToolEvent>);
   }
 
   private toolUse(id: string, name: string, input: Record<string, unknown>, uuid?: string) {
@@ -238,7 +245,7 @@ export class ClaudeFold {
     if (e.t === 'sub') {
       const r = (extra ?? {}) as { totalDurationMs?: number; agentId?: string; status?: string };
       const agent = typeof r.agentId === 'string' ? { agent: r.agentId } : {};
-      // launched in the background: it runs on, and a task notification says when it ends (subEnded)
+      // launched in the background: it runs on, and a task notification says when it ends (taskEnded)
       if (r.status === 'async_launched' && !isError) { this.update(id, agent); return; }
       const s = this.subs.get(id);
       const ms = r.totalDurationMs ?? (s ? this.now() - s.started : 0);
@@ -246,6 +253,9 @@ export class ClaudeFold {
       return;
     }
     if (e.t === 'edit') { this.update(id, { status }); return; }
+    // sent to the background (run_in_background, or ctrl-b): it runs on, and a task notification says how it ended
+    const bg = (extra as { backgroundTaskId?: string } | undefined)?.backgroundTaskId;
+    if (bg && !isError) { this.update(id, { status: 'running', bg } as Partial<ToolEvent>); return; }
     const out = clip(resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1'));
     this.update(id, { status, out });
   }

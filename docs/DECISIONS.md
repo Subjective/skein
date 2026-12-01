@@ -264,6 +264,17 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   session, asks getContextUsage and closes it again unless you sent meanwhile; Codex sends its last token usage when
   the thread resumes. Antigravity is unchanged (not checked whether resume reports usage).
 
+- **Background processes** (owner, 2026-12-01): work that outlives the call that started it shows in a tray on
+  the composer's top edge, like the queue (Codex's desktop app keeps it in its thread summary panel; Skein has none).
+  Shut, one line ("2 background processes running" and their commands); open, a row each with the last line it
+  printed (Codex's /ps), how long it has run or how it ended, and Output / Stop (Dismiss once ended). Output is a
+  popup over the composer that follows the end. The transcript row is tagged "background" and runs as long as the
+  process. Claude Code: background shells, subagents and monitors from the SDK's task_* messages and
+  background_tasks_changed, `stopTask`, `getTaskOutput`; Skein declares `perTaskStopAffordance` so Stop ends the
+  turn without killing them, and shows the turn Claude Code starts by itself when one ends. Codex: a unified-exec
+  command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
+  the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
+  a restart. agy has no such thing.
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
   and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader
