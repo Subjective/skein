@@ -25,6 +25,8 @@ const restoreDiff = `@@ -41,6 +41,7 @@
 let n = 0;
 const id = () => 'e' + ++n;
 const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id: id(), text, images });
+/** A message you send has its time, as the drivers stamp it. */
+const sent = (m: { text: string; images?: string[] }): ThreadEvent => ({ ...user(m.text, m.images), at: Date.now() } as ThreadEvent);
 const text = (s: string): ThreadEvent => ({ t: 'text', id: id(), text: s });
 const tool = (name: string, arg: string, x: { out?: string; meta?: string; status?: 'running' | 'done' | 'failed' } = {}): ThreadEvent => ({ t: 'tool', id: id(), name, arg, status: 'done', ...x });
 
@@ -158,7 +160,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     emit({ type: 'thread', thread: { ...t } });
   };
   const turn = (thread: string, m: { text: string; images?: string[] }) => {
-    push(thread, user(m.text, m.images));
+    push(thread, sent(m));
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
   };
   const held = new Map<string, string>();   // thread → the queued message being edited, which waits
@@ -172,7 +174,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     steer: async (thread: string, qid: string) => {
       const t = th(thread), m = t.queue?.find(x => x.id === qid); if (!m) return;
       setQueue(thread, t.queue!.filter(x => x !== m));
-      if (t.status === 'running') push(thread, user(m.text, m.images)); else turn(thread, m);
+      if (t.status === 'running') push(thread, sent(m)); else turn(thread, m);
     },
     remove: async (thread: string, qid: string) => setQueue(thread, (th(thread).queue ?? []).filter(x => x.id !== qid)),
     edit: async (thread: string, qid: string, text: string) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text } : x)),
@@ -200,7 +202,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.rewind) { const list = ev(thread), i = list.findIndex(x => x.id === m.rewind); if (i >= 0) list.splice(i); }
       if (m.sub) {
         const s = ev(thread).find(x => x.t === 'sub' && x.id === m.sub);
-        if (s && s.t === 'sub') { s.events = [...(s.events || []), user(m.text, m.images)]; s.status = 'running'; push(thread, { ...s }, true);
+        if (s && s.t === 'sub') { s.events = [...(s.events || []), sent(m)]; s.status = 'running'; push(thread, { ...s }, true);
           later(thread, 900, () => { s.events = [...(s.events || []), text('Done. Nothing else failed.')]; s.status = 'done'; push(thread, { ...s }, true); }); }
         return;
       }
@@ -211,7 +213,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
-      else push(thread, user(m.text, m.images));
+      else push(thread, sent(m));
       // say "background" and the agent starts background processes (tests/ui background)
       if (/\bbackground\b/i.test(m.text)) background(thread);
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue

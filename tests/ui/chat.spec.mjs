@@ -650,6 +650,22 @@ await test('side chat: no footer; Add to Chat quotes into the thread, Add to Sid
   assert.equal(await sides(), before, 'no new side chat');
 });
 
+await test('side chat replies: a Copy row and the time, no fork or side chat', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Fix session-restore race');
+  await p.locator('.pane.focus .sc-link', { hasText: 'Why not a mutex here?' }).click();
+  const pop = p.locator('.peek.focus');
+  await pop.locator('.sc-anchor').waitFor();
+  const row = pop.locator('.m-acts').last();
+  await row.waitFor();
+  assert.deepEqual(await row.locator('button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label'))), ['Copy']);
+  assert.match(await row.locator('.dim').innerText(), /ago|just now|[A-Z][a-z]{2} \d/);
+  await p.mouse.move(0, 0);
+  assert.equal(await row.locator('.dim').evaluate(el => getComputedStyle(el).opacity), '1', 'the latest reply\'s time shows without hover, as in a thread');
+  await row.getByRole('button', { name: 'Copy' }).click();
+  assert.ok((await p.evaluate(() => navigator.clipboard.readText())).includes('mutex'), 'copied the side chat reply');
+});
+
 await test('side chat links on one reply: h / l move the cursor between them; enter opens one', async p => {
   await openChat(p, 'Fix session-restore race');
   // a second side chat from the same reply
@@ -1948,6 +1964,24 @@ await test('reader: no cursor ring is clipped, on any kind of item', async p => 
     }
   }
   for (const kind of ['sum', 'm-acts', 'af', 'note-row']) assert.ok([...seen].some(c => c.split(' ').includes(kind.split(' ')[0]) && c.includes(kind)), `walked a ${kind} row (saw ${[...seen].join(', ')})`);
+});
+
+await test('reply time: always shown on the latest reply, on hover on older ones; reads as time ago with the exact time on hover', async p => {
+  await openChat(p, 'Profile slow orders query');
+  const rows = p.locator('.pane.focus .m-acts'), n = await rows.count();
+  // a reply's time is when the next message went: send one so the reply before it has one
+  await composer(p).pressSequentially('And the index?');
+  await composer(p).press('Enter');
+  await rows.nth(n).waitFor();
+  await p.mouse.move(0, 0);
+  const shown = loc => loc.locator('.dim').evaluate(el => getComputedStyle(el).opacity);
+  const latest = rows.last(), older = rows.nth(n - 1);
+  assert.equal(await shown(latest), '1', 'the latest reply\'s time shows without hover');
+  assert.equal(await shown(older), '0', 'an older reply\'s time waits for hover');
+  await older.hover();
+  assert.equal(await shown(older), '1', 'and shows on hover');
+  assert.match(await latest.locator('.dim').innerText(), /^(just now|\d+[mhd] ago|[A-Z][a-z]{2} \d+(, \d{4})?)$/);
+  assert.ok(await latest.locator('.dim').getAttribute('title'), 'the exact time on hover');
 });
 
 await test('reader: j lands on a reply\'s action row; l moves between its buttons; enter presses it', async p => {
