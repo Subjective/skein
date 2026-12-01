@@ -390,7 +390,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const laterSides = useMemo(() => {
     if (!tc.edit) return 0;
     const i = lg.events.findIndex(e => e.id === tc.edit!.event);
-    return S.threads.filter(x => x.side && x.parent?.id === th.id && lg.events.findIndex(e => e.id === x.parent!.at) > i).length;
+    return S.threads.filter(x => x.side && !x.archived && x.parent?.id === th.id && lg.events.findIndex(e => e.id === x.parent!.at) > i).length;
   }, [tc.edit, lg.events, th.id]);
 
   // ---- our / commands ----
@@ -412,6 +412,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   };
   const onCommand = (cmd: string, anchor: DOMRect) => {
     if (cmd === '/subagents') return subList(th, lg.events, anchor);
+    // /fork: the Fork button under the last reply. A running turn's reply isn't one to fork at yet
+    if (cmd === '/fork') { const at = lastText(); return void (running ? toast('Fork once this turn finishes') : at ? forkAt(th, at) : toast('Nothing to fork yet')); }
     if (cmd === '/side') return void sideFromDraft();
     if (cmd === '/sidechats') return chooseSide(th, anchor, lastText(), openSide);
     if (cmd === '/clear' || cmd === '/new') return void A.freshThread(th);
