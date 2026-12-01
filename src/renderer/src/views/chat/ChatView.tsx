@@ -20,7 +20,7 @@ import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
-import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
+import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
 import { QueueTray, type QueueTrayHandle } from './QueueTray';
 import { BgTray } from './BgTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
@@ -242,6 +242,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       if (!outgoing(tc.draft) && !tc.draft.images.length) { tc.draft = d; bump(); }
       toast(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { icon: 'terminal' });
     });
+    rememberQuotes(d);
     tc.draft = blank(); bump();
     saveDraft(key, '');
   };
@@ -382,7 +383,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const resend = () => {
     const ed = tc.edit; if (!ed) return;
     const text = outgoing(ed.draft); if (!text && !ed.draft.images.length) return;
-    rewindTo(th.id, ed.event);
+    rewindTo(th.id, ed.event); rememberQuotes(ed.draft);
     void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) });
     tc.edit = undefined; bump(); stick.current = true; composer.current?.focus(true);
   };

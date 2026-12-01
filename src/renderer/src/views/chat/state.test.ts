@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ThreadEvent } from '@shared/types';
-import { drop, incoming, log, mergeSnapshot, outgoing, QI, syncQuotes, TK, tokenOf, withIcons } from './state';
+import { drop, incoming, log, mergeSnapshot, outgoing, QI, rememberQuotes, syncQuotes, TK, tokenOf, withIcons } from './state';
 
 const history = vi.hoisted(() => ({ events: [] as ThreadEvent[] }));
 vi.mock('../../api', () => ({ api: { threads: { history: async () => history.events } } }));
@@ -44,6 +44,18 @@ describe('quote chips', () => {
     const two = { id: 'q2', text: 'line one\n\nline two', src: '' };
     expect(outgoing({ text: `see ${tokenOf(q)} and ${tokenOf(two)}`, images: [], quotes: [q, two] }))
       .toBe('see\n\n> Most of the time is spent in the profile\n\nand\n\n> line one\n>\n> line two');
+  });
+  it('a quote sent from this session points at its source again when edited back, and keeps it through a resend', () => {
+    const at = { id: 'q3', text: 'the cache is cold on first run', src: 'ev:t:e7', start: 12, len: 30 };
+    const d = { text: `${tokenOf(at)} why?`, images: [], quotes: [at] };
+    expect(incoming(outgoing(d)).quotes[0]).toMatchObject({ src: '' });   // not sent yet: nothing known
+    rememberQuotes(d);
+    const back = incoming(outgoing(d));
+    expect(back.quotes[0]).toMatchObject({ text: at.text, src: 'ev:t:e7', start: 12, len: 30 });
+    rememberQuotes({ ...back, images: [] });
+    expect(incoming(outgoing({ ...back, images: [] })).quotes[0]).toMatchObject({ src: 'ev:t:e7', start: 12, len: 30 });
+    // a block quote typed by hand, never a chip, has no source
+    expect(incoming('> something else').quotes[0].src).toBe('');
   });
   it('a chip with no quote sends its own words', () => {
     expect(outgoing({ text: `${tokenOf(q)} why?`, images: [], quotes: [] })).toBe('“Most of the time is spent in the profile” why?');

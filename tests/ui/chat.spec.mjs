@@ -2332,7 +2332,7 @@ await test('quote chip: removed from the keyboard, icon and all (x in NORMAL, d 
   assert.ok((await composer(p).inputValue()).endsWith('why'));
 });
 
-await test('quote chip: sent, it shows as a quote and its source stops lighting up; edited, it is a chip again', async p => {
+await test('quote chip: sent, it shows as a quote and its source stops lighting up; edited, it is a chip again that points at its source', async p => {
   await quoteFirst(p);
   const hl = () => p.evaluate(() => CSS.highlights.get('note')?.size ?? 0);
   assert.equal(await hl(), 1, 'the source lights up while the quote waits');
@@ -2348,6 +2348,19 @@ await test('quote chip: sent, it shows as a quote and its source stops lighting 
   await box.waitFor();
   assert.equal(await box.locator('.tok').count(), 1, 'the edit box has the quote as a chip');
   assert.ok((await box.inputValue()).endsWith('why?'));
+  await settle(p);
+  assert.equal(await hl(), 1, 'in the edit box the quote lights up its source again');
+  const tok = await box.locator('.tok').boundingBox();
+  await p.mouse.move(tok.x + tok.width / 2, tok.y + tok.height / 2);
+  await p.waitForFunction(() => (CSS.highlights.get('note-hot')?.size ?? 0) === 1);   // hovered: its source is the bright one
+  await box.press('Enter');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit'));
+  await settle(p);
+  assert.equal(await hl(), 0, 'resent, the source is no longer lit');
+  await p.locator('.pane.focus .m-user', { hasText: 'why?' }).locator('p', { hasText: 'why?' }).click();
+  await box.waitFor();
+  await settle(p);
+  assert.equal(await hl(), 1, 'edited again after a resend, it still points at its source');
 });
 
 await test('quote chip: Add to Chat with the edit box open goes into the edit box; sent, its source stops lighting up', async p => {

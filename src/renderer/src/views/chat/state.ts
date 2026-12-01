@@ -146,8 +146,16 @@ export function outgoing(d: Draft): string {
   const rest = d.text.slice(last);
   return (out + (lead ? rest.replace(/^\s+/, '') : rest)).trim();
 }
-/** A sent message back in the edit box: each Markdown block quote (outside code fences) is a chip again. `at` maps
- *  an offset in the message to one in the draft (inside a quote: just after its chip). */
+/** Where each sent quote came from, by its words, for the session: the harness keeps only the Markdown, so without
+ *  this a quote edited back into a chip would no longer point at (or light up) its source. */
+const sentFrom = new Map<string, Pick<Quote, 'src' | 'start' | 'len'>>();
+/** Remember the sources of a draft's quotes as it is sent. */
+export function rememberQuotes(d: Draft) {
+  for (const q of d.quotes) if (q.src) sentFrom.set(q.text.trim(), { src: q.src, start: q.start, len: q.len });
+}
+/** A sent message back in the edit box: each Markdown block quote (outside code fences) is a chip again, pointing at
+ *  its source when it was sent from this session. `at` maps an offset in the message to one in the draft (inside a
+ *  quote: just after its chip). */
 export function incoming(msg: string): { text: string; quotes: Quote[]; at: (n: number) => number } {
   const lines = msg.split('\n'), quotes: Quote[] = [], marks: { a: number; z: number; b: number; e: number }[] = [];
   let text = '', pos = 0, fence = false;
@@ -156,7 +164,8 @@ export function incoming(msg: string): { text: string; quotes: Quote[]; at: (n: 
     if (fence || !lines[i].startsWith('>')) { text += lines[i] + (i < lines.length - 1 ? '\n' : ''); pos += lines[i].length + 1; i++; continue; }
     const a = pos, b = text.length, body: string[] = [];
     while (i < lines.length && lines[i].startsWith('>')) { body.push(lines[i].replace(/^>\s?/, '')); pos += lines[i].length + 1; i++; }
-    const q: Quote = { id: `sent${quotes.length}`, text: body.join('\n').trim(), src: '' };
+    const words = body.join('\n').trim();
+    const q: Quote = { id: `sent${quotes.length}`, text: words, src: '', ...sentFrom.get(words) };
     quotes.push(q);
     text += tokenOf(q) + (i < lines.length ? '\n' : '');
     marks.push({ a, z: pos, b, e: text.length });
