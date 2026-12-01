@@ -47,6 +47,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - Mouse and focus reports must never reach a program as typed text. Skein's remote tmux waits 50 ms for the rest
   of an escape sequence (escape-time; at 0 a report split over ssh was typed as text). When a program exits or its
   link drops, the view turns mouse, focus and paste reporting off, so nothing is typed into the next reader.
+  Wheel and hover reports to a program that asked for the mouse are paced by its redraws (`terminal/mouse.ts`):
+  a few in flight at a time, so a flick never piles up behind a slow redraw or an ssh round trip.
 - A TUI's terminal title drives the thread: a spinner glyph means running, the rest becomes the title.
   The bell, OSC 9 and OSC 777 mark the thread as waiting and post a desktop notification when it isn't on screen.
 - File search (`mod-p`) searches the focused tab's folder with `git ls-files` (a capped walk outside a repo).
