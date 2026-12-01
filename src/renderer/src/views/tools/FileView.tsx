@@ -194,7 +194,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const onEdit = (x: string) => { if (x === doc.disk) bufs.delete(key); else bufs.set(key, x); update(); };
 
   // / ? n N: the shared reader search (ui/search.tsx) over the file's lines; matches are painted with `hit`
-  v.reader = {
+  if (!drawn) v.reader = {
     items: () => lines,
     at: () => { const i = curLine(); return { i, o: (ed.current?.pos() ?? 0) - starts[i] }; },
     go: h => { const pos = Math.min(starts[h.i] + h.o, text.length); inEditor(e => e.at(pos)); },
@@ -323,13 +323,13 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
         {isMd && <Seg text label="Preview or source" value={preview ? 'preview' : 'source'} onChange={x => { v.md = x; update(); }}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
         {ms && <MediaHead m={ms} kind={media!} />}
-        {!drawn && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
+        {(!drawn || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
         <IconButton data-k="more" icon="dots" small label="More actions" onClick={e => openFileMenu(t, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
       <div className={cx('cbody', side.show && 'tree')}>
         <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick}>
-          {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} folder={folder} />
+          {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)} />
             : doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>

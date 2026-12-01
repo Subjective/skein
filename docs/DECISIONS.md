@@ -145,6 +145,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 
 ## Design decisions that are settled
 
+- **Images and PDFs in the file view** (2026-12-01): bytes over `fs.readBytes` (base64 over SSH, 50 MB cap). Images fit the
+  pane and never upscale; no size or dimensions in the header (Josh). PDFs draw with pdf.js, not Chromium's viewer, so
+  they take Skein's keys, look and search; pdf.js's data files ship via `scripts/pdfjs-assets.mjs`. A pinch zooms the DOM
+  directly and redraws pages once it settles. Inside an image or PDF, `-` zooms out rather than opening the folder.
+
 - **Look:** Codex and Cursor are the reference. Minimal, icons over text, hairline borders, colour only for status.
 - **Words:** "Thread", never "session". A "workspace" is a whole layout per project (tmux's session).
 - **Layout:** no top bar and no global mode. Arbitrary nested splits; every pane is a tab group; any tab can
