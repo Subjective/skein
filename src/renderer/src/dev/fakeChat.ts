@@ -41,6 +41,8 @@ export const histories: Record<string, ThreadEvent[]> = {
     { t: 'worked', id: id(), ms: 130_000 },
     user('Add a regression test too.'),
     tool('Bash', 'pnpm test sessions', { out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
+    { t: 'tool', id: 'bgrow0', name: 'Bash', arg: 'pnpm build', status: 'done', bg: 'bg4', out: 'Command running in background with ID: bg4' },
+    { t: 'tool', id: 'bgrow1', name: 'Bash', arg: 'pnpm dev', status: 'done', bg: 'bg1', out: 'Command running in background with ID: bg1' },
     { t: 'sub', id: 'g1', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', events: [
       tool('Grep', 'lastActive', { meta: '6 matches' }), tool('Read', 'sessions/store.ts', { meta: '140 lines' }),
       text('Three callers: `restore()`, `touch()` and the export job. Only `restore()` reads before the flush.')] },

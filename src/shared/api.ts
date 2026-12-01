@@ -192,6 +192,10 @@ export interface SkeinApi {
     editQueued(thread: string, id: string, text: string): Promise<void>;
     orderQueue(thread: string, ids: string[]): Promise<void>;
     resumeQueue(thread: string): Promise<void>;
+    /** Background tasks (ThreadMeta.tasks): stop a running one, or clear an ended one from the tray. PREVIEW: only the
+     *  sample data answers these yet. */
+    stopTask?(thread: string, id: string): Promise<void>;
+    dismissTask?(thread: string, id: string): Promise<void>;
     /** An info command's answer ('/status', '/context'), for the popup over the composer; kept out of the
      *  transcript. Rejects with the reason when the harness can't answer it. */
     info(thread: string, cmd: string): Promise<CommandInfo>;

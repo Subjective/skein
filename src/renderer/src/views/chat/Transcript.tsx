@@ -11,6 +11,7 @@ import type { IconName } from '../../ui/icons';
 import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
 import { harnessName } from '../../shell/meta';
 import { Markdown } from './markdown';
+import { taskMeta } from './BgTray';
 import { MOTION, reduced } from '../../ui/motion';
 import { INSTALL } from './options';
 import { answer, pending, plain } from './state';
@@ -140,7 +141,11 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
-  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={e.status} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={e.meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+  // started in the background: the row runs as long as its task, tagged, and says how it ended
+  const task = e.bg ? c.thread.tasks?.find(x => x.id === e.bg) : undefined;
+  const status = task ? (task.status === 'running' ? 'running' : task.status === 'failed' ? 'failed' : 'done') : e.status;
+  const meta = task ? <><span className="bgtag" title="Runs in the background · see the tray over the composer">background</span>{task.status !== 'running' && <> {taskMeta(task)}</>}</> : e.meta;
+  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={status} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
 }
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */

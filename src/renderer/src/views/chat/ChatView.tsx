@@ -22,6 +22,7 @@ import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Tran
 import { DENSITY, DENSITY_NAME } from './options';
 import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
 import { QueueTray, type QueueTrayHandle } from './QueueTray';
+import { BgTray } from './BgTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
@@ -552,6 +553,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           </div>
         ) : locked ? null : (
           <>
+          {!!th.tasks?.length && t.kind !== 'sub' && <BgTray tasks={th.tasks} defaultOpen={new URLSearchParams(location.search).has('bgopen')}
+            onStop={id => void api.chat.stopTask?.(th.id, id)} onDismiss={id => void api.chat.dismissTask?.(th.id, id)} />}
           <QueueTray ref={tray} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
