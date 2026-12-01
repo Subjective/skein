@@ -27,7 +27,7 @@ import { LangBadge } from './code';
 import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
 import { registerHooks } from './hooks';
-import { numbersOn, openFileMenu, registerFile, wrapOn } from './fileactions';
+import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, wrapOn } from './fileactions';
 import { diffLines, toHunks } from './linediff';
 import { linkTarget, slugger, type LinkTarget } from './mdlinks';
 import { fileNav, openFile, readText, splitClick, splitKey } from './open';
@@ -188,6 +188,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     dirty: () => dirty, discard: () => { bufs.delete(key); update(); }, canDiff: () => doc.base != null, diff: () => !!v.diff,
     setDiff: on => { v.diff = on; if (on && isMd) v.md = 'source'; update(); },
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
+    kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
   }));
   // a mouse selection is VISUAL with the Add to Chat bar (VIM-MODEL rule 10); it goes when VISUAL does
   const tsel = useToolSel(t, () => {});
@@ -329,7 +330,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
       </header>
       <div className={cx('cbody', side.show && 'tree')}>
         <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick}>
-          {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)} />
+          {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)}
+              onCopy={() => fileAction('copyimage', t)} onMenu={at => openCopyMenu(t, at)} />
             : doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>

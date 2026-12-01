@@ -1,6 +1,9 @@
 // The implementation of SkeinApi: thin glue from IPC to the core modules. No Electron imports here except
 // through the `shell` argument, so the same object could sit behind another transport.
 import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import type { SkeinApi } from '../shared/api';
 import { bundledCommands } from '../shared/commands';
 import { bundledOptions, SettingsNotices } from '../shared/models';
@@ -39,6 +42,8 @@ export interface ShellHooks {
   openExternal(url: string): Promise<void>;
   /** Show a local file in the system's file manager. */
   reveal(path: string): void;
+  /** Put a local file on the system clipboard as a file. */
+  copyFile(path: string): Promise<void>;
   /** Open a local file in its default app: '' when it opened, else the error. */
   openPath(path: string): Promise<string>;
   notify(title: string, body: string, thread?: string): void;
@@ -194,6 +199,16 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       write: (m, p, text) => files.write(M(m), p, text),
       resolve: (m, p) => files.resolve(M(m), p),
       find: (m, d) => files.find(M(m), d),
+      copyFile: async (m, p) => {
+        if (!M(m).ssh) return shell.copyFile(files.expandLocal(p));
+        // the clipboard holds a path, so a remote file needs a copy here that outlives the paste: kept until the next
+        const dir = join(tmpdir(), 'skein-copy');
+        await rm(dir, { recursive: true, force: true });
+        const local = join(dir, randomUUID(), basename(p));
+        await mkdir(dirname(local), { recursive: true });
+        await writeFile(local, await files.readBytes(M(m), p));
+        return shell.copyFile(local);
+      },
     },
     threads: {
       list: async () => threads.list(),

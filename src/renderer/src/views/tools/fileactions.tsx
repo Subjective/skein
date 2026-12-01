@@ -1,6 +1,8 @@
 // The open file's ⋯ menu: Cursor's, trimmed to what Skein does (Josh, 2026-11-21). The same actions are ex commands
-// (:reveal, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in ctrl-k, so every one is
-// reachable without the mouse. Line numbers and word wrap are settings (every file); the diff view is per tab.
+// (:reveal, :copyfile, :copyimage, :copypdf, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
+// ctrl-k, so every one is reachable without the mouse. A file shows one copy row, for what is on screen: an SVG's
+// Preview copies the image, its Source the contents (Josh, 2026-12-01). Copying works the same on a remote file: the
+// view already holds the text or the image's bytes, and Copy PDF fetches a remote PDF to a temp file to put it there. Line numbers and word wrap are settings (every file); the diff view is per tab.
 import { useMemo } from 'react';
 import { api } from '../../api';
 import { yank } from '../../input/register';
@@ -12,10 +14,11 @@ import { cx } from '../../ui/primitives';
 import { baseName } from './highlight';
 import { tabHook } from './hooks';
 import { kb } from '../../input/platform';
+import { copyImage, type MediaKind } from './MediaView';
 import { ctxOf, join } from './repo';
 
-export type FileAction = 'save' | 'discard' | 'reveal' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
-export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
+export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copypdf' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
+export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copypdf', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
 
 /** What an open file view tells the menu (FileView registers it while mounted). */
 export interface FileLive {
@@ -27,6 +30,12 @@ export interface FileLive {
   setDiff(on: boolean): void;
   /** The repository root and the file's path in it, when the file is in one. */
   repo(): { root: string; rel: string } | null;
+  /** What the file is (null while it opens): text, binary, or an image / SVG / PDF the view draws. */
+  kind(): 'text' | 'binary' | MediaKind | null;
+  /** The text as shown, unsaved edits included (an SVG's source). */
+  text(): string;
+  /** The image is on screen (not an SVG's source), so y and mod-c copy it. */
+  drawn(): boolean;
 }
 const live = new Map<string, FileLive>();
 export const registerFile = (tabId: string, f: FileLive) => { live.set(tabId, f); return () => { if (live.get(tabId) === f) live.delete(tabId); }; };
@@ -39,6 +48,15 @@ const revealLabel = () => (S.info.platform === 'mac' ? 'Reveal in Finder' : S.in
 const sw = (on: boolean) => <span className={cx('sw', on && 'on')} aria-hidden="true" />;
 const sep = (): MenuItem<FileAction> => ({ head: true, label: '', block: <i className="msep" /> });
 const isToggle = (a?: FileAction) => a === 'diffview' || a === 'numbers' || a === 'wrap';
+const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The copy row, for what is on screen: an image (an SVG's Preview), the PDF as a file, or the contents (an SVG's Source). */
+function copyItems(f: FileLive | undefined): MenuItem<FileAction>[] {
+  const k = f?.kind();
+  if (k === 'pdf') return [{ label: 'Copy PDF', data: 'copypdf' }];
+  if (k === 'image' || (k === 'svg' && f!.drawn())) return [{ label: 'Copy image', kbd: 'y', data: 'copyimage' }];
+  return [{ label: 'Copy contents', dis: k !== 'text' && k !== 'svg', hint: k === 'binary' ? 'Binary file' : k ? undefined : 'Opening', data: 'copyfile' }];
+}
 
 /** The menu's rows for a file tab, in Cursor's order. Save and Discard show only with unsaved edits. */
 export function fileItems(t: Tab): MenuItem<FileAction>[] {
@@ -47,6 +65,7 @@ export function fileItems(t: Tab): MenuItem<FileAction>[] {
     // unsaved edits: Save (also :w and mod-s) and Discard, as in Cursor; the header has no Save button
     ...(f?.dirty() ? [{ label: 'Save', kbd: kb('mod-s'), data: 'save' as const }, { label: 'Discard changes', data: 'discard' as const }, sep()] : []),
     { label: revealLabel(), dis: remote, hint: remote ? 'Not on this computer' : undefined, data: 'reveal' },
+    ...copyItems(f),
     { label: 'Copy relative path', data: 'copypath' },
     { label: 'Copy remote URL', dis: !inRepo, hint: inRepo ? undefined : 'Not in a repository', data: 'copyurl' },
     sep(),
@@ -73,6 +92,27 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
       if (machine(ctx.machine)?.ssh) { toast(`${baseName(path)} is on ${machine(ctx.machine)?.name}, not this computer`, { icon: 'host' }); break; }
       void api.app.reveal(join(ctx.dir, path)).catch(e => toast(`Couldn't reveal it: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
       break;
+    case 'copyfile': {
+      const k = f.kind();
+      if (k !== 'text' && k !== 'svg') { toast(k === 'binary' ? 'A binary file has no text to copy' : k ? 'This file has no text contents' : 'The file is still opening'); break; }
+      yank(f.text()); toast(<>Copied the contents of <b>{baseName(path)}</b></>, { icon: 'copy' });
+      break;
+    }
+    case 'copypdf':
+      if (f.kind() !== 'pdf') { toast('This file is not a PDF'); break; }
+      // the file itself, so it pastes as an attachment (into Finder, File Explorer, Slack, mail)
+      void api.fs.copyFile(ctx.machine, join(ctx.dir, path)).then(
+        () => toast(<>Copied <b>{baseName(path)}</b></>, { icon: 'copy' }),
+        e => toast(`Couldn't copy the PDF: ${err(e)}`, { icon: 'alert' }));
+      break;
+    case 'copyimage': {
+      const k = f.kind();
+      if (k !== 'image' && k !== 'svg') { toast('This file is not an image'); break; }
+      void copyImage(t.id, k === 'svg' ? f.text() : undefined).then(
+        () => toast(<>Copied <b>{baseName(path)}</b> as an image</>, { icon: 'copy' }),
+        e => toast(`Couldn't copy the image: ${err(e)}`, { icon: 'alert' }));
+      break;
+    }
     case 'copypath': yank(path); toast(<>Copied <b>{path}</b></>, { icon: 'copy' }); break;
     case 'copyurl': {
       const r = f.repo();
@@ -87,6 +127,13 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
     case 'wrap': void setSetting({ fileWrap: !wrapOn() }); break;
   }
   return true;
+}
+
+/** The menu a right-click on an image opens, at the pointer: its copy rows. */
+export function openCopyMenu(t: Tab, at: DOMRect) {
+  const items = copyItems(live.get(t.id));
+  openLayer(close => <Menu<FileAction> anchor={at} place="bottom-start" width={200} className="file-menu" items={items} onClose={close}
+    onPick={it => { if (it.data) fileAction(it.data, t); }} />);
 }
 
 /** The ⋯ menu, under its button. It redraws as its toggles change; they keep it open. */
