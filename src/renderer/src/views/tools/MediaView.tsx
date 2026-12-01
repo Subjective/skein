@@ -81,14 +81,6 @@ export async function copyImage(tabId: string, svg?: string): Promise<void> {
   } finally { if (url !== m?.url) URL.revokeObjectURL(url); }
 }
 
-/** A PDF's text, every page (the pages search has not read yet are read now). */
-export async function pdfText(tabId: string): Promise<string> {
-  const m = state.get(tabId), pdf = m?.pdf;
-  if (!pdf) throw new Error('The PDF is still opening');
-  const out: string[] = [];
-  for (let i = 1; i <= pdf.numPages; i++) out.push((m.texts?.[i - 1] ?? await pageText(pdf, i)).text.trimEnd());
-  return out.join('\n\n');
-}
 async function pageText(pdf: PDFDocumentProxy, n: number): Promise<PageText> {
   const tc = await (await pdf.getPage(n)).getTextContent();
   const strs: string[] = [], starts: number[] = []; let text = '';

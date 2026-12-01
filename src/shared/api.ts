@@ -161,6 +161,9 @@ export interface SkeinApi {
     resolve(machine: string, path: string): Promise<string>;
     /** Every file under dir, relative to it (git's list when it is a repo; capped). For file search. */
     find(machine: string, dir: string): Promise<string[]>;
+    /** Put a file on the system clipboard as a file, so it pastes into Finder, File Explorer or a chat app. A remote
+     *  one is fetched into a temp folder on this computer first (the last copy's folder is cleared). */
+    copyFile(machine: string, path: string): Promise<void>;
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
@@ -291,7 +294,7 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find'],
+  fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find', 'copyFile'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'info', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],

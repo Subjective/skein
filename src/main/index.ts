@@ -1,6 +1,7 @@
 // Electron shell: one window, our own menu (so no default accelerator swallows a Vim key, G3), IPC wiring.
 // Everything else lives in src/core and is reached through services.ts.
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, Notification, session, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,9 @@ let keptKeys = new Set<string>();
 const BROWSER_PARTITION = 'persist:skein-browser';
 const webUrl = (u: string) => /^https?:\/\//i.test(u);
 
+const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => new Promise<void>((ok, no) =>
+  execFile(cmd, args, { env, timeout: 15000, windowsHide: true }, (e, _o, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok())));
+
 const harnesses = createHarnesses();
 const { api, dispose } = createServices(store, {
   version: app.getVersion(),
@@ -31,6 +35,13 @@ const { api, dispose } = createServices(store, {
   openExternal: url => shell.openExternal(url),
   reveal: p => shell.showItemInFolder(p),
   openPath: p => shell.openPath(p),
+  copyFile: async p => {
+    // as the system's own file managers put a file there: a file URL on a Mac (Finder's «furl»), a file drop list on
+    // Windows (CF_HDROP, via PowerShell). The path goes as an argument / variable, never quoted.
+    if (process.platform === 'darwin') await run('osascript', ['-e', 'on run argv', '-e', 'set the clipboard to (POSIX file (item 1 of argv))', '-e', 'end run', p]);
+    else if (process.platform === 'win32') await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:SKEIN_CLIP'], { ...process.env, SKEIN_CLIP: p });
+    else throw new Error('copying a file is not supported on Linux');
+  },
   browserKeys: keys => { keptKeys = new Set(keys); },
   notify: (title, body, thread) => {
     if (!Notification.isSupported()) return;

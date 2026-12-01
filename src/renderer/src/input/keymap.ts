@@ -53,7 +53,7 @@ export const COMMANDS: Record<string, string> = {
   reveal: 'Reveal this file in Finder / File Explorer',
   copyfile: 'Copy this file\'s contents',
   copyimage: 'Copy this image (PNG on the clipboard)',
-  copytext: 'Copy this PDF\'s text, every page',
+  copypdf: 'Copy this PDF as a file, to paste elsewhere',
   copypath: 'Copy this file\'s relative path',
   copyurl: 'Copy this file\'s remote URL',
   diffview: 'Diff view: this file against its last commit',

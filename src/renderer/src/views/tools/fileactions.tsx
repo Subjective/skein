@@ -1,8 +1,8 @@
 // The open file's ⋯ menu: Cursor's, trimmed to what Skein does (Josh, 2026-11-21). The same actions are ex commands
-// (:reveal, :copyfile, :copyimage, :copytext, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
+// (:reveal, :copyfile, :copyimage, :copypdf, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
 // ctrl-k, so every one is reachable without the mouse. A file shows one copy row, for what is on screen: an SVG's
 // Preview copies the image, its Source the contents (Josh, 2026-12-01). Copying works the same on a remote file: the
-// view already holds the text, the image's bytes or the PDF, read over SSH when it opened. Line numbers and word wrap are settings (every file); the diff view is per tab.
+// view already holds the text or the image's bytes, and Copy PDF fetches a remote PDF to a temp file to put it there. Line numbers and word wrap are settings (every file); the diff view is per tab.
 import { useMemo } from 'react';
 import { api } from '../../api';
 import { yank } from '../../input/register';
@@ -14,11 +14,11 @@ import { cx } from '../../ui/primitives';
 import { baseName } from './highlight';
 import { tabHook } from './hooks';
 import { kb } from '../../input/platform';
-import { copyImage, pdfText, type MediaKind } from './MediaView';
+import { copyImage, type MediaKind } from './MediaView';
 import { ctxOf, join } from './repo';
 
-export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copytext' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
-export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copytext', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
+export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copypdf' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
+export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copypdf', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
 
 /** What an open file view tells the menu (FileView registers it while mounted). */
 export interface FileLive {
@@ -50,10 +50,10 @@ const sep = (): MenuItem<FileAction> => ({ head: true, label: '', block: <i clas
 const isToggle = (a?: FileAction) => a === 'diffview' || a === 'numbers' || a === 'wrap';
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The copy row, for what is on screen: an image (an SVG's Preview), a PDF's text, or the contents (an SVG's Source). */
+/** The copy row, for what is on screen: an image (an SVG's Preview), the PDF as a file, or the contents (an SVG's Source). */
 function copyItems(f: FileLive | undefined): MenuItem<FileAction>[] {
   const k = f?.kind();
-  if (k === 'pdf') return [{ label: 'Copy text', data: 'copytext' }];
+  if (k === 'pdf') return [{ label: 'Copy PDF', data: 'copypdf' }];
   if (k === 'image' || (k === 'svg' && f!.drawn())) return [{ label: 'Copy image', kbd: 'y', data: 'copyimage' }];
   return [{ label: 'Copy contents', dis: k !== 'text' && k !== 'svg', hint: k === 'binary' ? 'Binary file' : k ? undefined : 'Opening', data: 'copyfile' }];
 }
@@ -98,13 +98,13 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
       yank(f.text()); toast(<>Copied the contents of <b>{baseName(path)}</b></>, { icon: 'copy' });
       break;
     }
-    case 'copytext': {
+    case 'copypdf':
       if (f.kind() !== 'pdf') { toast('This file is not a PDF'); break; }
-      void pdfText(t.id).then(
-        x => { yank(x); toast(<>Copied the text of <b>{baseName(path)}</b></>, { icon: 'copy' }); },
-        e => toast(`Couldn't copy it: ${err(e)}`, { icon: 'alert' }));
+      // the file itself, so it pastes as an attachment (into Finder, File Explorer, Slack, mail)
+      void api.fs.copyFile(ctx.machine, join(ctx.dir, path)).then(
+        () => toast(<>Copied <b>{baseName(path)}</b></>, { icon: 'copy' }),
+        e => toast(`Couldn't copy the PDF: ${err(e)}`, { icon: 'alert' }));
       break;
-    }
     case 'copyimage': {
       const k = f.kind();
       if (k !== 'image' && k !== 'svg') { toast('This file is not an image'); break; }

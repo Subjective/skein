@@ -239,14 +239,12 @@ await test('copy: an SVG\'s Preview copies the image, its Source the contents', 
   assert.match(await reg(p), /^<svg/, 'the source');
 });
 
-await test('copy: a PDF\'s ⋯ menu copies the text of every page', async p => {
+await test('copy: a PDF\'s ⋯ menu copies the PDF itself, as a file', async p => {
   await open(p, 'store-design.pdf', '.textLayer span');
   await F(p).locator('[data-k=more]').click();
   const rs = await menuRows(p);
-  assert.ok(rs.includes('Copy text') && !rs.includes('Copy image'), 'Copy text, no image');
-  await fileMenu(p).getByText('Copy text').click();
-  await toastSays(p, /Copied the text of store-design\.pdf/);
-  const t = await reg(p);
-  assert.match(t, /Sessions are written/);
-  assert.equal(t.split('\n\n').length >= 4, true, 'all four pages');
+  assert.ok(rs.includes('Copy PDF') && !rs.includes('Copy image') && !rs.includes('Copy contents'), 'one row: Copy PDF');
+  await fileMenu(p).getByText('Copy PDF').click();
+  await toastSays(p, /Copied store-design\.pdf/);
+  assert.match(await p.evaluate(() => window.__copiedFile), /:.*\/docs\/store-design\.pdf$/, 'the file, on its machine');
 });
