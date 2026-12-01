@@ -78,14 +78,15 @@ export interface MenuProps<D = unknown> {
 }
 
 // The button that opened a menu shows it is open (aria-expanded: its caret turns, as in the mockup). Menus are
-// placed from a rect, so the trigger is the button last pressed whose box is that rect.
+// placed from a rect, so the trigger is the button last pressed whose box is that rect, or whose group's box is (a
+// split button's caret places its menu under the whole button).
 let pressed: HTMLElement | null = null;
 if (typeof document !== 'undefined') document.addEventListener('mousedown', e => { pressed = (e.target as Element)?.closest?.('button') ?? null; }, true);
 function triggerOf(r: DOMRect | null | undefined): HTMLElement | null {
   const b = pressed ?? (document.activeElement instanceof HTMLButtonElement ? document.activeElement : null);
   if (!r || !b || !b.isConnected) return null;
-  const q = b.getBoundingClientRect();
-  return Math.abs(q.left - r.left) < 1 && Math.abs(q.top - r.top) < 1 && Math.abs(q.width - r.width) < 1 ? b : null;
+  const at = (q: DOMRect) => Math.abs(q.left - r.left) < 1 && Math.abs(q.top - r.top) < 1 && Math.abs(q.width - r.width) < 1;
+  return at(b.getBoundingClientRect()) || (b.parentElement?.classList.contains('splitbtn') && at(b.parentElement.getBoundingClientRect())) ? b : null;
 }
 
 // The selection follows the pointer in every menu, the one cursor the keys move too (Josh, 2026-11-23). Only a
@@ -280,7 +281,11 @@ export function Menu<D>(p: MenuProps<D>) {
     setPos({ width: w, ...placeStyle(r, at) });
   }, [p.anchor, p.modal, p.place, p.width, items.length, q, p.filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a click outside closes
+  // a click outside closes. Listened for once, for the menu's life: a press that re-renders the app before it reaches
+  // the document (a pane taking focus on mousedown) used to re-run this with fresh props, and the listener, put back a
+  // tick later, missed the very press that should close it
+  const onClose = useRef(p.onClose);
+  onClose.current = p.onClose;
   useEffect(() => {
     if (p.modal) return;
     const h = (e: MouseEvent) => {
@@ -292,11 +297,11 @@ export function Menu<D>(p: MenuProps<D>) {
         document.addEventListener('click', eat, { capture: true, once: true });
         setTimeout(() => document.removeEventListener('click', eat, { capture: true }), 1000);
       }
-      p.onClose();
+      onClose.current();
     };
     const t = setTimeout(() => document.addEventListener('mousedown', h), 0);
     return () => { clearTimeout(t); document.removeEventListener('mousedown', h); };
-  }, [p]);
+  }, [p.modal]);
 
   const emptyText = typeof p.empty === 'function' ? p.empty(q) : p.empty;
   const shown = () => {   // the NORMAL field: text, the block cursor (or the VISUAL selection), placeholder when empty
