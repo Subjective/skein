@@ -1,8 +1,7 @@
 // Images and PDFs in the file view. The bytes come from the file's machine (over SSH as base64), up to MEDIA_CAP.
 // An image sits centred on the pane's own background, fitted when it is larger than the pane and never blown up past
 // 100% when it is smaller; a transparent one shows a faint checkerboard behind it. A PDF is drawn page by page with
-// pdf.js, so it takes the app's keys and look rather than Chromium's viewer. The header says what it is (pixels and
-// size, or the page) and holds the zoom: − / + and the percentage, which goes back to Fit.
+// pdf.js, so it takes the app's keys and look rather than Chromium's viewer. The header holds the zoom (and a PDF's page): − / + and the percentage, which goes back to Fit.
 // Keys: j k h l scroll, ctrl-d / ctrl-u half a page, gg / G the top and end, + - zoom, = fit, 0 actual size;
 // in a PDF J / K go to the next / previous page. Ctrl-wheel or a pinch zooms where the pointer is.
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -57,8 +56,7 @@ const loadErr = (e: unknown) => {
 export function MediaHead({ m, kind }: { m: Media; kind: MediaKind }) {
   const s = scaleOf(m), set = (z: Media['zoom']) => { m.zoom = z; update(); };
   const showZoom = !m.err && !m.loading && (kind !== 'svg' || m.svg === 'preview') && (m.url || m.pdf);
-  const meta = kind === 'pdf' ? (m.pages ? `Page ${m.page} of ${m.pages.length}` : '')
-    : m.w ? `${m.w} × ${m.h}${m.bytes ? ` · ${sizeText(m.bytes)}` : ''}` : '';
+  const meta = kind === 'pdf' && m.pages ? `Page ${m.page} of ${m.pages.length}` : '';
   return (<>
     {meta && <span className="media-meta">{meta}</span>}
     {kind === 'svg' && <Seg text label="Preview or source" value={m.svg} onChange={x => { m.svg = x; update(); }}
