@@ -51,6 +51,7 @@ export const COMMANDS: Record<string, string> = {
   filemenu: 'The open file\'s ⋯ menu',
   discard: 'Discard unsaved changes to this file',
   reveal: 'Reveal this file in Finder / File Explorer',
+  copyfile: 'Copy this file\'s contents',
   copyimage: 'Copy this image (PNG on the clipboard)',
   copytext: 'Copy this PDF\'s text, every page',
   copypath: 'Copy this file\'s relative path',

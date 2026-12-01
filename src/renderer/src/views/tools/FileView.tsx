@@ -188,7 +188,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     dirty: () => dirty, discard: () => { bufs.delete(key); update(); }, canDiff: () => doc.base != null, diff: () => !!v.diff,
     setDiff: on => { v.diff = on; if (on && isMd) v.md = 'source'; update(); },
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
-    kind: () => media, text: () => text, drawn: () => drawn,
+    kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
   }));
   // a mouse selection is VISUAL with the Add to Chat bar (VIM-MODEL rule 10); it goes when VISUAL does
   const tsel = useToolSel(t, () => {});
