@@ -7,10 +7,12 @@ import { join } from 'node:path';
 import type { Machine } from '../shared/types';
 import { sq, which } from './shell';
 
-/** Set once by services: the askpass environment for an ssh process, and who to tell when a link drops. */
-export const sshHooks: { env(machine: string): Record<string, string>; lost(machine: string): void } = {
+/** Set once by services: the askpass environment for an ssh process, who to tell when a link drops, and who to
+ *  tell when a command got through (the link works, whatever the machine's state says). */
+export const sshHooks: { env(machine: string): Record<string, string>; lost(machine: string): void; alive(machine: string): void } = {
   env: () => ({}),
   lost: () => {},
+  alive: () => {},
 };
 
 /** The OpenSSH client. On Windows it is an optional feature in System32\OpenSSH. */
@@ -52,7 +54,7 @@ export function spawnOn(m: Machine, cmd: string[], o: SpawnOptions & { cwd?: str
   const line = (o.posixCwd ? `cd ${o.posixCwd} && ` : '') + 'exec ' + cmd.map(sq).join(' ');
   const { cwd: _cwd, posixCwd: _p, ...rest } = o;
   const p = spawn(sshBin(), [...sshBase(m), loginWrap(line)], { ...rest, env: { ...sshEnv(m), ...(rest.env || {}) }, windowsHide: true });
-  p.on('exit', code => { if (code === LINK_FAILED) sshHooks.lost(m.id); });
+  p.on('exit', code => { if (code === LINK_FAILED) sshHooks.lost(m.id); else if (code !== null) sshHooks.alive(m.id); });
   return p;
 }
 
@@ -86,6 +88,7 @@ function collect(p: ChildProcess, o: { input?: string | Uint8Array; timeout?: nu
     p.on('close', code => {
       if (timer) clearTimeout(timer);
       if (m && code === LINK_FAILED && !spawnErr) sshHooks.lost(m.id);
+      else if (m && code !== null && !spawnErr) sshHooks.alive(m.id);
       resolve({ code: spawnErr ? -1 : code, stdout, stderr });
     });
     p.stdin?.on('error', () => {});

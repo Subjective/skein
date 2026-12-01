@@ -6,7 +6,10 @@ import { kb } from '../input/platform';
 import { tildify } from './meta';
 import * as A from '../state/actions';
 import { machine, thread, useApp, ws } from '../state/store';
-import { cx, Icon } from '../ui/primitives';
+import { cx, Dot, Icon } from '../ui/primitives';
+import { linkChip } from '../ui/LinkNote';
+import { api } from '../api';
+import { showAuth } from './AuthDialog';
 import { branchOf, useRepoLook } from '../views/tools/repo';
 import { openBranches } from './branches';
 import { moveHere } from './move';
@@ -25,6 +28,7 @@ export function StatusBar() {
   // the live branch; the thread's recorded one until the first look answers; none outside a repository
   const branch = branchOf(useRepoLook(m?.id, dir, th?.status), th?.branch);
   const movable = !!th && !th.side && !th.archived;
+  const link = linkChip(m);
   const where = <><Icon name={m?.ssh ? 'host' : 'laptop'} /><span className="mn">{m?.name}</span><span className="dim">{dir && tildify(m?.id, dir)}</span></>;
   return (
     <div id="status">
@@ -36,6 +40,9 @@ export function StatusBar() {
           {movable
             ? <button type="button" className="sb sb-loc" title={`Move this thread · ${kb(s.settings.leader)} m`} onClick={() => moveHere()}>{where}</button>
             : <span className="sb-loc">{where}</span>}
+          {link && m && <button type="button" className="sb sb-link" title={link.title} aria-label={link.title}
+            onClick={() => { if (m.link === 'auth' ? !showAuth(m.id) : m.link === 'down') void api.machines.connect(m.id); }}>
+            <Dot color={link.dot} pulse={link.pulse} /><span className="dim">{link.label}</span></button>}
           {branch && m && dir && <button type="button" className="sb sb-branch" title={`Switch or create a branch · ${kb(s.settings.leader)} g`}
             onClick={e => void openBranches({ machine: m.id, dir, anchor: e.currentTarget.getBoundingClientRect(), place: 'top-start' })}><Icon name="branch" /><span className="dim">{branch}</span></button>}
         </span>}

@@ -11,7 +11,7 @@ import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
 import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
-import { Button, cx, Dot, Icon, Spinner } from '../../ui/primitives';
+import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
 import { openMenu, openPalette, setSetting } from '../../shell/overlays';
@@ -535,7 +535,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // a field in this tab taking the focus takes the cursor too: the reader's goes (never two cursors)
   const onFocusIn = (e: React.FocusEvent) => { if ((e.target as Element).matches('textarea, input') && reader.on) reader.clear(); };
 
-  const m = machine(th.machine);
   const parent = th.side ? thread(th.parent?.id) : undefined;
   const anchorText = th.side && th.parent?.at ? (log(th.parent.id).events.find(e => e.id === th.parent!.at) as { text?: string } | undefined)?.text : undefined;
   return (
@@ -555,10 +554,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       </div>
       {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}
       <div className="compw"><div className="col">
-        {m?.ssh && m.link !== 'up' && (
-          <div className="link-note" role="status"><Dot color={m.link === 'down' ? 'red' : 'amber'} pulse={m.link !== 'down'} />
-            <span>{m.link === 'reconnecting' ? `Reconnecting to ${m.name}. The turn keeps running there.` : m.link === 'down' ? `${m.name} is offline${m.note ? ': ' + m.note : ''}` : m.link === 'auth' ? `${m.name} needs you to sign in` : `Connecting to ${m.name}`}</span></div>
-        )}
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />
             <span>{`${harnessName(th.harness)} is running this thread in another terminal`}</span><span className="sp" />
