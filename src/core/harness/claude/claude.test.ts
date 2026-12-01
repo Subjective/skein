@@ -525,3 +525,80 @@ describe('Claude subagents', () => {
     await expect(d.send({ text: 'hi', sub: 'tuA' })).rejects.toThrow(/Follow-ups aren't available/);
   });
 });
+
+// Shapes from Claude Code 2026-11 (SDK 0.3.329): a Bash call with run_in_background returns at once with
+// toolUseResult.backgroundTaskId; task_started / task_notification bracket the process, and the transcript keeps a
+// <task-notification> naming the tool call and how it ended.
+describe('Claude background processes', () => {
+  const bash = { type: 'tool_use', id: 'tuS', name: 'Bash', input: { command: 'pnpm dev', run_in_background: true } };
+  const launched = { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b12' };
+  const note = (status: string, summary: string) => `<task-notification>\n<task-id>b12</task-id>\n<tool-use-id>tuS</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`;
+
+  it('history: the row runs until its notification, which says how it ended (and is not shown itself)', () => {
+    const rows = [
+      user('u1', null, 'Start the dev server'),
+      asst('a1', 'u1', 'm1', bash),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'tuS', content: 'Command running in background with ID: b12' }], { toolUseResult: launched }),
+    ];
+    expect(parseClaudeTranscript(rows.join('\n')).events.find(e => e.id === 'tuS')).toMatchObject({ t: 'tool', status: 'running', bg: 'b12' });
+    const ended = [...rows, user('n1', 'r1', note('failed', 'Background command "pnpm dev" failed with exit code 1'))].join('\n');
+    const { events } = parseClaudeTranscript(ended);
+    expect(events.find(e => e.id === 'tuS')).toMatchObject({ status: 'failed', bg: 'b12', meta: 'exit 1' });
+    expect(events.filter(e => e.t === 'user')).toHaveLength(1);
+  });
+
+  it('live: lists it, reads its output, stops it; Stop spares it; a turn Claude starts by itself shows as one', async () => {
+    let wake!: () => void;
+    const later = new Promise<void>(r => (wake = r));
+    const sdk = fakeSdk(async function* (_m, _o, n) {
+      if (n > 0) { yield result(); return; }
+      yield { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [bash] }, parent_tool_use_id: null } as never;
+      yield { type: 'system', subtype: 'task_started', task_id: 'b12', tool_use_id: 'tuS', description: 'pnpm dev', task_type: 'local_bash', is_backgrounded: true } as never;
+      yield { type: 'user', uuid: 'r1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tuS', content: 'Command running in background with ID: b12' }] }, tool_use_result: launched, parent_tool_use_id: null } as never;
+      // a foreground test run that ctrl-b sends to the background
+      yield { type: 'system', subtype: 'task_started', task_id: 'b13', tool_use_id: 'tuT', description: 'pnpm test', task_type: 'local_bash', is_backgrounded: false } as never;
+      yield { type: 'system', subtype: 'task_updated', task_id: 'b13', patch: { is_backgrounded: true } } as never;
+      // housekeeping isn't listed
+      yield { type: 'system', subtype: 'task_started', task_id: 'w1', description: 'watch', task_type: 'monitor', is_backgrounded: true, ambient: true } as never;
+      yield result();
+      await later;
+      // it ended after the turn: Claude Code tells the model in a turn of its own
+      yield { type: 'system', subtype: 'task_notification', task_id: 'b12', tool_use_id: 'tuS', status: 'completed', output_file: '', summary: 'Background command "pnpm dev" completed (exit code 0)', usage: { total_tokens: 0, tool_uses: 0, duration_ms: 4000 } } as never;
+      yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'The server stopped.' }] }, parent_tool_use_id: null } as never;
+      yield result(2000);
+    });
+    const stopped: string[] = [];
+    const query: QueryFn = p => Object.assign(sdk.query(p), {
+      stopTask: async (id: string) => { stopped.push(id); },
+      getTaskOutput: async () => ({ output: '\x1b[32mready\x1b[0m in 300ms\n', total_bytes: 20_000, truncated: true }),
+    });
+    const h = fakeHost([{ id: 't1', sessionId: 's', dir: process.cwd() }]);
+    const d = new ClaudeDriver('t1', h.host, async () => query);
+    await d.send({ text: 'Start the dev server' });
+    await until(() => h.thread('t1').status === 'idle' && (h.thread('t1').tasks?.length ?? 0) === 2);
+    expect(sdk.calls[0].perTaskStopAffordance).toBe(true);
+    expect(h.thread('t1').tasks).toMatchObject([
+      { id: 'b12', kind: 'shell', label: 'pnpm dev', status: 'running', from: 'tuS' },
+      { id: 'b13', kind: 'shell', label: 'pnpm test', status: 'running', from: 'tuT' },
+    ]);
+    expect(h.view().find(e => e.id === 'tuS')).toMatchObject({ status: 'running', bg: 'b12' });
+    expect(await d.taskOutput('b12')).toEqual({ text: 'ready in 300ms\n', truncated: true });
+    await d.stopTask('b13');
+    expect(stopped).toEqual(['b13']);
+
+    const runs = h.statuses.filter(s => s === 'running').length;
+    wake();
+    await until(() => h.view().some(e => e.t === 'text' && e.text === 'The server stopped.') && h.thread('t1').status === 'idle');
+    expect(h.statuses.filter(s => s === 'running').length).toBe(runs + 1);
+    expect(h.thread('t1').tasks?.[0]).toMatchObject({ id: 'b12', status: 'done', exit: 0 });
+    expect(h.view().find(e => e.id === 'tuS')).toMatchObject({ status: 'done', meta: '4s' });
+    expect(h.view().filter(e => e.t === 'worked')).toHaveLength(2);
+
+    // an ended one can be dismissed; a running one can't; your next message clears the ended ones
+    await d.dismissTask('b13'); await d.dismissTask('b12');
+    expect(h.thread('t1').tasks?.map(t => t.id)).toEqual(['b13']);
+    // the process going away takes its background processes with it
+    await d.release();
+    expect(h.thread('t1').tasks).toMatchObject([{ id: 'b13', status: 'stopped' }]);
+  });
+});

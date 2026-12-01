@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatSend } from '../../../shared/api';
 import { EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
@@ -23,6 +23,7 @@ import type { QueuedSubmission } from './protocol/v2/QueuedSubmission';
 import type { ThreadItem } from './protocol/v2/ThreadItem';
 import type { UserInput } from './protocol/v2/UserInput';
 import { Rpc } from './rpc';
+import { TaskList } from '../tasks';
 
 type Params = Record<string, unknown> & { threadId?: string; conversationId?: string };
 type Window = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
@@ -211,6 +212,12 @@ export class CodexDriver implements ChatDriver {
   private resumed = new Set<string>();
   /** A sub-agent thread's running turn, which a follow-up steers. */
   private childTurn = new Map<string, string>();
+  /** Background terminals (ThreadMeta.tasks, by Codex's processId): commands still running when their turn ended. */
+  private tasks = new TaskList(tasks => this.host.update(this.id, { tasks }));
+  /** A command with a terminal of its own (unified exec): its item id to its processId, when it started, and the end of
+   *  what it printed. */
+  private execs = new Map<string, { pid: string; started: number; out: string }>();
+  private polling: ReturnType<typeof setInterval> | null = null;
 
   constructor(private id: string, private host: ChatHost, private servers: CodexServers) {}
 
@@ -241,6 +248,7 @@ export class CodexDriver implements ChatDriver {
     if (Object.keys(patch).length) this.host.update(this.id, patch);
 
     if (!(await this.ensure())) return;
+    this.tasks.clearEnded();
     const rpc = this.rpc!, threadId = this.t.sessionId!;
     // the app-server has no slash commands (Codex's TUI acts on them): these call what it has instead
     const cmd = !msg.retry && !msg.rewind && !msg.resume && !images?.length ? /^\/(compact|review|status)(?:\s+([\s\S]+))?$/.exec(text.trim()) : null;
@@ -595,12 +603,70 @@ export class CodexDriver implements ChatDriver {
 
   private onExit(reason: string) {
     this.loaded = false;
+    this.tasks.stopAll(); this.execs.clear(); this.poll(false);
     const wasRunning = !!this.turn;
     for (const [rid, p] of this.approvals) this.settle(rid, p, {}, 'Cancelled');
     this.turn = null;
     for (const it of this.items.values()) for (const e of itemEvents(it)) if ('status' in e && e.status === 'running') this.ev({ ...e, status: 'failed' } as ThreadEvent, true);
     this.items.clear();
     if (wasRunning || this.t.status === 'running') this.error(`Codex stopped: ${reason}`, errorKind(reason) === 'other' ? 'crash' : errorKind(reason));
+  }
+
+  // ---- background terminals (ThreadMeta.tasks) ----
+
+  /** A command with a terminal of its own. Returns true when the transcript has nothing more to show of it here. */
+  private exec(method: string, item: Extract<ThreadItem, { type: 'commandExecution' }>): boolean {
+    if (!item.processId) return false;
+    const x = this.execs.get(item.id);
+    if (method === 'item/started') { if (!x) this.execs.set(item.id, { pid: item.processId, started: Date.now(), out: '' }); return false; }
+    const task = x && this.tasks.get(x.pid);
+    if (!task || task.from !== item.id) { if (!task) this.execs.delete(item.id); return false; }
+    // it ended after its turn: the row and the tray say how
+    this.tasks.end(task.id, item.status === 'completed' && (item.exitCode ?? 0) === 0 ? 'done' : 'failed', item.exitCode ?? undefined);
+    for (const e of itemEvents(item)) this.ev({ ...e, bg: task.id } as ThreadEvent, true);
+    return true;
+  }
+
+  /** The turn ended: a command still running goes on as a background terminal (Codex's /ps lists it). */
+  private toBackground() {
+    for (const it of this.items.values()) {
+      if (it.type !== 'commandExecution' || it.status !== 'inProgress' || !it.processId) continue;
+      const x = this.execs.get(it.id) ?? { pid: it.processId, started: this.turnStarted || Date.now(), out: '' };
+      this.execs.set(it.id, x);
+      const step = commandStep(it);
+      this.tasks.add({ id: it.processId, kind: 'shell', label: tidy(step.arg, 200), status: 'running', started: x.started, from: it.id });
+      this.ev({ ...step, id: it.id, status: 'running', bg: it.processId, ...(x.out ? { out: x.out.slice(-6000) } : {}) }, true);
+    }
+    this.poll(this.tasks.running.length > 0);
+  }
+
+  /** While some run, ask Codex which are still alive: one that ended without a word from its item has ended. */
+  private poll(on: boolean) {
+    if (!on) { if (this.polling) clearInterval(this.polling); this.polling = null; return; }
+    if (this.polling) return;
+    this.polling = setInterval(() => {
+      const threadId = this.t.sessionId;
+      if (!this.rpc || !threadId || !this.tasks.running.length) return this.poll(false);
+      this.rpc.request<Record<string, unknown>>('thread/backgroundTerminals/list', { threadId }).then(r => {
+        const list = Object.values(r ?? {}).find(Array.isArray) as Record<string, unknown>[] | undefined;
+        if (!list) return;
+        const alive = new Set(list.flatMap(x => [x.processId, x.itemId].filter((v): v is string => typeof v === 'string')));
+        for (const t of this.tasks.running) if (!alive.has(t.id) && !(t.from && alive.has(t.from))) this.tasks.end(t.id, 'done');
+        if (!this.tasks.running.length) this.poll(false);
+      }, e => { log('codex', 'background terminals', e); this.poll(false); });
+    }, 5000);
+  }
+
+  async stopTask(id: string): Promise<void> {
+    const threadId = this.t.sessionId;
+    if (this.tasks.get(id)?.status !== 'running' || !this.rpc || !threadId) return;
+    await this.rpc.request('thread/backgroundTerminals/terminate', { threadId, processId: id });
+    this.tasks.end(id, 'stopped');
+  }
+  async dismissTask(id: string): Promise<void> { if (this.tasks.get(id)?.status !== 'running') this.tasks.dismiss(id); }
+  async taskOutput(id: string): Promise<TaskOutput> {
+    const from = this.tasks.get(id)?.from, x = from ? this.execs.get(from) : undefined;
+    return { text: x?.out ?? '' };
   }
 
   // ---- notifications ----
@@ -611,6 +677,7 @@ export class CodexDriver implements ChatDriver {
       case 'thread/queue/changed': void this.syncQueue(); return;
       case 'turn/completed': {
         this.flush.flush();
+        this.toBackground();
         const turn = p.turn as { id: string; status: string; error: Parameters<typeof turnError>[1] | null; durationMs: number | null };
         const ms = turn.durationMs ?? (this.turnStarted ? Date.now() - this.turnStarted : 0);
         if (turn.status === 'failed' && turn.error) this.ev(turnError('e-' + turn.id, turn.error));
@@ -624,6 +691,7 @@ export class CodexDriver implements ChatDriver {
       }
       case 'item/started': case 'item/completed': {
         const item = p.item as ThreadItem;
+        if (item.type === 'commandExecution' && this.exec(method, item)) return;
         if (p.turnId && item.type === 'userMessage') this.turnOfLive.set(item.clientId ?? item.id, String(p.turnId));
         if (item.type === 'userMessage' && item.clientId && this.sent.has(item.clientId)) return; // shown when sent
         if (!this.review.shows(item)) return;
@@ -635,7 +703,12 @@ export class CodexDriver implements ChatDriver {
       }
       case 'item/agentMessage/delta': return this.delta(String(p.itemId), 'text', String(p.delta ?? ''));
       case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': return this.delta(String(p.itemId), 'thinking', String(p.delta ?? ''));
-      case 'item/commandExecution/outputDelta': return this.delta(String(p.itemId), 'out', String(p.delta ?? ''));
+      case 'item/commandExecution/outputDelta': {
+        const x = this.execs.get(String(p.itemId));
+        if (x) x.out = (x.out + String(p.delta ?? '')).slice(-8192);
+        if (x && this.tasks.get(x.pid)) return;   // its turn has ended: only its tray row reads it
+        return this.delta(String(p.itemId), 'out', String(p.delta ?? ''));
+      }
       case 'turn/plan/updated': {
         const plan = (p.plan as { step: string; status: string }[]) ?? [];
         if (plan.length) this.ev({ t: 'todo', id: 'plan-' + p.turnId, items: plan.map(s => ({ text: s.step, done: s.status === 'completed' })) }, true);

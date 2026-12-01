@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { which } from '../../shell';
-import { fakeHost, until } from '../test/fakes';
+import { fakeHost, tick, until } from '../test/fakes';
 import { CodexDriver, CodexServers, launchAppServer, type Launch } from './driver';
 import { codexHistory, turnEvents } from './history';
 import { commandStep, INIT_PROMPT, itemEvents, unwrap } from './items';
@@ -438,5 +438,49 @@ describe('Codex slash commands', () => {
     expect(srv.got.length).toBe(n);
     expect(h.view().length).toBe(before);
     expect(h.thread('t1').status).toBe('idle');
+  });
+});
+
+// Codex 0.172's unified exec: a command runs in a terminal of its own (processId), and one still running when its
+// turn ends goes on as a background terminal (its TUI's /ps), stopped with thread/backgroundTerminals/terminate.
+describe('Codex background terminals', () => {
+  const cmd = (id: string, status: string, x: object = {}) => ({ type: 'commandExecution', id, command: "/bin/bash -lc 'pnpm dev'", cwd: '/p', processId: 'p-' + id, source: 'unifiedExecStartup', status, commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null, ...x });
+  const run = async () => {
+    const srv = fakeServer(method => (method === 'turn/start' ? { turn: { id: 'turn-1' } } : {}));
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'start the dev server and the tests' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c1', 'inProgress') });
+    srv.notify('item/commandExecution/outputDelta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'c1', delta: 'ready on :5173\n' });
+    // one that ends inside its turn is an ordinary command
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c2', 'inProgress', { command: 'ls' }) });
+    srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c2', 'completed', { command: 'ls', exitCode: 0 }) });
+    srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'completed', error: null, durationMs: 50 } });
+    await until(() => h.thread('t1').status === 'idle' && !!h.thread('t1').tasks);
+    return { srv, h, d };
+  };
+
+  it('lists a command still running when its turn ends, keeps reading its output, and stops it', async () => {
+    const { srv, h, d } = await run();
+    expect(h.thread('t1').tasks).toMatchObject([{ id: 'p-c1', kind: 'shell', label: 'pnpm dev', status: 'running', from: 'c1' }]);
+    expect(h.view().find(e => e.id === 'c1')).toMatchObject({ status: 'running', bg: 'p-c1' });
+    srv.notify('item/commandExecution/outputDelta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'c1', delta: 'hmr update\n' });
+    await tick(20);
+    expect((await d.taskOutput('p-c1')).text).toBe('ready on :5173\nhmr update\n');
+    await d.stopTask('p-c1');
+    expect(srv.got.at(-1)).toMatchObject({ method: 'thread/backgroundTerminals/terminate', params: { threadId: 'cx-1', processId: 'p-c1' } });
+    expect(h.thread('t1').tasks).toMatchObject([{ status: 'stopped' }]);
+    // your next message clears it
+    await d.send({ text: 'thanks' });
+    expect(h.thread('t1').tasks).toBeUndefined();
+  });
+
+  it('ends it when its item completes after the turn, with the exit code on the row and in the tray', async () => {
+    const { srv, h } = await run();
+    srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c1', 'failed', { exitCode: 2, durationMs: 9000 }) });
+    await until(() => h.thread('t1').tasks?.[0].status === 'failed');
+    expect(h.thread('t1').tasks?.[0]).toMatchObject({ exit: 2 });
+    expect(h.view().find(e => e.id === 'c1')).toMatchObject({ status: 'failed', bg: 'p-c1', meta: 'exit 2 · 9.0s' });
   });
 });

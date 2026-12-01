@@ -30,7 +30,8 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
-// background work (ThreadMeta.tasks): a dev server and a test watcher still running, a build that ended
+// background processes (ThreadMeta.tasks): a dev server, a test watcher and a subagent still running, a build that
+// ended; what each printed answers chat.taskOutput
 const devLog = `> skein@0.1.0 dev /Users/you/projects/skein
 > electron-vite dev
 
@@ -52,11 +53,16 @@ start electron app...
 [main] restored 8 threads, 3 panes
 11:42:07 [vite] hmr update /src/views/chat/ChatView.tsx
 11:42:31 [vite] hmr update /src/views/chat/Transcript.tsx`;
+const tails: Record<string, string> = {
+  bg1: devLog,
+  bg2: ' ✓ sessions/store.test.ts (12 tests) 41ms\n ✓ sessions/lock.test.ts (9 tests) 18ms\n\n Test Files  2 passed (2)\n      Tests  21 passed (21)\n\n Waiting for file changes...',
+  bg4: 'vite v6.3.5 building for production...\n✓ 412 modules transformed.\nbuilt in 4.12s',
+};
 Object.assign(threads[0], { tasks: [
-  { id: 'bg1', kind: 'shell', label: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1', tail: devLog },
-  { id: 'bg2', kind: 'shell', label: 'pnpm vitest --watch sessions', status: 'running', started: now - 96_000, tail: ' ✓ sessions/store.test.ts (12 tests) 41ms\n ✓ sessions/lock.test.ts (9 tests) 18ms\n\n Test Files  2 passed (2)\n      Tests  21 passed (21)\n\n Waiting for file changes...' },
-  { id: 'bg3', kind: 'agent', label: 'Explore: map every caller of restore()', status: 'running', started: now - 38_000 },
-  { id: 'bg4', kind: 'shell', label: 'pnpm build', status: 'done', exit: 0, started: now - 410_000, ended: now - 338_000, tail: 'built in 4.12s' },
+  { id: 'bg1', kind: 'shell', label: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1' },
+  { id: 'bg2', kind: 'shell', label: 'pnpm vitest --watch sessions', status: 'running', started: now - 96_000 },
+  { id: 'bg3', kind: 'agent', label: 'Test runner: Run the sessions suite and report failures', status: 'running', started: now - 42_000, from: 'g2' },
+  { id: 'bg4', kind: 'shell', label: 'pnpm build', status: 'done', started: now - 410_000, ended: now - 338_000, from: 'bgrow0' },
 ] });
 Object.assign(threads[0], { model: 'opus', effort: 'medium', perm: 'acceptEdits', ctx: 38, ctxTokens: { used: 76_400, max: 200_000, compactAt: 167_000, parts: [
   // Claude Code's breakdown (getContextUsage categories), adding up to `used`
@@ -173,6 +179,7 @@ export const fakeApi: SkeinBridge = {
       return chat.send(id, msg);
     },
     interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, info: chat.info,
+    taskOutput: async (_id, task) => ({ text: tails[task] ?? '' }),
     stopTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.map(x => (x.id === task ? { ...x, status: 'stopped' as const, ended: Date.now() } : x)) }); },
     dismissTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.filter(x => x.id !== task) }); },
   },

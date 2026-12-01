@@ -280,6 +280,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       editQueued: (id, q, text) => driver(id).editQueued(q, text),
       orderQueue: (id, ids) => driver(id).orderQueue(ids),
       resumeQueue: id => driver(id).resumeQueue(),
+      stopTask: async (id, task) => { await drivers.get(id)?.stopTask?.(task); },
+      dismissTask: async (id, task) => { await drivers.get(id)?.dismissTask?.(task); },
+      taskOutput: async (id, task) => (await drivers.get(id)?.taskOutput?.(task)) ?? { text: '' },
     },
     pty: {
       spawn: async spec => {

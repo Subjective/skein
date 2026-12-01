@@ -1302,21 +1302,23 @@ svg.fi { width: 14px; height: 14px; flex: none; display: block; overflow: visibl
 .dp-diff i.del { background: var(--del-bg); }
 .dp-diff i.short { width: 60%; }
 .dp-answer { margin-top: 2px; color: var(--fg); }
-/* background tasks (views/chat/BgTray): tucked under the composer's top edge like the queue, one line that opens to a row per task */
+/* background processes (views/chat/BgTray): tucked under the composer's top edge like the queue, one line that opens to a row each */
 .bgtray { position: relative; z-index: 0; margin: 0 16px -34px; padding: 3px 4px 29px; border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); animation: fadeUp .18s ease; }
 .bgtray + .comp { position: relative; z-index: 1; }
-.bgtray + .qtray { z-index: 1; margin-top: 0; }
+.bgtray + .qtray { z-index: 1; }
 .bghead { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px 0 10px; border-radius: 10px; color: var(--fg-3); font-size: 12.5px; text-align: left; transition: background var(--ease), color var(--ease); }
-.bghead:hover { background: var(--hover); color: var(--fg-2); }
+.bghead:hover, .bghead.cur { background: var(--hover); color: var(--fg-2); }
+.bgtray.kb .bghead.cur, .bgtray.kb .bgrow.cur { background: var(--active); }
 .bghead .spin { width: 12px; height: 12px; }
 .bghead svg.i { width: 13px; height: 13px; flex: none; }
 .bghead .bgn { flex: none; color: var(--fg-2); }
 .bgnames { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12px var(--mono); color: var(--fg-4); }
 .bghead .ch { transition: transform 200ms ease; }
+@media (prefers-reduced-motion: reduce) { .bghead .ch { transition: none; } }
 .bgtray.open .bghead .ch { transform: rotate(180deg); }
 .bgrows { max-height: 186px; overflow-y: auto; padding-top: 2px; }
 .bgrow { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 10px; color: var(--fg); font-size: 13px; transition: background var(--ease); }
-.bgrow:hover { background: var(--hover); }
+.bgrow:hover, .bgrow.cur { background: var(--hover); }
 .bgic { display: grid; place-items: center; flex: none; width: 15px; color: var(--fg-3); }
 .bgic svg.i { width: 14px; height: 14px; }
 .bgrow.done .bgic { color: var(--green); } .bgrow.failed .bgic { color: var(--red); }
@@ -1326,7 +1328,7 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 .bgline { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12px var(--mono); color: var(--fg-4); }
 .bgmeta { flex: none; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .bgact { display: inline-flex; gap: 2px; flex: none; opacity: 0; transition: opacity var(--ease); }
-.bgrow:hover .bgact { opacity: 1; }
+.bgrow:hover .bgact, .bgact.on { opacity: 1; }
 .bgact .ib { width: 24px; height: 24px; border-radius: 6px; }
 .bgact .ib svg.i { width: 14px; height: 14px; }
 /* a row a background task started: a quiet tag after its command */
@@ -1338,4 +1340,5 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 #task-output .ci-h svg.i { width: 14px; height: 14px; }
 #task-output .to-cmd { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12.5px var(--mono); }
 #task-output .to-meta { flex: none; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+#task-output .to-note { color: var(--fg-4); }
 #task-output .to-out { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 12px 12px; font: var(--mono-w) 12px/1.55 var(--mono); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; user-select: text; }

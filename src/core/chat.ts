@@ -5,7 +5,7 @@
 import type { ChatSend } from '../shared/api';
 import type { CommandInfo, HarnessCommands } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
-import type { Harness, Machine, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
+import type { Harness, Machine, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
 
 export interface ChatDriver {
@@ -24,6 +24,11 @@ export interface ChatDriver {
   /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
    *  the transcript. */
   info?(cmd: string): Promise<CommandInfo>;
+  /** Background processes (ThreadMeta.tasks): stop one, clear an ended one, read the end of its output. A harness
+   *  without them leaves these out. */
+  stopTask?(id: string): Promise<void>;
+  dismissTask?(id: string): Promise<void>;
+  taskOutput?(id: string): Promise<TaskOutput>;
   /** The thread's permission mode changed (ThreadMeta.perm): switch the live session to it now, in a running turn
    *  too, where the harness can. */
   modeChanged?(): Promise<void>;

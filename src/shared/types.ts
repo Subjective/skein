@@ -85,8 +85,9 @@ export interface ThreadMeta {
   queue?: Queued[];
   /** The queue waits: the turn was stopped, so nothing more starts until you resume (Codex's own behaviour). */
   queuePaused?: boolean;
-  /** Work that runs on after the call that started it: background shells, subagents and watchers (Claude Code's
-   *  task_* messages), Codex's background terminals. Live ones first; an ended one stays until the next turn ends. */
+  /** Background processes: work that runs on after the call that started it. Claude Code's background shells,
+   *  subagents and monitors (its task_* messages); Codex's background terminals. An ended one stays, saying how it
+   *  ended, until it's dismissed or your next message. Live only: nothing of it survives a restart. */
   tasks?: BgTask[];
 }
 
@@ -99,11 +100,12 @@ export interface BgTask {
   started: number;
   ended?: number;
   exit?: number;
-  /** The end of what it printed (Claude Code's get_task_output: its last 8 KiB; Codex: the output deltas). */
-  tail?: string;
   /** The tool row that started it. */
   from?: string;
 }
+
+/** The end of what a background process printed (Claude Code keeps its last 8 KiB). */
+export interface TaskOutput { text: string; truncated?: boolean }
 
 /** A queued message: its own id, the text and images it will send. */
 export interface Queued { id: string; text: string; images?: string[] }
