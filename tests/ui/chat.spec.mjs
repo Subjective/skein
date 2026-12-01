@@ -662,7 +662,13 @@ await test('side chat popup: the context ring in its composer and the timeline b
   const box = pop.locator('.compw .cm-content');
   await box.pressSequentially('And on Windows?');
   await box.press('Enter');
-  await pop.locator('.ticks button').nth(1).waitFor({ state: 'attached' });   // hidden while the popup is narrow
+  await pop.locator('.ticks button').nth(1).waitFor({ state: 'attached' });
+  // the narrow-width rule: away in a narrow popup, back once it is wide enough
+  await pop.locator('.ticks.away').waitFor({ state: 'attached' });
+  const g = await pop.locator('.rz-w').boundingBox();
+  await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await p.mouse.down();
+  await p.mouse.move(40, g.y + g.height / 2, { steps: 8 }); await p.mouse.up();
+  await pop.locator('.ticks:not(.away)').waitFor({ state: 'attached' });
 });
 
 await test('side chat links on one reply: h / l move the cursor between them; enter opens one', async p => {
