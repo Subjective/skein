@@ -34,6 +34,7 @@ import { fileNav, openFile, readText, splitClick, splitKey } from './open';
 import { ProjectTree, toggleDir, useLister, type TreeState } from './ProjectTree';
 import { ctxOf, join, refreshNow, useRepo, viewState } from './repo';
 import { nativeTarget, useSideTree, useSurface } from './surface';
+import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
 
 const resizeTree = dragEdge(TREE_EDGE);
@@ -71,6 +72,9 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const doc = docs.get(key) || { gen: -1 };
   const lang = langOf(path);
   const isMd = !!lang.md;
+  const media = mediaKind(path);
+  const ms = media ? mediaState(t.id, key) : null;
+  const drawn = !!ms && (media !== 'svg' || ms.svg === 'preview');   // the image or PDF is on screen, not text
   const text = bufs.get(key) ?? doc.disk ?? '';
   const dirty = bufs.has(key) && bufs.get(key) !== doc.disk;
   const ed = useRef<CodeEditorHandle>(null);
@@ -79,6 +83,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   // ---------- load the file, and its last committed text for the gutter ----------
   useEffect(() => {
     const d = docs.get(key);
+    if (media === 'image' || media === 'pdf') return;
     if (d && (d.gen === re.gen || d.loading)) return;
     const next: Doc = { ...(d || {}), gen: re.gen, loading: true };
     docs.set(key, next);
@@ -189,7 +194,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const onEdit = (x: string) => { if (x === doc.disk) bufs.delete(key); else bufs.set(key, x); update(); };
 
   // / ? n N: the shared reader search (ui/search.tsx) over the file's lines; matches are painted with `hit`
-  v.reader = {
+  if (!drawn) v.reader = {
     items: () => lines,
     at: () => { const i = curLine(); return { i, o: (ed.current?.pos() ?? 0) - starts[i] }; },
     go: h => { const pos = Math.min(starts[h.i] + h.o, text.length); inEditor(e => e.at(pos)); },
@@ -317,13 +322,15 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
         <span className="sp" />
         {isMd && <Seg text label="Preview or source" value={preview ? 'preview' : 'source'} onChange={x => { v.md = x; update(); }}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
-        <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />
+        {ms && <MediaHead m={ms} kind={media!} />}
+        {(!drawn || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
         <IconButton data-k="more" icon="dots" small label="More actions" onClick={e => openFileMenu(t, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
       <div className={cx('cbody', side.show && 'tree')}>
-        <div className={cx('tool-b', source && 'code')} data-read ref={body} onMouseDown={() => { if (!source) reader.own(); }} onMouseDownCapture={linkClick}>
-          {doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>
+        <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick}>
+          {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)} />
+            : doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>
             : <CodeEditor key={key} ref={ed} tabId={t.id} id={key} value={text} onChange={onEdit} path={path} marks={drows ? null : marks} diff={drows}
