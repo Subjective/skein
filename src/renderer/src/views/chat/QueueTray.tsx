@@ -1,11 +1,11 @@
 // Messages sent while a turn runs wait here, stacked on the composer's top edge, each for a turn of its own.
-// A row: its text, then Steer (send it into the running turn now), delete and ⋯ (edit, move to the top, open in a
-// side chat, what enter does while a turn runs). The pointer drags a row by its grip to reorder.
+// A row: its text, then Steer (send it into the running turn now), delete and edit. The pointer drags a row by its
+// grip to reorder.
 // Keys (a List, VIM-MODEL rule 16 for the row's buttons): k from the composer's first line lands on the last row;
 // j / k move, j past the last row goes back to the composer and k past the first reads the thread. On a row h / l move
 // a ring over its buttons and enter / space press the ringed one (Steer first); s steers, x / dd delete, e / i / c
-// edit in place (enter saves, esc twice keeps it as it was), K / J move it up / down, . opens ⋯, r resumes a paused queue.
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+// edit in place (enter saves, esc twice keeps it as it was), K / J move it up / down, r resumes a paused queue.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Queued } from '@shared/types';
 import { registerTab } from '../../input/surfaces';
 import { Button, cx, Icon, IconButton } from '../../ui/primitives';
@@ -29,12 +29,12 @@ export interface QueueTrayProps {
   onEdit(id: string, text: string): void;
   onOrder(ids: string[]): void;
   onResume(): void;
-  onMenu(id: string, anchor: DOMRect): void;
 }
 
-export interface QueueTrayHandle { edit(id: string): void }
+/** How much of the tray sits under the composer's top edge (.qtray's negative margin): a new tray grows from there. */
+const TUCK = 34;
 
-export const QueueTray = forwardRef<QueueTrayHandle, QueueTrayProps>(function QueueTray(p, handle) {
+export function QueueTray(p: QueueTrayProps) {
   const box = useRef<HTMLDivElement>(null);
   const [ring, setRing] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);
@@ -50,22 +50,34 @@ export const QueueTray = forwardRef<QueueTrayHandle, QueueTrayProps>(function Qu
     props.current.onOrder(ids);
   };
 
-  // the row with the keys stays in view; a new row slides up out of the composer
+  // the row with the keys stays in view
   useLayoutEffect(() => {
     if (p.cursor == null) return;
     box.current?.querySelectorAll<HTMLElement>('.qrow')[p.cursor]?.scrollIntoView({ block: 'nearest' });
   }, [p.cursor]);
+  // A new row slides up out of the composer: the tray's height eases from what it was (or from the part tucked under
+  // the composer) to its new height, and the tray clips its rows meanwhile. Moving the rows instead (a transform)
+  // overflowed the scrolling rows for a few frames, which flashed their scrollbar. Past the rows' max height the
+  // tray stops growing and the rows scroll to the new one instead.
   const seen = useRef(new Set(p.items.map(x => x.id)));
+  const was = useRef(0);
   useLayoutEffect(() => {
-    for (const el of box.current?.querySelectorAll<HTMLElement>('.qrow') ?? []) {
-      const id = el.dataset.id!; if (seen.current.has(id)) continue;
-      seen.current.add(id);
-      animate(el, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], MOTION.fast);
+    const el = box.current;
+    if (!el) { was.current = 0; return; }
+    const rows = el.querySelector<HTMLElement>('.qrows');
+    let fresh = false;
+    for (const r of rows?.querySelectorAll<HTMLElement>('.qrow') ?? []) {
+      if (seen.current.has(r.dataset.id!)) continue;
+      seen.current.add(r.dataset.id!); fresh = true;
+      animate(r, [{ opacity: 0 }, { opacity: 1 }], MOTION.base);
     }
-  }, [p.items]);
+    if (fresh && rows && p.cursor == null) rows.scrollTop = rows.scrollHeight;
+    const from = was.current || TUCK, to = el.offsetHeight;
+    was.current = to;
+    if (from !== to) animate(el, [{ height: `${from}px` }, { height: `${to}px` }], MOTION.base);
+  }, [p.items, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startEdit = (id: string) => { const i = props.current.items.findIndex(x => x.id === id); if (i >= 0) props.current.onCursor(i); setDraft(props.current.items.find(x => x.id === id)?.text ?? ''); setEditing(id); requestAnimationFrame(() => edit.current?.focus(true)); };
-  useImperativeHandle(handle, () => ({ edit: startEdit }));
   const saveEdit = () => {
     const id = editing, text = draft.trim();
     setEditing(null);
@@ -98,7 +110,6 @@ export const QueueTray = forwardRef<QueueTrayHandle, QueueTrayProps>(function Qu
           case 'e': case 'i': case 'a': case 'c': startEdit(it.id); return true;
           case 'K': if (i > 0) { order(i, i - 1); q.onCursor(i - 1); } return true;
           case 'J': if (i < q.items.length - 1) { order(i, i + 1); q.onCursor(i + 1); } return true;
-          case '.': { const b = btns().at(-1); if (b) q.onMenu(it.id, b.getBoundingClientRect()); return true; }
           case 'r': if (q.paused) { q.onResume(); return true; } return false;
           case 'esc': q.onLeaveDown(); return true;
           default: return false;
@@ -143,7 +154,7 @@ export const QueueTray = forwardRef<QueueTrayHandle, QueueTrayProps>(function Qu
                   <button type="button" className={cx('qsteer', cur && ring === 0 && 'rng')} title={p.running ? 'Send into the running turn now · s' : 'Send now · s'} onClick={() => p.onSteer(it.id)}>
                     <Icon name="steer" />{p.running ? 'Steer' : 'Send now'}</button>
                   <IconButton icon="trash" label="Delete" keys="x" className={cx(cur && ring === 1 && 'rng')} onClick={() => p.onDrop(it.id)} />
-                  <IconButton icon="dots" label="More" keys="." className={cx(cur && ring === 2 && 'rng')} onClick={e => p.onMenu(it.id, e.currentTarget.getBoundingClientRect())} />
+                  <IconButton icon="pencil" label="Edit" keys="e" className={cx(cur && ring === 2 && 'rng')} onClick={() => startEdit(it.id)} />
                 </span>
               )}
             </div>
@@ -152,4 +163,4 @@ export const QueueTray = forwardRef<QueueTrayHandle, QueueTrayProps>(function Qu
       </div>
     </div>
   );
-});
+}

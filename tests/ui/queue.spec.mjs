@@ -39,13 +39,15 @@ await test('mod-enter steers while a turn runs (into the transcript, not the que
 
 await test('setting: enter steers and mod-enter queues', async p => {
   await openChat(p, 'Fix session-restore race');
-  // the setting, through ⋯ > Turn off queueing (the same row as Settings, General)
-  await composer(p).fill('first'); await composer(p).press('Enter');
-  await rows(p).first().hover(); await rows(p).first().getByRole('button', { name: 'More' }).click();
-  await p.locator('.menu').getByText('Turn off queueing').click();
-  await p.waitForFunction(() => !document.querySelector('.menu'));
-  await rows(p).first().hover(); await rows(p).first().getByRole('button', { name: 'Delete' }).click();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qtray'));
+  // Settings, General: Messages during a turn
+  await composer(p).press('Escape'); await keys(p, 'Escape');
+  await p.keyboard.type(':'); await p.locator('.menu.cmd').waitFor();
+  await p.keyboard.type('settings'); await keys(p, 'Enter');
+  const row = p.locator('.settings .s-row').filter({ hasText: 'Messages during a turn' }).first();
+  await row.getByRole('button', { name: 'Steer', exact: true }).click();
+  await keys(p, 'Escape Escape');
+  await p.waitForFunction(() => !document.querySelector('.settings'));
+  await composer(p).click();
   await composer(p).fill('now'); await composer(p).press('Enter');
   await p.locator('.pane.focus .m-user', { hasText: 'now' }).waitFor();
   await composer(p).fill('later'); await composer(p).press(`${mod}+Enter`);
@@ -53,13 +55,15 @@ await test('setting: enter steers and mod-enter queues', async p => {
   assert.deepEqual(await texts(p), ['later']);
 });
 
-await test('hover shows Steer, delete and more; the buttons work', async p => {
+await test('hover shows Steer, delete and edit (no ⋯ menu); the buttons work', async p => {
   await queued(p);
   const r = rows(p).nth(1);
   assert.equal(await r.locator('.qact').evaluate(el => getComputedStyle(el).opacity), '0');
   await r.hover(); await settle(p, 200);
   assert.equal(await r.locator('.qact').evaluate(el => getComputedStyle(el).opacity), '1');
   assert.equal((await r.locator('.qsteer').innerText()).trim(), 'Steer');
+  assert.deepEqual(await r.locator('.qact .ib').evaluateAll(b => b.map(x => x.getAttribute('aria-label'))), ['Delete', 'Edit']);
+  assert.equal(await r.getByRole('button', { name: 'More' }).count(), 0);
   await r.getByRole('button', { name: 'Delete' }).click();
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
   assert.deepEqual(await texts(p), ['alpha', 'charlie']);
@@ -115,8 +119,12 @@ await test('keys: h / l ring the row buttons; enter presses the ringed one', asy
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('class').then(c => c.includes('qsteer')), true);
   await keys(p, 'l');
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Delete');
-  await keys(p, 'l l');
-  assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'More');
+  await keys(p, 'l l');   // the last button: Edit
+  assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Edit');
+  await keys(p, 'Enter');
+  assert.equal(await p.locator('.pane.focus .qrow.editing textarea').inputValue(), 'charlie');
+  await keys(p, 'Escape Escape');
+  await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
   await keys(p, 'h Enter');
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
@@ -156,40 +164,48 @@ await test('edit in place: e, type, enter saves; esc twice keeps it; double-clic
   assert.equal(await p.locator('.qrow.editing').count(), 0);
 });
 
-await test('more menu: . opens it, esc gives the keys back to the row; Move to top, Edit, Turn off queueing', async p => {
+await test('the Edit button edits in place; . opens no menu', async p => {
   await queued(p);
-  await composer(p).press('Escape');
-  await keys(p, 'k .');
-  const menu = p.locator('.menu');
-  await menu.waitFor();
-  const labels = await menu.innerText();
-  for (const l of ['Edit message', 'Move to top', 'Open in side chat', 'Turn off queueing']) assert.ok(labels.includes(l), l);
-  await keys(p, 'Escape');
-  assert.equal(await cur(p), 2);
-  await keys(p, '.');
-  await menu.getByText('Move to top').click();
-  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow .qtext')?.textContent === 'charlie');
-  assert.deepEqual(await texts(p), ['charlie', 'alpha', 'bravo']);
-  await rows(p).nth(1).hover(); await rows(p).nth(1).getByRole('button', { name: 'More' }).click();
-  await menu.getByText('Edit message').click();
-  await p.locator('.pane.focus .qrow.editing textarea').waitFor();
-  assert.equal(await p.locator('.pane.focus .qrow.editing textarea').inputValue(), 'alpha');
+  await rows(p).nth(1).hover(); await rows(p).nth(1).getByRole('button', { name: 'Edit' }).click();
+  const f = p.locator('.pane.focus .qrow.editing textarea');
+  await f.waitFor();
+  assert.equal(await f.inputValue(), 'bravo');
   await p.waitForFunction(() => document.querySelector('#status .vim')?.textContent === 'INSERT');
-  await keys(p, 'Escape Escape');
-  await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
-  await rows(p).nth(1).hover(); await rows(p).nth(1).getByRole('button', { name: 'More' }).click();
-  await menu.getByText('Turn off queueing').click();
-  await settle(p, 200);
-  await composer(p).fill('steered'); await composer(p).press('Enter');
-  await p.locator('.pane.focus .m-user', { hasText: 'steered' }).waitFor();
+  await p.keyboard.type(' two'); await p.keyboard.press('Enter');
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qtext')].some(x => x.textContent === 'bravo two'));
+  assert.equal(await cur(p), 1);
+  await keys(p, '.');
+  assert.equal(await p.locator('.menu').count(), 0);
 });
 
-await test('open in side chat: the message leaves the queue and is sent there', async p => {
-  await queued(p, 1);
-  await rows(p).first().hover(); await rows(p).first().getByRole('button', { name: 'More' }).click();
-  await p.locator('.menu').getByText('Open in side chat').click();
-  await p.locator('.m-user', { hasText: 'alpha' }).first().waitFor();
-  await p.waitForFunction(() => !document.querySelector('.qtray'));
+await test('queueing a row grows the tray without overflowing it (no scrollbar flash); past its max height the new row scrolls into sight', async p => {
+  await openChat(p, 'Fix session-restore race');
+  // every frame for a while after each send: the rows never overflow until there are more than fit
+  const watch = () => p.evaluate(() => new Promise(res => {
+    const seen = []; const t0 = performance.now();
+    const tick = () => {
+      const r = document.querySelector('.pane.focus .qrows');
+      if (r) seen.push({ over: r.scrollHeight > r.clientHeight, n: r.querySelectorAll('.qrow').length, h: document.querySelector('.pane.focus .qtray').offsetHeight });
+      if (performance.now() - t0 < 400) requestAnimationFrame(tick); else res(seen);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const fits = 5;   // .qrows max-height 186px at 34px a row
+  let last = 0;
+  for (const [i, m] of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].entries()) {
+    await composer(p).fill(m);
+    const w = watch(); await composer(p).press('Enter'); const seen = await w;
+    if (i < fits) {
+      assert.ok(seen.every(s => !s.over), `row ${i + 1} overflowed the tray for a frame`);
+      const hs = seen.filter(s => s.n === i + 1).map(s => s.h);
+      assert.ok(hs.length > 2 && hs[0] < hs.at(-1) && hs.every((h, j) => j === 0 || h >= hs[j - 1]), `the tray grows smoothly: ${hs}`);
+      assert.ok(hs[0] >= last - 1, 'it grows from where it was');
+      last = hs.at(-1);
+    }
+  }
+  const box = p.locator('.pane.focus .qrows');
+  const [st, sh, ch] = await box.evaluate(r => [r.scrollTop, r.scrollHeight, r.clientHeight]);
+  assert.ok(sh > ch && Math.abs(st + ch - sh) <= 1, 'scrolled to the newest row');
 });
 
 await test('drag a row by its grip to reorder', async p => {
