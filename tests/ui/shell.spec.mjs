@@ -294,11 +294,11 @@ test('on a Mac, cmd-shift-a opens the pane dropdown from the chat and the compos
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, 'Meta+Shift+a');
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
   await keys(p, 'Escape');
   await p.locator('.pane.focus .comp').click(); await keys(p, 'Meta+Shift+a');
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   await keys(p, 'Escape');
   const shown = () => p.locator('#side').evaluate(e => e.getBoundingClientRect().width > 40);
   assert.ok(await shown());
@@ -306,18 +306,58 @@ test('on a Mac, cmd-shift-a opens the pane dropdown from the chat and the compos
   await keys(p, 'Meta+b'); await settle(p, 400); assert.ok(await shown(), 'and shows it again');
 }, { os: 'mac' });
 
-test('pane search: mod-shift-a drops from the pane chevron with the thread, tabs and pane groups', async p => {
+test('pane search: mod-shift-a drops from the pane chevron with the thread tabs, subagents and tools; pane actions by typing', async p => {
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, `${mod}+Shift+a`);
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   assert.equal(await p.locator('.scrim').count(), 0, 'not modal');
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
+  const heads = await p.locator('.menu .mi.head').allInnerTexts();
+  assert.deepEqual(heads, ['Tabs', 'Open'], 'the thread first; no Pane group until you type');
+  // the thread is listed once, as the current tab, with the check and no status beside it
+  const curRow = p.locator('.menu .mi:not(.head)', { hasText: 'Fix session-restore race' });
+  assert.equal(await curRow.count(), 1);
+  assert.equal(await curRow.locator('.spin').count(), 0);
+  // the icons say side chat or subagent: no hint text
+  const chat = p.locator('.menu .mi', { hasText: 'Why not a mutex here?' });
+  assert.equal(await chat.locator('.mh').count() ? (await chat.locator('.mh').innerText()).trim() : '', '');
   const list = await p.locator('.menu').innerText();
-  for (const a of ['side chat', 'subagent', 'Tabs', 'Changes', 'Shell', 'Split right', 'Close pane']) assert.match(list, new RegExp(a));
+  for (const a of ['Explore', 'Changes', 'Files', 'Shell']) assert.match(list, new RegExp(a));
+  for (const a of ['side chat', 'subagent', 'Split right', 'Close pane']) assert.doesNotMatch(list, new RegExp(a));
+  // Changes, once open, moves from Open to Tabs
+  await p.keyboard.type('changes'); await keys(p, 'Enter'); await settle(p, 300);
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  const rows = await p.locator('.menu .mi').allInnerTexts();
+  assert.ok(rows.indexOf('Changes') > rows.indexOf('Tabs') && rows.indexOf('Changes') < rows.indexOf('Why not a mutex here?'), 'Changes listed with the open tabs, before the chats not open');
+  assert.ok(rows.indexOf('Explore') < rows.indexOf('Open'), 'subagents are tabs too');
+  assert.equal(rows.filter(r => r === 'Changes').length, 1);
+  // pane actions are one word away
+  const before = await panes(p);
   await p.keyboard.type('split right');
+  assert.match(await p.locator('.menu').innerText(), /Pane/);
   await keys(p, 'Enter');
-  assert.equal(await panes(p), 2);
+  assert.equal(await panes(p), before + 1);
+});
+
+test('pane search: a subagent or side chat open as a tab is listed once', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  for (const name of ['Explore', 'Why not a mutex here?']) {
+    await keys(p, `${mod}+Shift+a`);
+    await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+    await p.locator('.menu .mi', { hasText: name }).click(); await settle(p, 400);
+  }
+  // both are open now (as popups); from the side chat the list is still the parent thread's
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
+  const rows = await p.locator('.menu .mi').allInnerTexts();
+  for (const name of ['Explore', 'Why not a mutex here?']) assert.equal(rows.filter(r => r.startsWith(name)).length, 1, name);
+  assert.equal((await p.locator('.menu .mi:has(.i-check)').innerText()).trim(), 'Why not a mutex here?', 'the side chat is the current tab');
 });
 
 test('machines popover: machines with marks, picking one opens a new thread there', async p => {

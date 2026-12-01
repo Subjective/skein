@@ -155,8 +155,9 @@ export function openCmdline(v = '') {
 
 // ---------- pane search (mockup act.tabSearch) ----------
 type Run = () => void;
-/** The pane's dropdown, also mod-shift-a: the thread in this pane (its side chats and subagents), its tabs wherever
- *  they are open in this workspace, the tools it has not opened yet, and what you can do to the pane. */
+/** The pane's dropdown, also mod-shift-a. On a thread (or a tab tied to one): its open tabs in this workspace, its
+ *  side chats and subagents (open or not, they are tabs), then the tools it has not opened yet. What you can do to the pane
+ *  (split, zoom, close) is found by typing, so the list stays about the thread; with no thread it is listed. */
 export function openPaneSearch(anchor?: DOMRect | null) {
   const w = ws(), g = A.focusedPane(w), cur = A.currentTab(w);
   const at = anchor || rectOf(`.pane[data-pane="${CSS.escape(g.id)}"] [aria-label="Search this pane"]`);
@@ -165,17 +166,19 @@ export function openPaneSearch(anchor?: DOMRect | null) {
   const ofThread = (t: Tab) => (t.thread && (t.thread === sid || thread(t.thread)?.parent?.id === sid)) || (!!s && (t.kind === 'shell' || t.kind === 'file' || t.kind === 'browser') && t.machine === s.machine && t.dir === s.dir);
   const tabs = s ? allTabs(w).filter(x => ofThread(x.tab)) : allTabs(w);
   const has = (k: string) => tabs.some(x => x.tab.kind === k);
-  const mine: MenuItem<Run>[] = !s ? [] : [{ head: true, label: s.title },
-    ...S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived).map(c => ({ label: c.title, icon: <Icon name="chat" />, hint: 'side chat', right: c.status === 'idle' ? undefined : <ThreadStatus t={c} />, data: () => openSide(c.id) })),
-    ...log(s.id).events.flatMap(e => (e.t === 'sub' ? [{ label: e.name, icon: <Icon name="agent" />, hint: 'subagent', right: e.status === 'running' ? <Spinner /> : undefined, data: () => openSub(s, e.id) }] : []))];
   const tabRows: MenuItem<Run>[] = tabs.map(({ tab, pane }) => {
-    const m = tabMeta(tab);
-    return { label: m.title, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={m.icon} />, right: tab.kind === 'thread' && tab.thread ? threadRight(tab.thread) : undefined, on: tab.id === cur.id,
+    const m = tabMeta(tab), t = tab.kind === 'thread' && tab.thread ? thread(tab.thread) : undefined, on = tab.id === cur.id;
+    return { label: m.title, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: !on && t && t.status !== 'idle' ? <ThreadStatus t={t} /> : undefined, on,
       data: () => (pane ? A.activate(pane.id, tab.id) : update(x => { w.pf = tab.id; x.tick++; })) };
   });
-  const more: MenuItem<Run>[] = !s ? [] : [
+  // side chats and subagents open as tabs too: one not open yet follows the open tabs; the icon says which
+  const open = new Set(tabs.map(x => (x.tab.kind === 'sub' ? 'sub:' + x.tab.sub : x.tab.thread)));
+  const chats: MenuItem<Run>[] = !s ? [] : [
+    ...S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived && !open.has(x.id)).map(c => ({ label: c.title, icon: <Icon name="chat" />, right: c.status === 'idle' ? undefined : <ThreadStatus t={c} />, data: () => openSide(c.id) })),
+    ...log(s.id).events.flatMap(e => (e.t === 'sub' && !open.has('sub:' + e.id) ? [{ label: e.name, icon: <Icon name="agent" />, right: e.status === 'running' ? <Spinner /> : undefined, data: () => openSub(s, e.id) }] : []))];
+  const tools: MenuItem<Run>[] = !s ? [] : [
     ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files'], ['browser', 'globe', 'Browser']] as const).filter(([k]) => !has(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => { openTool(k, cur); } })),
-    { label: 'Shell', icon: <Icon name="terminal" />, hint: tildify(s.machine, s.dir), data: () => { update(x => { A.addTab(g, mkTab('shell', { machine: s.machine, dir: s.dir })); x.tick++; }); A.save(); } },
+    { label: 'Shell', icon: <Icon name="terminal" />, data: () => { update(x => { A.addTab(g, mkTab('shell', { machine: s.machine, dir: s.dir })); x.tick++; }); A.save(); } },
   ];
   const pane: MenuItem<Run>[] = [
     { label: 'Split right', icon: <Icon name="splitR" />, data: () => run('vsplit') },
@@ -184,9 +187,10 @@ export function openPaneSearch(anchor?: DOMRect | null) {
     { label: w.zoom ? 'Unzoom' : 'Zoom pane', icon: <Icon name="zoom" />, data: () => run('zoom') },
     { label: 'Close pane', icon: <Icon name="x" />, data: () => { update(x => { A.closePane(g); x.tick++; }); A.save(); } },
   ];
+  const sec = (label: string, rows: MenuItem<Run>[]): MenuItem<Run>[] => (rows.length ? [{ head: true, label }, ...rows] : []);
   openMenu<Run>({
     anchor: at, modal: !at, place: 'bottom-end', width: 320, className: at ? undefined : 'pal', search: { placeholder: s ? 'Search this thread' : 'Search tabs' },
-    items: [...mine, { head: true, label: 'Tabs' }, ...tabRows, ...more, { head: true, label: 'Pane' }, ...pane],
+    items: q => [...sec('Tabs', [...tabRows, ...chats]), ...sec('Open', tools), ...(!s || q.trim() ? sec('Pane', pane) : [])],
     onPick: it => it.data?.(),
   });
 }

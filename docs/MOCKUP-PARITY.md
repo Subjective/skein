@@ -206,7 +206,7 @@ Rows that already matched are not listed. At review time: 159 rows Fixed, 41 Dev
 |---|---|---|---|
 | KNOWN-50 | Dragging a popup's header (a side chat) or a lower pane's tab bar moved the whole window | Fixed | The header's `.drag` spacer outranked `.peek *` no-drag (`styles/app.css:11-13`); UI test "window drag". |
 | KNOWN-42 | Popups sit where the mockup puts them: `:` and workspaces over the status bar, pane search under its ▾, composer menus above their chips; only ctrl-k and ctrl-p centred | Fixed | The new-thread machine and folder menus now open above their chips too (`shell/Launcher.tsx:75, 96`). |
-| KNOWN-43 / KNOWN-26 / shell C4 | Pane search lists the focused thread first (its side chats and subagents), then its tabs, the tools not open, and pane actions | Fixed | `shell/overlays.tsx:124-155`; driven on "Fix session-restore race": side chat and three subagents at the top. |
+| KNOWN-43 / KNOWN-26 / shell C4 | Pane search lists the focused thread: its tabs (side chats and subagents among them), the tools not open; pane actions by typing | Fixed | Reorganized 2026-12-01 (`openPaneSearch` in `shell/overlays.tsx`). |
 | KNOWN-29 / CT-45 | Popup resize grips on every edge and corner | Fixed | `shell/Workspace.tsx:178-196`. |
 | KNOWN-30 / shell D2, D3, CT-49 | Tab drag: lift, ghost slot, gliding neighbours with no jitter | Fixed | `shell/tabdrag.ts:71-75` uses layout positions. |
 | KNOWN-31 | Status in popup headers, the zoom rail and subagent tabs | Fixed | `shell/Workspace.tsx:197, 228`. |

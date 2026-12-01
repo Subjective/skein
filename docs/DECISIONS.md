@@ -292,6 +292,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   worktree from <branch>"; sending runs `git worktree add -b skein/<6 hex>` from HEAD into
   `~/.skein/worktrees/<repo>/<name>` on the thread's machine (`core/git` addWorktree) and starts the thread there,
   in the same subfolder. Worktrees are never removed by Skein.
+- **Pane search** (owner, 2026-12-01): on a thread, or a tab tied to one, the list is about the thread. Tabs: its
+  open tabs, then its side chats and subagents not open yet (they open as tabs; each is listed once, and the icon
+  says which). Open: tools not open yet. Pane actions appear when you type ("split"); with no thread they are listed.
 
 ## What the owner consistently asks for
 
