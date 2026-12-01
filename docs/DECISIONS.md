@@ -230,6 +230,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   and a subagent that takes no follow-ups (Claude Code) has no composer. In a side chat the selection bar's Add to
   Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
   Add to Chat goes to its thread.
+- **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
+  Delete (`d`). Moving makes it a thread like Fork's: it already is a fork, so it just stops being kept with its
+  parent and shows the whole conversation. Deleting archives it, which hides a side chat everywhere (Undo in the
+  toast); the harness keeps its session, as with archiving. `/fork` is the Fork button at the last reply.
 - **Timeline preview**: a tick shows the message and the reply's first prose (or its first step, or Working…).
 - **The sidebar is a pane** (owner, 2026-11-20): leader h / alt-h from the leftmost pane focuses it; keys in
   VIM-MODEL section 4. A subagent popup opens in INSERT, like a side chat.

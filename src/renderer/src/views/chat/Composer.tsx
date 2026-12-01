@@ -22,7 +22,7 @@ import { FileIcon } from '../../ui/FileIcon';
 import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
-import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
+import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, branches, useHarnessCommands, type Slash } from './options';
 import { commandKind } from '@shared/commands';
 import { openCommandInfo } from './CommandInfo';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
@@ -123,7 +123,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       const hit = (c: Slash) => slashHit(c, pop.q) && !slashHidden(c.cmd, h, where);
       const typed = pop.q.replace(/^[/$]/, '') !== '';
       const row = (tag?: string) => (c: Slash): MenuItem<string> => ({ label: c.cmd, display: c.display, hint: c.hint, icon: <Icon name={c.icon} />, data: c.cmd, ...(typed && tag ? { right: <span className="src">{tag}</span> } : {}) });
-      const cmds = slashes.commands.filter(hit), ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH.filter(x => canBranch(p.thread.harness) || !x.cmd.startsWith('/side')) : []).filter(hit), skills = slashes.skills.filter(hit), more = slashes.more.filter(hit);
+      const ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH.filter(x => canBranch(p.thread.harness) || !branches(x.cmd)) : []).filter(hit);
+      // a harness command with the name of one of ours (Claude Code's /fork) is ours: one row, which acts
+      const theirs = (c: Slash) => hit(c) && !ours.some(x => x.cmd === c.cmd);
+      const cmds = slashes.commands.filter(theirs), skills = slashes.skills.filter(hit), more = slashes.more.filter(theirs);
       const part = (label: string, xs: Slash[], tag?: string): MenuItem<string>[] => (xs.length ? [...(typed ? [] : [{ head: true, label }]), ...xs.map(row(tag))] : []);
       return typed ? [...part('', [...cmds, ...more]), ...part('', ours, 'Skein'), ...part('', skills, 'Skill')]
         : [...part(harnessName(h), cmds), ...part('Skein', ours), ...part('Skills', skills), ...part('More', more)];

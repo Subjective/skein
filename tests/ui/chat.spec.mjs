@@ -694,8 +694,8 @@ await test('/side starts a side chat at once; /sidechats still lists them', asyn
   await openChat(p, 'Add timestamps to chat rows');
   const before = await p.evaluate(() => window.__skein.S.threads.filter(t => t.side).length);
   await composer(p).pressSequentially('/side');
-  await p.locator('.menu .mi', { hasText: 'Side chats' }).waitFor();
-  await p.locator('.menu .mi', { hasText: 'New side chat about' }).click();
+  await p.locator('.menu .mi', { hasText: 'Open a side chat' }).waitFor();
+  await p.locator('.menu .mi', { hasText: 'New side chat' }).click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
   assert.equal(await pop.locator('.cm-content').getAttribute('placeholder'), 'Ask in this side chat');
@@ -708,6 +708,58 @@ await test('fork: the branch button opens a new thread with the history so far',
   await p.locator('.pane.focus .m-acts [aria-label="Fork into a new thread"]').click();
   await p.locator('.toast', { hasText: 'Forked' }).waitFor();
   await p.locator('.pane.focus .m-user', { hasText: 'Add a timestamp' }).waitFor();
+});
+
+await test('/fork forks at the last reply, as the branch button does', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).pressSequentially('/fork');
+  await p.locator('.menu .mi', { hasText: 'Fork into a new thread' }).waitFor();
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Fork' }).count(), 1, 'one /fork row');
+  await composer(p).press('Enter');
+  await p.locator('.toast', { hasText: 'Forked' }).waitFor();
+  await p.locator('.pane.focus .m-user', { hasText: 'Add a timestamp' }).waitFor();
+  assert.equal(await composer(p).inputValue(), '', 'nothing is sent');
+});
+
+await test('/sidechats rows: r renames, d deletes (Undo brings it back), t moves it to the threads', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const open = async (name = 'Why not a mutex here?') => {
+    await composer(p).pressSequentially('/sidechats');
+    await composer(p).press('Enter');
+    await p.locator('.menu .mi', { hasText: name }).waitFor();
+  };
+  await open();
+  const row = p.locator('.menu .mi', { hasText: 'Why not a mutex here?' });
+  await row.hover();
+  for (const name of ['Rename', 'Move to threads', 'Delete']) assert.equal(await row.getByRole('button', { name }).count(), 1, `${name} on the row`);
+  // to the row by keys, then r: the rename field with the old name
+  await p.keyboard.press('Escape');
+  await keys(p, 'j');
+  await keys(p, 'r');
+  const field = p.locator('.menu .m-s input');
+  await field.waitFor();
+  assert.equal(await field.inputValue(), 'Why not a mutex here?');
+  await field.fill('Mutex question');
+  await p.keyboard.press('Enter');
+  await p.locator('.pane.focus .sc-link', { hasText: 'Mutex question' }).waitFor();
+  // d deletes: gone from the reply and the menu; Undo brings it back
+  await open('Mutex question');
+  await p.keyboard.press('Escape');
+  await keys(p, 'j');
+  await keys(p, 'd');
+  await p.locator('.toast', { hasText: 'Deleted Mutex question' }).waitFor();
+  await p.locator('.pane.focus .sc-link', { hasText: 'Mutex question' }).waitFor({ state: 'detached' });
+  await p.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await p.locator('.pane.focus .sc-link', { hasText: 'Mutex question' }).waitFor();
+  // t: a thread of its own, in the sidebar, opened as a tab
+  await composer(p).click();
+  await open('Mutex question');
+  await p.locator('.menu .mi', { hasText: 'Mutex question' }).hover();
+  await p.locator('.menu .mi', { hasText: 'Mutex question' }).getByRole('button', { name: 'Move to threads' }).click({ force: true });
+  await p.locator('.toast', { hasText: 'Moved to threads' }).waitFor();
+  await p.locator('#side .row', { hasText: 'Mutex question' }).waitFor();
+  assert.equal(await p.evaluate(() => window.__skein.S.threads.find(t => t.id === 's1').side), false);
+  assert.equal(await p.locator('.pane .sc-link', { hasText: 'Mutex question' }).count(), 0, 'no longer a side chat link');
 });
 
 await test('model and permission pickers change the chips', async p => {
@@ -2437,7 +2489,7 @@ await test('/ menu: Claude Code lists its everyday commands first with their own
   const menu = p.locator('.menu.composer-menu'); await menu.waitFor(); await settle(p, 250);
   assert.deepEqual(await menu.locator('.mi.head').allInnerTexts(), ['Claude Code', 'Skein', 'Skills', 'More']);
   const rows = await menu.locator('.mi:not(.head)').evaluateAll(xs => xs.map(x => ({ l: x.querySelector('.ml').textContent, h: x.querySelector('.mh')?.textContent ?? '', i: x.querySelector('.mic svg')?.getAttribute('class') ?? '' })));
-  const core = rows.slice(0, rows.findIndex(r => r.l === 'Side chat'));
+  const core = rows.slice(0, rows.findIndex(r => r.l === 'Fork'));
   assert.deepEqual(core.map(r => r.l), ['Clear', 'Compact', 'Model', 'Effort', 'Code review', 'Context', 'Usage', 'MCP', 'Init']);
   assert.ok(core.every(r => !/bolt/.test(r.i)), 'each everyday command has its own icon');
   assert.ok(core.every(r => r.h.length <= 30), 'short hints');

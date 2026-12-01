@@ -342,7 +342,8 @@ export function notImplemented(what: string) { toast(`${what} is not built yet`)
 
 // ---------- archiving ----------
 /** Archive a thread (or bring it back). Archiving closes every tab and popup showing it, its side chats and its
- *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. */
+ *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. A side
+ *  chat archived is deleted: no list shows archived side chats (the harness keeps its session, as archiving does). */
 export function archiveThread(id: string, archived = true) {
   void api.threads.update(id, { archived });
   if (!archived) return;
@@ -369,8 +370,8 @@ export function archiveThread(id: string, archived = true) {
     s.tick++;
   });
   save();
-  const name = thread(id)?.title || 'Thread';
-  toast(`Archived ${name}`, { icon: 'archive', action: { label: 'Undo', run: () => {
+  const t = thread(id), name = t?.title || 'Thread';
+  toast(t?.side ? `Deleted ${name}` : `Archived ${name}`, { icon: t?.side ? 'trash' : 'archive', action: { label: 'Undo', run: () => {
     void api.threads.update(id, { archived: false });
     update(s => {
       for (const x of shut) {

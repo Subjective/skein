@@ -25,6 +25,12 @@ export function log(thread: string): Log {
   return l;
 }
 
+/** Read the thread's history again (a side chat made a thread: it shows the turns it carried over too). */
+export function reload(thread: string) {
+  const l = logs.get(thread);
+  if (l && !l.loading) { l.loaded = false; log(thread); }
+}
+
 /** A history snapshot plus the events pushed while it loaded. Pushes win: they carry the ids later updates use.
  *  A harness may name the same message differently in its transcript (Codex numbers its rollout lines, the live
  *  prompt carries a client id), so a snapshot message with the same kind and text as a push is that push, once. */

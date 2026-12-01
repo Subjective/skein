@@ -365,7 +365,7 @@ function inOrder(list: ThreadEvent[], c: TranscriptCtx, f: Folds): ReactNode[] {
  *  a run folds when the agent writes its next note, and in Compact the whole turn folds when it ends. */
 /** Links to the side chats started from a note. A note in the turn's work shows them below the fold, so they stay in view when it is shut. */
 function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
-  const sides = c.main ? S.threads.filter(t => t.side && t.parent?.id === c.thread.id && t.parent.at === at) : [];
+  const sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === c.thread.id && t.parent.at === at) : [];
   if (!sides.length) return null;
   return <div className="sc-links">{sides.map(x => <button key={x.id} type="button" className="sc-link" onClick={() => c.onOpenSide?.(x.id)}><Icon name="chat" /><span>{x.title}</span></button>)}</div>;
 }
@@ -405,7 +405,7 @@ function Turn({ reply, c, f, live, since, until }: { reply: ThreadEvent[]; c: Tr
  *  change (a key in the reader or the composer redraws the app, and redrawing a long thread took tens of ms). The
  *  context object is one the chat view keeps and updates in place, so a turn's handlers are always the current ones. */
 export function transcriptDeps(c: TranscriptCtx): string {
-  const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
+  const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
   return [th.id, th.harness, th.updatedAt, machine(th.machine)?.name, c.src, c.main, c.density, c.editing,
     !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides, Math.floor(Date.now() / 60_000)].join('|');
 }
