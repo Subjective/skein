@@ -61,7 +61,7 @@ export const histories: Record<string, ThreadEvent[]> = {
     { t: 'approval', id: 'a3', request: { requestId: 'r3', kind: 'command', title: 'Run this command?', body: 'git stash list', detail: 'See if older composer work was stashed', from: 'Explore', options: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'always', label: 'Always allow' }, { id: 'deny', label: 'Deny' }] } },
   ],
   t3: [
-    user('Add a timestamp to each message in the Markdown export.'),
+    { ...user('Add a timestamp to each message in the Markdown export.'), at: Date.now() - 1440 * 60_000 } as ThreadEvent,
     { t: 'edit', id: id(), path: 'export/markdown.ts', add: 9, del: 2, status: 'done' },
     text('Each exported message now starts with its local time in `HH:mm` and the date appears once per day.'),
   ],
@@ -85,8 +85,13 @@ export const histories: Record<string, ThreadEvent[]> = {
     text('Yes, with `CONCURRENTLY` it does not lock writes ([docs](https://www.postgresql.org/docs/current/sql-createindex.html)):\n\n- build it on a **replica** first\n- then on the primary\n\n1. check the plan\n2. drop the old one'),
   ],
   t7: [
-    user('Convert the INI loader configs to TOML and keep the old keys working.'),
+    { ...user('Convert the INI loader configs to TOML and keep the old keys working.'), at: Date.now() - 31 * 60_000 } as ThreadEvent,
     { t: 'edit', id: id(), path: 'loaders/config.py', add: 41, del: 17, status: 'done' },
+    { t: 'edit', id: id(), path: 'loaders/compat.py', add: 23, del: 0, status: 'done' },
+    { t: 'edit', id: id(), path: 'configs/orders.toml', add: 12, del: 0, status: 'done' },
+    { t: 'edit', id: id(), path: 'configs/orders.ini', add: 0, del: 11, status: 'done' },
+    { t: 'edit', id: id(), path: 'tests/test_config.py', add: 18, del: 4, status: 'done' },
+    { t: 'edit', id: id(), path: 'loaders/config.py', add: 2, del: 1, status: 'done' },
     text('All 14 loader configs are converted. Old INI keys still load through a shim that logs a deprecation warning once per key.'),
   ],
   t8: [

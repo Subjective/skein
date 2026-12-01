@@ -136,6 +136,17 @@ export function turnFor(t: Tab, machine: string, root: string): Turn | undefined
   const inRepo = turns.filter(x => x.machine === machine && x.root === root);
   return [...inRepo].reverse().find(x => x.thread === t.thread) || inRepo[inRepo.length - 1];
 }
+/** A turn picked from a reply (its Edited card's View changes): the thread's turn that began between your message
+ *  (`since`) and your next one (`until`). Undefined when Skein took no snapshot then (not a repository, or before it watched). */
+export interface TurnPin { thread: string; since: number; until?: number }
+export function turnAt(p: TurnPin, machine: string, root: string): Turn | undefined {
+  // the snapshot is taken once the thread reports running, a moment after the message went
+  return turns.find(x => x.thread === p.thread && x.machine === machine && x.root === root && x.at >= p.since - 2000 && (p.until == null || x.at < p.until));
+}
+/** The latest turn of a thread in a repository. */
+export const lastTurn = (thread: string, machine: string, root: string) => [...turns].reverse().find(x => x.thread === thread && x.machine === machine && x.root === root);
+/** Changes tabs asked to show a picked turn: the tab takes it on its next draw. */
+export const turnAsks = new Map<string, TurnPin>();
 /** For tests and the dev fake: record a turn directly. */
 export function addTurn(x: Turn) { turns.push(x); update(); }
 

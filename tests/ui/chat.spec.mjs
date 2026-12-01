@@ -953,12 +953,61 @@ await test('quote toolbar: a mouse drag shows Add to Chat', async p => {
   assert.equal(await p.locator('.pane.focus .compw .cm-content .tok').count(), 1);
 });
 
+await test('edited card: totals, three files then Show N more, each line a reader row (j / k, l / h, enter)', async p => {
+  await openChat(p, 'Migrate ETL config to TOML');
+  const card = p.locator('.pane.focus .edited');
+  await card.waitFor();
+  const files = () => card.locator('.ec-file').evaluateAll(els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  assert.equal((await card.locator('.ec-head').innerText()).replace(/\s+/g, ' ').trim(), 'Edited 5 files +96 −33 View changes');
+  assert.deepEqual(await files(), ['loaders/config.py +43 −18', 'loaders/compat.py +23 −0', 'configs/orders.toml +12 −0'], 'one row per file, edits to the same file summed');
+  assert.equal(await card.locator('.ec-file .ec-dir').first().innerText(), 'loaders/', 'the folder is dimmed apart from the name');
+  const more = card.locator('.ec-more');
+  assert.equal(await more.innerText(), 'Show 2 more files');
+  await more.click();
+  assert.equal((await files()).length, 5);
+  assert.equal(await more.innerText(), 'Collapse files');
+  await more.click();
+  assert.equal((await files()).length, 3);
+  assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth), 'nothing spills sideways');
+  // the reader (this thread's terminal drives it, so k reads at once): up onto Show 2 more files, then l / h / enter
+  for (let i = 0; i < 8 && !(await more.evaluate(e => e.classList.contains('rowcur'))); i++) await keys(p, 'k');
+  assert.ok(await more.evaluate(e => e.classList.contains('rowcur')), 'Show more is a row');
+  await keys(p, 'l'); assert.equal((await files()).length, 5, 'l shows the rest');
+  await keys(p, 'h'); assert.equal((await files()).length, 3, 'h collapses them');
+  await keys(p, 'Enter'); assert.equal((await files()).length, 5, 'enter toggles');
+  assert.ok(await more.evaluate(e => e.classList.contains('rowcur')), 'the cursor stays on it');
+  await keys(p, 'k');
+  assert.equal(await p.locator('.pane.focus .ec-file.rowcur').innerText().then(t => t.split(/\s/)[0]), 'tests/test_config.py', 'k: the file above');
+  await keys(p, 'k k k k k');
+  assert.ok(await card.locator('.ec-head').evaluate(e => e.classList.contains('rowcur')), 'the header is a row');
+  assert.equal(await card.locator('.ec-head .kcur').innerText(), 'View changes', 'its button is ringed');
+  await keys(p, 'j Enter');
+  await p.waitForFunction(() => { const { S } = window.__skein; const walk = n => n.type === 'pane' ? n.tabs : [...walk(n.a), ...walk(n.b)]; return S.workspaces.some(w => walk(w.tree).some(t => t.kind === 'file' && t.path === 'loaders/config.py')); });
+});
+
+await test('edited card: View changes opens Changes on that turn, not the thread\'s latest', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.locator('.pane.focus .edited .ec-view').click();
+  const ch = p.locator('.changes'), scope = ch.locator('[data-k=scope]');
+  await ch.getByText('No snapshot of that turn').waitFor();   // Skein took no snapshot when it ran
+  // the reply's turn, then a later one: View changes shows the reply's, named as an earlier turn
+  await p.evaluate(() => { const t = { thread: 't3', root: '~/projects/skein', machine: 'local', base: 'HEAD' }; window.__skein.addTurn({ ...t, at: Date.now() - 5000 }); window.__skein.addTurn({ ...t, at: Date.now() }); });
+  await p.locator('#side').getByText('Add timestamps to chat rows', { exact: true }).first().click();
+  await p.locator('.pane .edited .ec-view').first().click();
+  await scope.filter({ hasText: 'Earlier agent turn' }).waitFor();
+  await ch.locator('.cfile').first().waitFor();
+  // picking a scope lets the pin go: Last agent turn is the latest again
+  await scope.click(); await p.locator('.menu .mi', { hasText: 'Uncommitted' }).click();
+  await scope.click(); await p.locator('.menu .mi', { hasText: 'Last agent turn' }).click();
+  await scope.filter({ hasText: 'Last agent turn' }).waitFor();
+});
+
 await test('folds: Compact shuts a finished turn under Worked for; zr Balanced, zr Detailed, zm back; zR / zM open and shut all', async p => {
   await openChat(p, 'Fix session-restore race');
   const st = () => p.evaluate(() => {
     const d = [...document.querySelectorAll('.pane.focus .reply')][0];
     const turn = d.querySelector('details.tool.turn'), runs = [...d.querySelectorAll('details.tool.run')];
-    return { head: turn.querySelector(':scope > summary').innerText.trim(), turn: turn.open, runs: runs.map(r => r.open), edited: !!d.querySelector(':scope > .tool.edited'), steps: [...d.querySelectorAll('.run .fold-b > details.tool')].map(x => x.open) };
+    return { head: turn.querySelector(':scope > summary').innerText.trim(), turn: turn.open, runs: runs.map(r => r.open), edited: !!d.querySelector(':scope > .edited'), steps: [...d.querySelectorAll('.run .fold-b > details.tool')].map(x => x.open) };
   });
   let s = await st();
   assert.match(s.head, /^Worked for \d/, 'the header is the duration');
@@ -967,7 +1016,7 @@ await test('folds: Compact shuts a finished turn under Worked for; zr Balanced, 
   assert.ok(!(await p.locator('.pane.focus .reply').first().innerText()).match(/tool calls|failed/), 'no counts in the header');
   await openAll(p); await keys(p, 'z Shift+M'); await settle(p);
   await keys(p, 'z r'); s = await st();
-  assert.ok(s.turn && s.runs.every(o => !o) && !s.edited, `Balanced: open, runs shut (${JSON.stringify(s)})`);
+  assert.ok(s.turn && s.runs.every(o => !o) && s.edited, `Balanced: open, runs shut, the edited files still below (${JSON.stringify(s)})`);
   await keys(p, 'z r'); s = await st();
   assert.ok(s.turn && s.runs.every(o => o), 'Detailed: every run open');
   await keys(p, 'z m z m'); s = await st();
@@ -2499,7 +2548,9 @@ async function pageThrough(p) {
     await keys(p, 'Control+d'); downs++;
     const n = await st();
     assert.ok(n.top > s.top, `ctrl-d ${downs} scrolled (${s.top} to ${n.top} of ${n.max})`);
-    assert.ok(n.top - s.top <= n.half + 2 && (n.top - s.top >= n.half - 2 || n.top >= n.max - 1), `by half a page (${n.top - s.top}, half ${n.half}, at ${n.top} of ${n.max})`);
+    // a step that ends within 40px of the bottom sticks there (ChatView's stick), so the last one may go a little further
+    const end = n.top >= n.max - 1;
+    assert.ok(n.top - s.top <= n.half + (end ? 40 : 2) && (n.top - s.top >= n.half - 2 || end), `by half a page (${n.top - s.top}, half ${n.half}, at ${n.top} of ${n.max})`);
     assert.ok(n.shows, `the cursor is on screen after ctrl-d ${downs}`);
     assert.ok(downs < 200); s = n;
   }

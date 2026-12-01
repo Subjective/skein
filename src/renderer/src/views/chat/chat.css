@@ -35,8 +35,30 @@
 .tool.turn > summary { user-select: none; }
 .tool.turn > summary .v { color: inherit; }
 .tool.turn > summary:hover .v { color: var(--fg); }
-.tool.edited .ef { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.tool.edited .ef + .ef::before { content: ','; margin: 0 2px 0 -6px; color: var(--fg-3); }
+/* The files a turn edited (Codex's card): totals and View changes on top, a row per file, Show N more files under them.
+   Each line is a reader row: the cursor fills a file row edge to edge, and rings View changes on the header. */
+.edited { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.edited > * { flex: none; }
+.ec-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 7px 0 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); color: var(--fg-3); white-space: nowrap; }
+.ec-head svg.i { width: 14px; height: 14px; flex: none; }
+.ec-head .v { color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.ec-head .ec-view { margin-left: auto; background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.ec-head .ec-view:hover { background: var(--hover); }
+.ec-head.rowcur { background: var(--bg-2); box-shadow: none; border-radius: 0; color: var(--fg-3); }
+.ec-file { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 12px; transition: background var(--ease); }
+.ec-file:hover, .ec-file.rowcur { background: var(--hover); box-shadow: none; border-radius: 0; }
+.ec-file.rowcur { background: var(--active); }
+.ec-file code.flink { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--fg); }
+.ec-file code.flink:hover { text-decoration: none; }
+.ec-file code.flink::after { content: ''; position: absolute; inset: 0; }   /* the whole row opens the file */
+.ec-dir { color: var(--fg-3); }
+.ec-file .nums { flex: none; }
+.ec-more { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--line); color: var(--fg-2); font-size: 13px; text-align: left; transition: color var(--ease); }
+.ec-more:hover { color: var(--fg); }
+.ec-more.rowcur { background: var(--active); box-shadow: none; border-radius: 0; color: var(--fg); }
+.ec-more svg.i { width: 13px; height: 13px; transition: transform var(--ease); }
+.ec-more[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .ec-file, .ec-more, .ec-more svg.i { transition: none; } }
 /* a fold slides open and shut as its arrow turns */
 .thread { interpolate-size: allow-keywords; }
 /* the slide clips only up and down, and an open fold lets the cursor's ring on its first and last rows show */
