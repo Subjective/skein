@@ -31,8 +31,7 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
-// background processes (ThreadMeta.tasks): a dev server, a test watcher and a subagent still running, a build that
-// ended; what each printed answers chat.taskOutput
+// what the background processes print (fakeChat's "background"): chat.taskOutput
 const devLog = `> skein@0.1.0 dev /Users/you/projects/skein
 > electron-vite dev
 
@@ -59,12 +58,6 @@ const tails: Record<string, string> = {
   bg2: ' ✓ sessions/store.test.ts (12 tests) 41ms\n ✓ sessions/lock.test.ts (9 tests) 18ms\n\n Test Files  2 passed (2)\n      Tests  21 passed (21)\n\n Waiting for file changes...',
   bg4: 'vite v6.3.5 building for production...\n✓ 412 modules transformed.\nbuilt in 4.12s',
 };
-Object.assign(threads[0], { tasks: [
-  { id: 'bg1', kind: 'shell', label: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1' },
-  { id: 'bg2', kind: 'shell', label: 'pnpm vitest --watch sessions', status: 'running', started: now - 96_000 },
-  { id: 'bg3', kind: 'agent', label: 'Test runner: Run the sessions suite and report failures', status: 'running', started: now - 42_000, from: 'g2' },
-  { id: 'bg4', kind: 'shell', label: 'pnpm build', status: 'done', started: now - 410_000, ended: now - 338_000, from: 'bgrow0' },
-] });
 Object.assign(threads[0], { model: 'opus', effort: 'medium', perm: 'acceptEdits', ctx: 38, ctxTokens: { used: 76_400, max: 200_000, compactAt: 167_000, parts: [
   // Claude Code's breakdown (getContextUsage categories), adding up to `used`
   { id: 'system_prompt', name: 'System prompt', tokens: 3_100 }, { id: 'system_tools', name: 'System tools', tokens: 14_700 }, { id: 'mcp', name: 'MCP', tokens: 3_100 },

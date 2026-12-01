@@ -2,15 +2,23 @@
 // stop and dismiss, the transcript row's tag, and the keys (a List: k from the composer, j / k, enter, o, x, h, l).
 import { assert, keys, settle, test } from './harness.mjs';
 
-async function openChat(p, title = 'Fix session-restore race') {
+const tray = p => p.locator('.pane.focus .bgtray');
+const rows = p => p.locator('.pane.focus .bgrow');
+const composer = p => p.locator('.pane.focus .compw .cm-content').last();
+// opens a thread; unless `start` is false, asks the preview's agent for background processes (dev/fakeChat) and
+// waits for its turn to end
+async function openChat(p, title = 'Tidy PowerShell profile', start = true) {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
   await p.waitForSelector('.pane.focus .chat .col[data-read] > *');
+  if (!start) return;
+  await composer(p).click();
+  await p.keyboard.insertText('Start the dev server in the background'); await p.keyboard.press('Enter');
+  await tray(p).waitFor();
+  await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
 }
-const tray = p => p.locator('.pane.focus .bgtray');
-const rows = p => p.locator('.pane.focus .bgrow');
-const composer = p => p.locator('.pane.focus .compw .cm-content').last();
 const cur = p => p.evaluate(() => {
   const t = document.querySelector('.pane.focus .bgtray'); if (!t) return null;
   if (t.querySelector('.bghead.cur')) return 0;
@@ -19,7 +27,7 @@ const cur = p => p.evaluate(() => {
 });
 
 await test('the closed tray says how many run and names them; a thread with none has no tray', async p => {
-  await openChat(p, 'Add timestamps to chat rows');
+  await openChat(p, 'Add timestamps to chat rows', false);
   assert.equal(await tray(p).count(), 0);
   await openChat(p);
   assert.equal(await tray(p).locator('.bgn').innerText(), '3 background processes running');
@@ -80,6 +88,8 @@ await test('Output opens the end of what it printed over the composer; esc close
 
 await test('a background command in the transcript is tagged, and runs while its process does', async p => {
   await openChat(p);
+  // the finished turn is shut under "Worked for": open it and its runs
+  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details').forEach(d => { d.open = true; }));
   const dev = p.locator('.pane.focus .sum', { has: p.locator('code', { hasText: /^pnpm dev$/ }) }).first();
   await dev.waitFor();
   assert.ok(await dev.locator('.bgtag').isVisible());
