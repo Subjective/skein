@@ -1104,6 +1104,74 @@ await test('timeline ticks: one per message, hover previews, click scrolls', asy
   await p.waitForFunction(() => document.querySelector('.pane.focus .thread').scrollTop < 60);
 });
 
+await test('timeline ticks: fade away while there is still room beside the text, and back when widened, with a band so they do not flicker', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const rail = p.locator('.pane.focus .ticks');
+  const frames = () => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // the gap between the thread's left edge and the text column
+  const room = () => p.evaluate(() => { const th = document.querySelector('.pane.focus .thread'); return th.querySelector(':scope > .col').getBoundingClientRect().left - th.getBoundingClientRect().left; });
+  const away = () => rail.evaluate(el => el.classList.contains('away'));
+  const size = async w => { await p.setViewportSize({ width: w, height: 800 }); await frames(); };
+  assert.ok(!(await away()), 'shown in a wide pane');
+  assert.match(await rail.evaluate(el => getComputedStyle(el).transitionProperty), /opacity/, 'fades rather than pops');
+  assert.match(await rail.evaluate(el => getComputedStyle(el).transitionDuration), /^0\.22s/);
+  // narrow the window a few px at a time until the rail goes
+  let w = 1280, before = await room();
+  while (!(await away())) { before = await room(); w -= 4; assert.ok(w > 700, 'went away at some width'); await size(w); }
+  const at = await room();
+  assert.ok(before >= 48 && at < 48, `goes when the gap drops under 48px (was ${before}, now ${at})`);
+  assert.ok(at > 40, 'while the text column is still well clear of the left edge');
+  await p.waitForFunction(() => { const s = getComputedStyle(document.querySelector('.pane.focus .ticks')); return s.opacity === '0' && s.visibility === 'hidden'; });
+  // hovering where it was shows nothing
+  const r = await rail.boundingBox();
+  await p.mouse.move(r.x + 10, r.y + r.height / 2);
+  await frames();
+  assert.equal(await p.locator('.pane.focus .tick-pop').count(), 0, 'no preview while away');
+  // a little wider is still inside the band: it stays away
+  await size(w + 16);
+  assert.ok((await room()) < 60 && (await away()), 'stays away inside the band');
+  // wide enough and it comes back
+  while (await away()) { w += 4; assert.ok(w < 1280, 'came back'); await size(w); }
+  assert.ok((await room()) >= 60, 'back once the gap is 60px');
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('.pane.focus .ticks')).opacity === '1');
+  await p.locator('.pane.focus .ticks button').first().hover();
+  await p.locator('.pane.focus .tick-pop').waitFor();
+  // reduced motion: no fade (the app-wide rule)
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  assert.ok(parseFloat(await rail.evaluate(el => getComputedStyle(el).transitionDuration)) <= 0.001);
+});
+
+// Josh, 2026-12-01: on a Windows monitor at 125% the ticks looked uneven (some blurred over three pixel rows, gaps
+// 12/14 px). Read the drawn pixels down the rail: every bar the same rows, every gap the same.
+for (const dpr of [1, 1.25, 1.5, 2]) await test(`timeline ticks: at ${dpr * 100}% scaling every tick is drawn alike, on whole pixels, evenly spaced`, async p => {
+  await openChat(p, 'Walk through the backlog');
+  await p.mouse.move(600, 400);
+  const rail = p.locator('.pane.focus .ticks');
+  await settle(p, 300);
+  const r = await rail.boundingBox();
+  // a column through the bars, in device pixels, from a screenshot of the middle of the rail (away from its faded ends)
+  const shot = await p.screenshot({ clip: { x: Math.floor(r.x), y: Math.floor(r.y + 40), width: 8, height: 100 } });
+  const col = await p.evaluate(async ({ b64, dpr }) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(Math.round(4 * dpr), 0, 1, img.height).data, out = [];
+    for (let y = 0; y < img.height; y++) out.push(d[y * 4]);
+    return out;
+  }, { b64: shot.toString('base64'), dpr });
+  const bg = col.slice().sort((a, b) => col.filter(v => v === b).length - col.filter(v => v === a).length)[0];
+  const ink = col.map(v => Math.abs(v - bg) > 2);
+  const starts = [], runs = [];
+  for (let y = 1; y < ink.length; y++) if (ink[y] && !ink[y - 1]) { let e = y; while (ink[e]) e++; if (e < ink.length) { starts.push(y); runs.push(e - y); } }
+  assert.ok(starts.length >= 5, `found the bars (${starts.length})`);
+  assert.deepEqual([...new Set(runs)], [Math.round(1.75 * dpr)], `every bar ${Math.round(1.75 * dpr)} device px thick: ${runs}`);
+  const gaps = starts.slice(1).map((s, i) => s - starts[i]);
+  assert.deepEqual([...new Set(gaps)], [Math.round(10 * dpr)], `every pitch ${Math.round(10 * dpr)} device px: ${gaps}`);
+  // and a bar's pixels are solid, not a blur of part-covered rows
+  const rows = col.filter((v, y) => ink[y]);
+  assert.ok(Math.max(...rows) - Math.min(...rows) <= 2, `solid bars: ${rows}`);
+}, { dpr });
+
 await test('timeline ticks: a long thread caps the rail to the pane; it scrolls, follows the message you read and fades its clipped ends', async p => {
   await openChat(p, 'Walk through the backlog');
   const rail = p.locator('.pane.focus .ticks');
@@ -2549,7 +2617,7 @@ await test('timeline ticks: on hover each tick is lighter the further it is from
     // distance of each tick's color from the hovered one, for the hovered tick and four on each side
     let far = 0;
     const d = await ticks.evaluateAll((bs, m) => {
-      const rgb = b => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(b.querySelector('i')).backgroundColor; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const rgb = b => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(b.parentElement.querySelectorAll('.tk-bars rect')[bs.indexOf(b)]).fill; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
       const h = rgb(bs[m]), dist = b => { const x = rgb(b); return Math.hypot(x[0] - h[0], x[1] - h[1], x[2] - h[2]); };
       return { d: [1, 2, 3, 4].map(k => [dist(bs[m - k]), dist(bs[m + k])]), far: dist(bs[m + 10] || bs[m - 10]) };
     }, mid).then(r => { far = r.far; return r.d; });

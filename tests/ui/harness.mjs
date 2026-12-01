@@ -35,7 +35,7 @@ function patchLocator(p) {
 }
 
 export async function page(o = {}) {
-  const p = await browser.newPage({ viewport: o.viewport || { width: 1280, height: 800 } });
+  const p = await browser.newPage({ viewport: o.viewport || { width: 1280, height: 800 }, ...(o.dpr ? { deviceScaleFactor: o.dpr } : {}) });
   patchLocator(p);
   p.setDefaultTimeout(o.timeout || 8000);
   p.errors = [];
