@@ -3007,7 +3007,7 @@ await test('command: a long command shows its first lines with Show more over th
   await keys(p, 'h'); assert.equal(await row.evaluate(d => d.open), false, 'then shuts the row');
 });
 
-await test('command: a running one stays shut, opens like any row, and its box shows its output so far and the time it has run', async p => {
+await test('command: a running one stays shut, opens like any row, and its box shows its output so far, the time it has run and a spinner where the tick lands', async p => {
   await openChat(p, 'Refactor queue worker'); await openTurns(p);
   const row = p.locator('.pane.focus details.cx').last();
   await row.waitFor({ state: 'attached' });
@@ -3017,7 +3017,6 @@ await test('command: a running one stays shut, opens like any row, and its box s
   assert.match(await row.locator('.cx-out').innerText(), /test_worker\.py/);
   const t0 = (await row.locator('.cx-end').innerText()).trim();
   assert.match(t0, /^\d+s$/, 'its time, no tick');
-  assert.equal(await row.locator('.cx-end .cx-slot').count(), 1, 'the tick\'s place is kept, so the time won\'t move when it lands');
-  assert.equal(await row.locator('.cx-end svg, .cx-end .spin').count(), 0, 'no second spinner: the row\'s is enough');
+  assert.equal(await row.locator('.cx-end .spin').count(), 1, 'a spinner where the tick will land, so the time won\'t move');
   await p.waitForFunction(was => [...document.querySelectorAll('.pane.focus details.cx')].pop().querySelector('.cx-end').textContent.trim() !== was, t0, { timeout: 3000 });
 });

@@ -226,9 +226,9 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
         </div>
         {e.out && <div className="cx-ob"><CmdOut text={e.out} live={live} /><IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copyOf(e.out!, 'output')} /></div>}
         <div className={cx('cx-end', failed && 'c-del')}>
-          {/* running, the tick's place is kept empty, so the time doesn't move when it lands */}
-          {live ? (since != null ? <><Ticking since={since} /><span className="cx-slot" /></> : null)
-            : failed ? <><span>{ended}</span><span className="cx-slot" /></>
+          {/* running, a small spinner holds the tick's place: when it ends the tick takes it, and the time stays put */}
+          {live ? <>{since != null && <Ticking since={since} />}<Spinner /></>
+            : failed ? <span>{ended}</span>
               : <>{e.ms != null && <span>{took(e.ms)}</span>}<Icon name="check" /></>}
         </div>
       </div>

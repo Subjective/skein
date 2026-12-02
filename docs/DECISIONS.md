@@ -294,7 +294,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
   Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,
   past six lines faded, with Show more over the fade as on a long message), a hairline, what it printed (the end kept in view while it runs), and bottom right
-  the time it has run, a grey tick with its time, or a red Exit N. Each part has its own copy button on hover or the row
+  the time it has run with a small spinner in the place the grey tick takes when it ends (so the time stays put), or a red Exit N. Each part has its own copy button on hover or the row
   cursor. Codex gives a command's duration and exit code; Claude Code's are from the transcript times and the
   "Exit code N" its failed results begin with. Claude Code sends a running command's output only when it ends (the
   SDK reports elapsed seconds), so its box shows the timer until then. A background command's row stays one line
