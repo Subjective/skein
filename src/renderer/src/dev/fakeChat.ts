@@ -184,7 +184,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (t.status === 'running') push(thread, sent(m)); else turn(thread, m);
     },
     remove: async (thread: string, qid: string) => setQueue(thread, (th(thread).queue ?? []).filter(x => x.id !== qid)),
-    edit: async (thread: string, qid: string, text: string) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text } : x)),
+    edit: async (thread: string, qid: string, text: string, images?: string[]) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text, images: images ?? x.images } : x)),
     order: async (thread: string, ids: string[]) => { const q = th(thread).queue ?? []; setQueue(thread, ids.map(i => q.find(x => x.id === i)!).filter(Boolean)); },
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
     hold: async (thread: string, qid: string | null) => { if (qid) held.set(thread, qid); else { held.delete(thread); next(thread); } },

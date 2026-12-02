@@ -286,7 +286,7 @@ export class ClaudeDriver implements ChatDriver {
     await this.send({ text: m.text, images: m.images });
   }
   async dropQueued(id: string): Promise<void> { this.setQueue(this.queue.filter(x => x.id !== id)); }
-  async editQueued(id: string, text: string): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text } : x))); }
+  async editQueued(id: string, text: string, images?: string[]): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text, images: images ?? x.images } : x))); }
   async orderQueue(ids: string[]): Promise<void> {
     const q = this.queue, by = new Map(q.map(x => [x.id, x]));
     this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);

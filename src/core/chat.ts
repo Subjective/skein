@@ -18,7 +18,8 @@ export interface ChatDriver {
    *  next turn), drop or rewrite one, reorder them, or start the next after a stop paused it. */
   steerQueued(id: string): Promise<void>;
   dropQueued(id: string): Promise<void>;
-  editQueued(id: string, text: string): Promise<void>;
+  /** New text, and new images when given (else it keeps its own). */
+  editQueued(id: string, text: string, images?: string[]): Promise<void>;
   orderQueue(ids: string[]): Promise<void>;
   resumeQueue(): Promise<void>;
   /** Hold one while it is being edited (null lets it go): it is never sent while held, and when it reaches the head

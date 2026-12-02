@@ -402,11 +402,11 @@ export class CodexDriver implements ChatDriver {
     if (this.pulled.some(x => x.id === id)) { this.pulled = this.pulled.filter(x => x.id !== id); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/delete', { threadId: this.t.sessionId!, queuedSubmissionId: id }).catch(e => this.error((e as Error).message));
   }
-  async editQueued(id: string, text: string): Promise<void> {
+  async editQueued(id: string, text: string, images?: string[]): Promise<void> {
     if (!(await this.ensure())) return;
     const p = this.pulled.find(x => x.id === id);
     const q = p ?? (await this.queued()).find(x => x.id === id); if (!q) return;
-    const input = await this.inputOf(text, queuedOf(q).images);
+    const input = await this.inputOf(text, images ?? queuedOf(q).images);
     if (p) { this.pulled = this.pulled.map(x => (x === p ? { ...x, input } : x)); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/update', { threadId: this.t.sessionId!, queuedSubmissionId: id, input }).catch(e => this.error((e as Error).message));
   }

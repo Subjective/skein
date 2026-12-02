@@ -1077,11 +1077,8 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .qact .ib { width: 24px; height: 24px; border-radius: 6px; }
 .qact .ib svg.i { width: 14px; height: 14px; }
 .qtray.kb .qact .rng { outline: 2px solid var(--fg-3); outline-offset: 0; color: var(--fg); }
-.qrow.editing { padding-top: 4px; padding-bottom: 4px; align-items: flex-start; background: var(--active); }
-.qrow.editing .qic { margin-top: 6px; }
-.qedit { flex: 1; min-width: 0; }
-.qedit textarea { width: 100%; min-height: 26px; max-height: 120px; padding: 3px 0; background: none; border: 0; outline: 0; resize: none; color: var(--fg); font: 13.500px/1.500 var(--sans); }
-.qrow.editing .qact { margin-top: 1px; }
+.qrow.editing, .qtray.kb .qrow.editing { background: var(--active); }
+.qrow.editing .qic { color: var(--fg-2); }
 .mirror, .link-note { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 14px; border: 1px solid var(--comp-line); border-radius: 22px; background: var(--comp); color: var(--fg-2); font-size: 13px; animation: fadeUp .18s ease; }
 .mirror svg.i { color: var(--fg-3); }
 .mirror .btn.sm { margin-left: 0; }

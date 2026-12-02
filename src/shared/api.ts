@@ -194,7 +194,7 @@ export interface SkeinApi {
      *  this order, or start the next after a stop paused it. */
     steerQueued(thread: string, id: string): Promise<void>;
     dropQueued(thread: string, id: string): Promise<void>;
-    editQueued(thread: string, id: string, text: string): Promise<void>;
+    editQueued(thread: string, id: string, text: string, images?: string[]): Promise<void>;
     orderQueue(thread: string, ids: string[]): Promise<void>;
     resumeQueue(thread: string): Promise<void>;
     /** Hold a queued message while it is edited (null lets it go): it is not sent until the edit ends. */

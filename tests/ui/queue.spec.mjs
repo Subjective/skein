@@ -119,10 +119,12 @@ await test('keys: h / l ring the row buttons; enter presses the ringed one', asy
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('class').then(c => c.includes('qsteer')), true);
   await keys(p, 'l');
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Edit');
-  await keys(p, 'Enter');
-  assert.equal(await p.locator('.pane.focus .qrow.editing textarea').inputValue(), 'charlie');
-  await keys(p, 'Escape Escape');
+  await keys(p, 'Enter');   // into the composer
+  assert.equal(await composer(p).inputValue(), 'charlie');
+  await keys(p, 'Escape Escape');   // cancel: the composer is empty again
   await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
+  assert.equal(await composer(p).inputValue(), '');
+  await keys(p, 'k');
   await keys(p, 'l l');   // the last button: Delete
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Delete');
   await keys(p, 'Enter');
@@ -142,57 +144,62 @@ await test('keys: K / J move a row; the cursor goes with it', async p => {
   assert.equal(await cur(p), 2);
 });
 
-await test('edit in place: e, type, enter saves; esc twice keeps it; double-click edits too', async p => {
+const send = p => p.locator('.pane.focus .send');
+
+await test('edit: e puts the message in the composer (a check mark saves); the row lights with a pencil; what you were typing comes back', async p => {
   await queued(p);
+  await composer(p).fill('half typed');
   await composer(p).press('Escape');
   await keys(p, 'k k e');
   assert.equal(await mode(p), 'INSERT');
-  const f = p.locator('.pane.focus .qrow.editing textarea');
-  assert.equal(await f.inputValue(), 'bravo');
+  assert.equal(await composer(p).inputValue(), 'bravo');
+  const row = rows(p).nth(1);
+  assert.ok((await row.getAttribute('class')).includes('editing'));
+  assert.equal(await row.locator('.qact button').innerText(), 'Cancel');
+  assert.equal(await send(p).getAttribute('aria-label'), 'Save');
   await p.keyboard.type(' two');
   await p.keyboard.press('Enter');
   await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qtext')].some(x => x.textContent === 'bravo two'));
-  assert.equal(await cur(p), 1);   // the row keeps the keys
-  await keys(p, 'e');
-  await p.keyboard.type(' nope');
-  await keys(p, 'Escape Escape');
-  assert.equal(await p.locator('.qrow.editing').count(), 0);
   assert.deepEqual(await texts(p), ['alpha', 'bravo two', 'charlie']);
-  await rows(p).first().dblclick();
-  await p.locator('.pane.focus .qrow.editing textarea').waitFor();
-  await p.locator('.pane.focus .qrow.editing').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await composer(p).inputValue(), 'half typed');
   assert.equal(await p.locator('.qrow.editing').count(), 0);
+  assert.notEqual(await send(p).getAttribute('aria-label'), 'Save');
+  assert.ok(!(await users(p)).some(t => t.includes('bravo')), 'saved, not sent');
 });
 
-await test('the Edit button edits in place; . opens no menu', async p => {
+await test('edit: esc esc or Cancel keeps it as it was; the Edit button and double-click open it; . opens no menu', async p => {
   await queued(p);
   await rows(p).nth(1).hover(); await rows(p).nth(1).getByRole('button', { name: 'Edit' }).click();
-  const f = p.locator('.pane.focus .qrow.editing textarea');
-  await f.waitFor();
-  assert.equal(await f.inputValue(), 'bravo');
   await p.waitForFunction(() => document.querySelector('#status .vim')?.textContent === 'INSERT');
-  await p.keyboard.type(' two'); await p.keyboard.press('Enter');
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qtext')].some(x => x.textContent === 'bravo two'));
-  assert.equal(await cur(p), 1);
-  await keys(p, '.');
+  assert.equal(await composer(p).inputValue(), 'bravo');
+  await p.keyboard.type(' nope');
+  await keys(p, 'Escape Escape');
+  await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
+  assert.deepEqual(await texts(p), ['alpha', 'bravo', 'charlie']);
+  assert.equal(await composer(p).inputValue(), '');
+  await rows(p).first().dblclick();
+  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow.editing'));
+  assert.equal(await composer(p).inputValue(), 'alpha');
+  await p.locator('.pane.focus .qrow.editing').getByRole('button', { name: 'Cancel' }).click();
+  await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
+  assert.equal(await composer(p).inputValue(), '');
+  await composer(p).press('Escape'); await keys(p, 'k .');
   assert.equal(await p.locator('.menu').count(), 0);
 });
 
-await test('a row being edited is held: when its turn comes nothing starts until the edit is saved', async p => {
+await test('a message being edited is held: when its turn comes nothing starts until the edit is saved', async p => {
   await queued(p, 3);
   await composer(p).press('Escape'); await keys(p, 'Escape Escape');   // stop: the queue pauses
   await p.locator('.pane.focus .qhead').waitFor();
   await rows(p).nth(1).dblclick();
-  await p.locator('.pane.focus .qrow.editing textarea').waitFor();
+  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow.editing'));
   await p.locator('.pane.focus .qhead').getByRole('button', { name: 'Resume' }).click();
   await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor();
-  // alpha's turn ends; bravo is the head and still open for editing, so it waits, and charlie behind it
-  await p.waitForFunction(() => document.querySelector('.pane.focus .send')?.getAttribute('aria-label') !== 'Stop', null, { timeout: 15000 });
-  await settle(p, 500);
+  // alpha's turn ends; bravo is the head and still being edited, so it waits, and charlie behind it
+  await settle(p, 3500);   // a sample turn takes about 1.5 s
   assert.ok(!(await users(p)).some(t => t.includes('bravo') || t.includes('charlie')));
   assert.equal(await rows(p).count(), 2);
-  await p.locator('.pane.focus .qrow.editing textarea').click();   // a click: INSERT
-  await p.keyboard.press('End'); await p.keyboard.type(' two'); await p.keyboard.press('Enter');
+  await composer(p).click(); await p.keyboard.press('End'); await p.keyboard.type(' two'); await p.keyboard.press('Enter');
   await p.locator('.pane.focus .m-user', { hasText: 'bravo two' }).waitFor();
   assert.deepEqual(await texts(p), ['charlie']);
 });

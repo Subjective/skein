@@ -231,6 +231,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const setDraft = (d: Draft) => { tc.draft = d; bump(); };
   // while a turn runs, enter queues (or steers, by the setting) and mod-enter does the other; subagents only steer
   const send = (alt?: boolean) => {
+    if (tc.queued) { saveQueued(); return; }
     const d = tc.draft, text = outgoing(d);
     if (!text && !d.images.length) { if (canContinue) { stick.current = true; void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) }); } return; }
     stick.current = true;
@@ -257,6 +258,38 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   useEffect(() => { if (qcur != null && qcur >= queue.length) setQcur(queue.length ? queue.length - 1 : null); }, [queue.length, qcur]);
   useEffect(() => { if (qcur != null && queue.length === 0) composer.current?.focus(false); }, [queue.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const toQueue = (at = queue.length - 1) => { if (!queue.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(at); return true; };
+  // Editing one: its text goes into the composer (what was there waits in tc.queued.saved) and it is held, so it is not
+  // sent meanwhile and the queue waits at it. Send (a check mark) saves it; esc in NORMAL or the row's Cancel keeps it
+  // as it was. Either way the composer gets back what it held before.
+  const editQueued = (id: string) => {
+    const m = queue.find(x => x.id === id); if (!m) return;
+    if (tc.queued?.id === id) { composer.current?.focus(true); return; }
+    tc.queued = { id, saved: tc.queued?.saved ?? tc.draft };
+    void api.chat.holdQueued(th.id, id);
+    const back = incoming(m.text);
+    tc.draft = { ...blank(), text: back.text, quotes: back.quotes, images: m.images ?? [] }; bump();
+    setQcur(null);
+    requestAnimationFrame(() => { composer.current?.field()?.set(back.text); composer.current?.focus(true); });
+  };
+  const endQueued = () => {
+    const q = tc.queued; if (!q) return null;
+    tc.queued = undefined; tc.draft = q.saved; bump();
+    requestAnimationFrame(() => composer.current?.field()?.set(q.saved.text));
+    return q.id;
+  };
+  const cancelQueued = () => { const id = endQueued(); if (id) void api.chat.holdQueued(th.id, null); composer.current?.focus(false); };
+  const saveQueued = () => {
+    const d = tc.draft, text = outgoing(d);
+    if (!text && !d.images.length) return;
+    const id = endQueued(); if (!id) return;
+    rememberQuotes(d);
+    // the hold ends once the new text is in, so the old text never goes out
+    void api.chat.editQueued(th.id, id, text, d.images).finally(() => api.chat.holdQueued(th.id, null));
+  };
+  // it left the queue some other way (sent from another window, the thread changed): the edit ends with it
+  useEffect(() => { if (tc.queued && !queue.some(x => x.id === tc.queued!.id)) cancelQueued(); }, [queue]); // eslint-disable-line react-hooks/exhaustive-deps
+  // and an edit left open as the view goes lets its hold go
+  useEffect(() => () => { if (tc.queued) { const id = endQueued(); if (id) void api.chat.holdQueued(th.id, null); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ---- background processes (BgTray), stacked above the queue ----
   const tasks = t.kind === 'sub' ? [] : th.tasks ?? [];
   const [bgOpen, setBgOpen] = useState(false);
@@ -566,11 +599,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
-            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text).finally(() => api.chat.holdQueued(th.id, null))} onHold={id => void api.chat.holdQueued(th.id, id)}
+            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
-            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
+            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
           </>
