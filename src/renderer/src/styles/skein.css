@@ -18,6 +18,8 @@
   --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --mono-w: 350;
+  /* Markdown's heading scale, shared by chat replies (chat.css) and the file's Preview (editor/theme.ts) */
+  --prose-h1: 20px; --prose-h2: 17px; --prose-h3: 15px;
   --ease: 120ms ease;
   --fade: 220ms cubic-bezier(.2, .7, .2, 1);   /* things that come and go as a pane resizes (MOTION.slow + MOTION.ease) */
   /* the timeline's tick bars and their spacing (Josh, 2026-12-01: a touch thicker than 1.5px, spacing kept in proportion).

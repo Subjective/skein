@@ -2,12 +2,15 @@
 // its look changes. Headings, emphasis, inline code, links, lists, task boxes, quotes and rules draw rendered while
 // you edit; the syntax marks (`**`, `#`, `- [ ]`, `](url)`) show only on the cursor's line, with the styling kept
 // (Josh, 2026-11-23), so they can be changed or deleted in place. A table draws as a table until the cursor is in it,
-// then shows its source in the code font, where it can be edited; fenced code always stays raw. Every key is still
+// then shows its source in the code font, where it can be edited. Fenced code is the file's text, coloured in its
+// language, under a header like a chat reply's code block. Every key is still
 // Vim's; nothing here takes one.
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { fenceLabel } from '../../views/tools/highlight';
+import { copyCode } from '../copy';
+import { markdownLang } from './lang';
 
 class Bullet extends WidgetType {
   eq() { return true; }
@@ -28,6 +31,24 @@ class Check extends WidgetType {
     return b;
   }
   ignoreEvent() { return false; }
+}
+/** A fenced block's header: its language, and Copy code (chat replies' .cblk, ui/copy.ts). A click on the label puts
+ *  the cursor on the fence, which shows it as written. */
+class FenceHead extends WidgetType {
+  constructor(readonly label: string, readonly code: string) { super(); }
+  eq(o: FenceHead) { return o.label === this.label && o.code === this.code; }
+  toDOM() {
+    const h = document.createElement('span'); h.className = 'md-cb-head';
+    const t = document.createElement('span'); t.textContent = this.label; h.append(t);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ib sm'; b.title = 'Copy code'; b.setAttribute('aria-label', 'Copy code');
+    b.innerHTML = '<svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg>';
+    b.onmousedown = e => { e.preventDefault(); e.stopPropagation(); };
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); copyCode(this.code); };
+    h.append(b);
+    return h;
+  }
+  ignoreEvent(e: Event) { return (e.target as Element).closest?.('button') != null; }
 }
 class Rule extends WidgetType {
   eq() { return true; }
@@ -90,8 +111,10 @@ class Table extends WidgetType {
   eq(o: Table) { return o.src === this.src && o.at === this.at; }
   get estimatedHeight() { return this.src.split('\n').length * 31; }
   toDOM(view: EditorView) {
-    const wrap = document.createElement('div'), t = document.createElement('table');
-    wrap.className = 'md-tbl'; wrap.appendChild(t);
+    // the space around the box is the outer div's padding, not a margin: CodeMirror measures a block widget's box,
+    // and a margin it does not see puts every click below the table that far off
+    const wrap = document.createElement('div'), box = document.createElement('div'), t = document.createElement('table');
+    wrap.className = 'md-tblw'; box.className = 'md-tbl'; box.appendChild(t); wrap.appendChild(box);
     const lines = this.src.split('\n');
     let at = this.at;
     const offs = lines.map(l => { const o = at; at += l.length + 1; return o; });
@@ -194,9 +217,16 @@ function build(view: EditorView): DecorationSet {
           }
           return false;
         }
+        if ((name === 'BulletList' || name === 'OrderedList') && n.node.parent?.name !== 'ListItem') {
+          // a list sits indented from the text's edge, as in a chat reply (Cursor); a nested one keeps its own indent
+          for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) out.push(line('md-li').range(doc.line(l).from));
+          return;
+        }
         if (name === 'ListMark') {
           const p = n.node.parent?.parent?.name;
-          if (p === 'BulletList' && !on(n.from, n.to)) out.push(Decoration.replace({ widget: new Bullet() }).range(n.from, n.to));
+          // a task's box stands where its bullet would (a chat reply's li.task)
+          if (p === 'BulletList' && n.node.parent?.getChild('Task')) mark(n.from, Math.min(doc.lineAt(n.from).to, n.to + 1));
+          else if (p === 'BulletList' && !on(n.from, n.to)) out.push(Decoration.replace({ widget: new Bullet() }).range(n.from, n.to));
           else out.push(cls('md-dim').range(n.from, n.to));
           return;
         }
@@ -222,7 +252,19 @@ function build(view: EditorView): DecorationSet {
         }
         if (name === 'FencedCode' || name === 'CodeBlock') {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number, c = 'md-fence';
-          for (let l = a; l <= b; l++) out.push(line(c + (l === a ? ' md-first' : '') + (l === b ? ' md-last' : '')).range(doc.line(l).from));
+          // a fenced block as a chat reply draws it: its opening fence is a header (the language and Copy code), its
+          // closing fence the block's bottom edge; either shows as written while the cursor is on it
+          const kids = n.node.getChildren('CodeMark'), info = n.node.getChild('CodeInfo');
+          const head = name === 'FencedCode' && !lines.includes(a), shut = kids.length > 1 && b > a && doc.lineAt(kids[kids.length - 1].from).number === b;
+          for (let l = a; l <= b; l++) {
+            const x = l === a && head ? (info ? ' md-fhead' : ' md-fhead bare') : l === b && shut && !lines.includes(b) ? ' md-fend' : '';
+            out.push(line(c + (l === a ? ' md-first' : '') + (l === b ? ' md-last' : '') + x).range(doc.line(l).from));
+          }
+          if (head) {
+            const ln = doc.line(a), body = a + 1 <= (shut ? b - 1 : b) ? st.sliceDoc(doc.line(a + 1).from, doc.line(shut ? b - 1 : b).to) : '';
+            out.push(Decoration.replace({ widget: new FenceHead(info ? fenceLabel(st.sliceDoc(info.from, info.to)) : '', body) }).range(ln.from, ln.to));
+          }
+          if (shut && !lines.includes(b)) { const ln = doc.line(b); if (ln.from < ln.to) out.push(hide.range(ln.from, ln.to)); }
           return false;
         }
       },
@@ -251,7 +293,7 @@ const live = ViewPlugin.fromClass(class {
 
 /** The live Preview: Markdown (with GFM tables, tasks, strikethrough) drawn as it reads. */
 export const livePreview = (): Extension => [
-  markdown({ base: markdownLanguage }),
+  markdownLang(),
   live,
   tableField,
   EditorView.editorAttributes.of({ class: 'md-live' }),

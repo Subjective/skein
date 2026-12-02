@@ -3,10 +3,10 @@
 // in a paragraph stays a line break, as you wrote it.
 import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { Fragment, memo, type ReactNode } from 'react';
-import { toast } from '../../state/store';
+import { copyCode } from '../../ui/copy';
 import { FileIcon } from '../../ui/FileIcon';
 import { cx, Icon, IconButton } from '../../ui/primitives';
-import { langOfFence, tokenizeAll } from '../tools/highlight';
+import { fenceLabel, langOfFence, tokenizeAll } from '../tools/highlight';
 
 /** Inline code that names a file (a path with an extension, or a well-known file name) links to it (`.flink`). */
 export const isFile = (c: string) => /^[\w.~/-]+\.[a-z][a-z0-9]{0,4}$/i.test(c) && (c.includes('/') || /\.(md|tsx?|jsx?|json|py|rs|go|css|html|toml|ya?ml|sh|txt)$/i.test(c));
@@ -202,16 +202,14 @@ class Draw {
   }
 }
 
-const copy = (code: string) => void navigator.clipboard?.writeText(code).then(() => toast('Copied code', { icon: 'copy' }), () => {});
-
 /** A code block: its language and a copy button over the code (Codex), coloured as diffs and files are. The label is
  *  drawn by CSS, so the reader's cursor and a yank pass over it; `pre` holds the code alone. */
 const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence }: { ml: string; lang: string; code: string; fence?: boolean }) {
-  const l = lang ? langOfFence(lang) : null, name = l?.name ?? lang.trim().split(/\s/)[0];
+  const l = lang ? langOfFence(lang) : null, name = fenceLabel(lang);
   const lines = code.split('\n');
   return (
     <div className={cx('cblk', !name && 'bare')}>
-      <div className="cb-head" data-lang={name || undefined}><IconButton small icon="copy" label="Copy code" onClick={() => copy(code)} /></div>
+      <div className="cb-head" data-lang={name || undefined}><IconButton small icon="copy" label="Copy code" onClick={() => copyCode(code)} /></div>
       <pre className="out code" data-ml={ml} data-fence={fence ? '' : undefined}>
         {l ? tokenizeAll(lines, l).map((toks, i) => <Fragment key={i}>{i > 0 && '\n'}{toks.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}</Fragment>) : code}
       </pre>
