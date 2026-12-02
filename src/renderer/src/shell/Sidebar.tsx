@@ -157,21 +157,37 @@ function startProjectDrag(e: React.MouseEvent, m: string, d: string) {
   addEventListener('mousemove', mv); addEventListener('mouseup', up, true);
 }
 
+/** A g is pending: a second g makes gg, as in every other list; any other key forgets it. */
+let sideG = false;
+/** Scroll the sidebar to its cursor row: a thread, a heading or a project. The first and last rows take the list
+ *  all the way to its top or end (New thread sits above the scrolling list), as gg and G do in the chat reader. */
+function reveal(id: string, edge?: 'top' | 'end') {
+  requestAnimationFrame(() => {
+    const list = document.querySelector<HTMLElement>('#side .s-list');
+    if (!list) return;
+    if (edge || id === 'new') { list.scrollTop = edge === 'end' ? list.scrollHeight : 0; return; }
+    list.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 const sideSurface: Surface = {
   kind: 'list',
   mode: () => 'NORMAL',
   key: k => {
     const order = navOrder(), i = order.indexOf(S.sideCursor || ''), cur = order[i];
-    const go = (j: number) => { const n = order[Math.max(0, Math.min(order.length - 1, j))]; if (n) update(s => { s.sideCursor = n; }); };
+    const go = (j: number) => { const n = order[Math.max(0, Math.min(order.length - 1, j))]; if (n) { update(s => { s.sideCursor = n; }); reveal(n, j <= 0 ? 'top' : j >= order.length - 1 ? 'end' : undefined); } };
+    const gg = sideG; sideG = false;
     const isFold = !!cur?.startsWith('fold:'), key = cur?.slice(5), t = !isFold ? S.threads.find(x => x.id === cur) : undefined;
     switch (k) {
       case 'j': case 'down': go(i + 1); return true;
       case 'k': case 'up': go(i - 1); return true;
-      case 'g': go(0); return true;
-      case 'G': go(order.length - 1); return true;
+      // gg: the top (New thread), the list scrolled back up. A first g is left to the app's sequences (g t, g T)
+      case 'g': if (gg) { go(0); return true; } sideG = true; return false;
+      case 'G': case 'end': go(order.length - 1); return true;
+      case 'home': go(0); return true;
       case 'h': case 'left':
         if (isFold && !shut(key!)) { fold(key!); return true; }
-        if (t) { const parent = t.archived ? 'fold:h:archived' : S.settings.sideView === 'recent' ? 'fold:h:recent' : t.pinned ? 'fold:h:pinned' : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); }
+        if (t) { const parent = t.archived ? 'fold:h:archived' : S.settings.sideView === 'recent' ? 'fold:h:recent' : t.pinned ? 'fold:h:pinned' : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); reveal(parent); }
         return true;
       case 'l': case 'right':
         if (isFold && shut(key!)) { fold(key!); return true; }
