@@ -4,12 +4,11 @@
 // Keys (a List, VIM-MODEL rule 16 for the row's buttons): k from the composer's first line lands on the last row;
 // j / k move, j past the last row goes back to the composer and k past the first reads the thread. On a row h / l move
 // a ring over its buttons and enter / space press the ringed one (Steer first); s steers, x / dd delete, e / i / c
-// edit in place (enter saves, esc twice keeps it as it was), K / J move it up / down, r resumes a paused queue.
+// edit it in the composer (VIEWS: ChatView; its row stays lit with a pencil and Cancel), K / J move it up / down, r resumes a paused queue.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Queued } from '@shared/types';
 import { registerTab } from '../../input/surfaces';
 import { Button, cx, Icon, IconButton } from '../../ui/primitives';
-import { VimField, type VimFieldHandle } from '../../ui/VimField';
 import { animate, MOTION } from '../../ui/motion';
 
 export interface QueueTrayProps {
@@ -27,9 +26,11 @@ export interface QueueTrayProps {
   onSteer(id: string): void;
   onDrop(id: string): void;
   /** Saves an edit; the hold on it ends once the new text is in (the caller lets it go). */
-  onEdit(id: string, text: string): void;
-  /** Hold the one being edited (null lets it go): it is not sent, and the queue waits at it, until the edit ends. */
-  onHold(id: string | null): void;
+  /** The row whose text is in the composer for editing (it is held meanwhile), or null. */
+  editing: string | null;
+  /** Edit this one in the composer; cancel that edit. */
+  onEdit(id: string): void;
+  onCancelEdit(): void;
   onOrder(ids: string[]): void;
   onResume(): void;
 }
@@ -40,10 +41,7 @@ const TUCK = 34;
 export function QueueTray(p: QueueTrayProps) {
   const box = useRef<HTMLDivElement>(null);
   const [ring, setRing] = useState(0);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
   const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
-  const edit = useRef<VimFieldHandle>(null);
   const props = useRef(p); props.current = p;
   const pend = useRef('');
 
@@ -80,20 +78,11 @@ export function QueueTray(p: QueueTrayProps) {
     if (from !== to) animate(el, [{ height: `${from}px` }, { height: `${to}px` }], MOTION.base);
   }, [p.items, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const startEdit = (id: string) => { props.current.onHold(id); const i = props.current.items.findIndex(x => x.id === id); if (i >= 0) props.current.onCursor(i); setDraft(props.current.items.find(x => x.id === id)?.text ?? ''); setEditing(id); requestAnimationFrame(() => edit.current?.focus(true)); };
-  const saveEdit = () => {
-    const id = editing, text = draft.trim();
-    setEditing(null); held.current = null;
-    if (id && text) props.current.onEdit(id, text); else props.current.onHold(null);
-  };
-  const cancelEdit = () => { setEditing(null); held.current = null; props.current.onHold(null); };
-  // an edit left open as the tray goes (the thread closed, the row sent from elsewhere) lets its hold go
-  const held = useRef<string | null>(null);
-  held.current = editing;
-  useEffect(() => () => { if (held.current) props.current.onHold(null); }, []);
+  const startEdit = (id: string) => props.current.onEdit(id);
+  const editing = p.editing;
 
   // the keys, while a row has them
-  const on = p.cursor != null && !editing;
+  const on = p.cursor != null;
   useEffect(() => {
     if (!on) return;
     return registerTab(p.tabId, {
@@ -103,6 +92,8 @@ export function QueueTray(p: QueueTrayProps) {
         const q = props.current, i = q.cursor ?? 0, it = q.items[i];
         if (!it) return false;
         const pending = pend.current; pend.current = '';
+        // the one being edited in the composer: e goes back to it; steer and delete wait for the edit to end
+        if (it.id === q.editing && /^[sxd]$/.test(k)) return true;
         const btns = () => [...(box.current?.querySelectorAll<HTMLButtonElement>('.qrow')[i]?.querySelectorAll<HTMLButtonElement>('.qact button') ?? [])];
         switch (k) {
           case 'j': case 'down': if (i >= q.items.length - 1) q.onLeaveDown(); else { q.onCursor(i + 1); setRing(0); } return true;
@@ -146,17 +137,12 @@ export function QueueTray(p: QueueTrayProps) {
               onMouseDown={e => { if (!(e.target as Element).closest('button, textarea')) p.onCursor(i); }}
               onDoubleClick={() => startEdit(it.id)}>
               <span className="qgrip" aria-hidden="true"><Icon name="grip" /></span>
-              <Icon name="queue" className="qic" />
-              {editing === it.id ? (
-                <div className="qedit">
-                  <VimField ref={edit} tabId={p.tabId} value={draft} onChange={setDraft} onEnter={saveEdit} onLeave={cancelEdit} startMode="INSERT" placeholder="Queued message" />
-                </div>
-              ) : (
-                <span className="qtext" title={it.text}>{it.text.replace(/\s+/g, ' ')}</span>
-              )}
+              <Icon name={editing === it.id ? 'pencil' : 'queue'} className="qic" />
+              <span className="qtext" title={it.text}>{it.text.replace(/\s+/g, ' ')}</span>
               {!!it.images?.length && <span className="qimgs">{it.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span>}
               {editing === it.id ? (
-                <span className="qact on"><Button small variant="ghost" onClick={cancelEdit}>Cancel</Button><Button small variant="primary" onClick={saveEdit}>Save</Button></span>
+                <span className="qact on">
+                  <button type="button" className={cx('qsteer', cur && ring === 0 && 'rng')} title="Keep it as it was · esc" onClick={p.onCancelEdit}>Cancel</button></span>
               ) : (
                 <span className={cx('qact', cur && 'on')}>
                   <button type="button" className={cx('qsteer', cur && ring === 0 && 'rng')} title={p.running ? 'Send into the running turn now · s' : 'Send now · s'} onClick={() => p.onSteer(it.id)}>
