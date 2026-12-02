@@ -2083,6 +2083,26 @@ await test('reply time: always shown on the latest reply, on hover on older ones
   assert.ok(await latest.locator('.dim').getAttribute('title'), 'the exact time on hover');
 });
 
+await test('reply time: a reply keeps its own time when the message after it is edited and resent', async p => {
+  await openChat(p, 'Profile slow orders query');
+  const rows = p.locator('.pane.focus .keep.on .m-acts');
+  const first = rows.first().locator('.dim');
+  const before = { text: await first.innerText(), title: await first.getAttribute('title') };
+  assert.equal(before.text, '3h ago', 'its message went 3h ago');
+  // edit the next message: while the box is open, then after the resend, the first reply still reads its own time
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'business hours' }).click();
+  const box = p.locator('.pane.focus .keep.on .m-edit .cm-content');
+  await box.waitFor();
+  assert.equal(await first.innerText(), before.text, 'unchanged while editing');
+  await box.fill('Is it safe to build at night?');
+  await box.press('Enter');
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'at night' }).waitFor();
+  await rows.nth(1).waitFor();
+  assert.equal(await first.innerText(), before.text, 'unchanged after the resend (was "just now")');
+  assert.equal(await first.getAttribute('title'), before.title, 'the same exact time');
+  assert.match(await rows.last().locator('.dim').innerText(), /^just now$/, 'the new reply is the one that reads just now');
+});
+
 await test('reader: j lands on a reply\'s action row; l moves between its buttons; enter presses it', async p => {
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openChat(p, 'Add timestamps to chat rows');

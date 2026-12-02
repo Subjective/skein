@@ -467,6 +467,15 @@ function When({ t }: { t: number }) {
   return <span className="dim" title={exactTime(t)}>{replyAgo(t, now)}</span>;
 }
 
+/** When a reply finished: its message's time plus how long it worked, both from the harness's record, so the time
+ *  stays put when a later message is edited, resent or rewound. Without a message time, the next message's (or, for
+ *  the latest reply, the thread's last activity) stands in. */
+export function replyEnd(user: Ev<'user'> | undefined, reply: ThreadEvent[], fallback?: number): number | undefined {
+  if (user?.at == null) return fallback;
+  const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
+  return user.at + (worked?.ms ?? 0);
+}
+
 /** Copy, fork and side chat, under the last reply of each finished turn (a side chat's has Copy only). */
 function Acts({ c, at, text, last, when }: { c: TranscriptCtx; at: string; text: string; last: boolean; when?: number }) {
   return (
@@ -474,7 +483,7 @@ function Acts({ c, at, text, last, when }: { c: TranscriptCtx; at: string; text:
       <IconButton small icon="copy" label="Copy" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => toast('Copied', { icon: 'copy' }), () => {})} />
       {c.onFork && <IconButton small icon="branch" label="Fork into a new thread" onClick={() => c.onFork!(at)} />}
       {c.onSide && <IconButton small icon="chat" label="Side chat about this reply" keys="mod-shift-s" onClick={() => c.onSide!(at)} />}
-      {(last || when != null) && <When t={last ? c.thread.updatedAt : when!} />}
+      {when != null && <When t={when} />}
     </div>
   );
 }
@@ -584,7 +593,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (running && !streaming && !reply.some(isStep)) body.push(<Live key="live" />);
   const texts = own.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
+  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? c.thread.updatedAt : nextAt)} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');
