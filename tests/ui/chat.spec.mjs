@@ -2861,7 +2861,7 @@ await test('links in a reply: a file link opens in Skein at its line, from a rel
   await link(p, 'the README').click();
   await p.waitForFunction(() => window.__skein.cm('.file-v .src')?.text.startsWith('# Skein') && window.__skein.cm('.file-v .src').line === 3);
   await linksReply(p);
-  await link(p, 'the types').click();
+  await link(p, 'the types').last().click();   // the second reply asked for links: the first one has them too
   await p.waitForFunction(() => /interface Session/.test(window.__skein.cm('.file-v .src')?.text || '') && window.__skein.cm('.file-v .src').line === 2);
 });
 

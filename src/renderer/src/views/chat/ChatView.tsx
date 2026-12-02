@@ -237,10 +237,12 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     for (const e of evs) window.addEventListener(e, mark, { capture: true, passive: true });
     return () => { for (const e of evs) window.removeEventListener(e, mark, { capture: true }); };
   }, []);
+  const lastTop = useRef(0);
   const onScroll = () => {
     const s = scroller.current; if (!s) return;
-    if (s.scrollHeight - s.scrollTop - s.clientHeight < 40) stick.current = true;
-    else if (performance.now() - intent.current < 500) stick.current = false;
+    const up = s.scrollTop < lastTop.current; lastTop.current = s.scrollTop;
+    if (up && performance.now() - intent.current < 500) stick.current = false;   // you moved up, even a line
+    else if (s.scrollHeight - s.scrollTop - s.clientHeight < 40) stick.current = true;
   };
   useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit]);
   // the reply also grows without a new event (the Thinking line, the action row under a finished reply, a fold
