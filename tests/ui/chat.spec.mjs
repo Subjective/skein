@@ -184,10 +184,29 @@ await test('esc goes NORMAL, k reads the thread, j comes back', async p => {
   assert.ok(await composer(p).evaluate(el => el === document.activeElement));
 });
 
-await test('reader: gg from the composer goes to the top; y in VISUAL yanks, q leaves', async p => {
+// Josh, 2026-12-02: gg in the composer read the thread from its top; as in Vim, gg / G move in the composer's text
+await test('composer: gg / G go to the first and last line of the draft, not the thread', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const box = composer(p), th = p.locator('.pane.focus .thread');
+  await box.fill('first line\nsecond line\nthird line');
+  await box.press('Escape'); await settle(p);
+  const bottom = await th.evaluate(e => e.scrollTop);
+  const at = () => box.evaluate(el => ({ pos: window.__skein.at(el)[2], focus: el === document.activeElement }));
+  await keys(p, 'g g'); await settle(p);
+  assert.deepEqual(await at(), { pos: 0, focus: true }, 'gg: the start of the draft, still in the composer');
+  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await p.locator('.pane.focus [data-read].rd').count(), 0, 'not reading the thread');
+  assert.equal(await th.evaluate(e => e.scrollTop), bottom, 'the thread did not move');
+  await keys(p, 'Shift+G');
+  assert.deepEqual(await at(), { pos: 'first line\nsecond line\n'.length, focus: true }, 'G: the last line of the draft');
+  await keys(p, 'g g k'); await settle(p);
+  assert.ok(await p.locator('.pane.focus [data-read].rd').count(), 'k from the first line still reads the thread');
+});
+
+await test('reader: gg goes to the top of the thread; q leaves', async p => {
   await openChat(p, 'Fix session-restore race');
   await composer(p).press('Escape');
-  await p.keyboard.press('g'); await p.keyboard.press('g');
+  await keys(p, 'k g g');
   await settle(p);
   const top = await p.evaluate(() => document.querySelector('.pane.focus .thread').scrollTop);
   assert.ok(top < 50, `scrolled to top (${top})`);
@@ -198,7 +217,7 @@ await test('reader: gg from the composer goes to the top; y in VISUAL yanks, q l
 await test('reader: G goes to the last line and stays in the reader', async p => {
   await openChat(p, 'Fix session-restore race');
   await composer(p).press('Escape');
-  await p.keyboard.press('g'); await p.keyboard.press('g');
+  await keys(p, 'k g g');
   await settle(p);
   await p.keyboard.press('Shift+G');
   await settle(p, 300);
@@ -249,7 +268,7 @@ const cursorAt = p => p.evaluate(() => {
 await test('reader: j and k near the edge of the screen go one line at a time, never past a message', async p => {
   await openChat(p, 'Walk through the backlog');
   await composer(p).press('Escape');
-  await keys(p, 'g g'); await settle(p);
+  await keys(p, 'k g g'); await settle(p);
   const seen = new Set([(await cursorAt(p)).msg]);
   for (let i = 0; i < 40; i++) { await p.keyboard.press('j'); const c = await cursorAt(p); assert.ok(c?.on, `j ${i + 1}: the cursor is on screen`); seen.add(c.msg); }
   for (let n = 1; n <= 12; n++) assert.ok(seen.has(`Backlog item ${n}: what is left?`), `j reached your message ${n}`);
@@ -477,7 +496,7 @@ await test('edit from the reader: x on your message edits it in NORMAL', async p
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).press('Escape');
   // gg, not a count of k: how many lines the reply above takes depends on the fonts (Linux CI wraps it onto two)
-  await p.keyboard.press('g'); await p.keyboard.press('g');
+  await keys(p, 'k g g');
   await settle(p);
   await p.keyboard.press('0');
   await p.keyboard.press('x');
@@ -492,7 +511,7 @@ await test('edit from the reader: x on your message edits it in NORMAL', async p
 await test('edit from the reader: i, a and cw on your message type into it in INSERT', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   const box = p.locator('.pane.focus .m-edit .cm-content');
-  await composer(p).press('Escape');   // into the reader; esc esc out of each edit puts it back on the message
+  await composer(p).press('Escape'); await keys(p, 'k');   // into the reader; esc esc out of each edit puts it back on the message
   for (const [ks, typed, want] of [['i', 'Z', 'ZMy PowerShell'], ['a', 'Z', 'MZy PowerShell'], ['c w', 'Our', 'Our PowerShell']]) {
     await p.keyboard.press('g'); await p.keyboard.press('g'); await settle(p);
     await p.keyboard.press('0');
@@ -503,7 +522,8 @@ await test('edit from the reader: i, a and cw on your message type into it in IN
     await p.keyboard.type(typed);
     assert.ok((await box.inputValue()).startsWith(want), `${ks}: ${JSON.stringify((await box.inputValue()).slice(0, 20))}`);
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
-    await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit'));
+    // the reader takes the keys back a frame after the box closes
+    await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit') && document.querySelector('.pane.focus [data-read].rd'));
   }
 });
 
@@ -514,7 +534,8 @@ await test('edit from the reader: keys typed before the edit box shows (c w, i Z
   // a slow machine: the box mounts a while after the key that opens it, and the next key comes before that
   await p.evaluate(() => { const r = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => setTimeout(() => r(f), 60); });
   for (const [ks, want] of [['c w', 'Our PowerShell'], ['i Z', 'ZMy PowerShell']]) {
-    await p.keyboard.press('g'); await p.keyboard.press('g'); await settle(p);
+    // from the composer (esc esc on a slow frame leaves the keys there): k reads the thread, gg its top
+    await p.keyboard.press('k'); await p.keyboard.press('g'); await p.keyboard.press('g'); await settle(p);
     await p.keyboard.press('0');
     for (const k of ks.split(' ')) await p.keyboard.press(k);
     await box.waitFor();
@@ -724,7 +745,7 @@ await test('side chat links on one reply: h / l move the cursor between them; en
   const links = p.locator('.pane.focus .sc-links').first().locator('.sc-link');
   await links.nth(1).waitFor();
   await composer(p).press('Escape');
-  await keys(p, 'g g');
+  await keys(p, 'k g g');
   const on = () => p.evaluate(() => document.querySelector('.pane.focus .sc-link.rowcur')?.textContent ?? null);
   for (let i = 0; i < 12 && !(await on()); i++) await keys(p, 'j');
   const [first, second] = await links.allTextContents();
@@ -885,7 +906,7 @@ await test('edit box controls: enter on permissions or model opens its menu and 
   await openChat(p, 'Tidy PowerShell profile');
   const edit = p.locator('.pane.focus .m-edit');
   await composer(p).press('Escape');
-  await p.keyboard.press('g'); await p.keyboard.press('g'); await settle(p);
+  await keys(p, 'k g g'); await settle(p);
   await p.keyboard.press('0');
   await p.keyboard.press('i');
   await edit.locator('.cm-content').waitFor();
@@ -1269,7 +1290,7 @@ await test('timeline ticks: a long thread caps the rail to the pane; it scrolls,
   await p.mouse.move(box.x + 400, box.y);
   // reading at the end of the thread (G) brings the current tick back into view
   await composer(p).press('Escape');
-  await p.keyboard.press('g'); await p.keyboard.press('g'); await p.keyboard.press('Shift+G'); await settle(p, 400);
+  await keys(p, 'k g g Shift+G'); await settle(p, 400);
   s = await m();
   assert.ok(s.onIn && s.st > 0, 'the rail followed the reader to the end');
 });
@@ -2013,7 +2034,7 @@ await test('reader: no cursor ring is clipped, on any kind of item', async p => 
   for (const t of ['Plan image paste over SSH', 'Refactor queue worker', 'Fix session-restore race', 'Profile slow orders query', 'Bump lockfile to fix CI', 'Add timestamps to chat rows']) {
     await openChat(p, t);
     await composer(p).press('Escape');
-    await keys(p, 'g g');
+    await keys(p, 'k g g');
     for (let i = 0; i < 80; i++) {
       if (await composer(p).evaluate(el => el === document.activeElement)) break;   // j left the transcript
       const at = await p.evaluate(() => document.querySelector('.pane.focus .rowcur')?.className.replace('rowcur', '').trim() ?? null);
@@ -2047,7 +2068,7 @@ await test('reader: j lands on a reply\'s action row; l moves between its button
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).press('Escape');
-  await keys(p, 'g g');
+  await keys(p, 'k g g');
   for (let i = 0; i < 8 && !(await cursorRow(p))?.includes('m-acts'); i++) await keys(p, 'j');
   assert.match(await cursorRow(p), /m-acts/, 'j reached the action row');
   assert.equal(await p.locator('.pane.focus .m-acts').evaluate(el => getComputedStyle(el).opacity), '1', 'the row shows while the cursor is on it');
@@ -2088,7 +2109,7 @@ await test('reader: enter on Fork in the action row forks', async p => {
 await test('reader: G goes to the last action row, gg to the top', async p => {
   await openChat(p, 'Profile slow orders query');
   await composer(p).press('Escape');
-  await keys(p, 'g g');
+  await keys(p, 'k g g');
   assert.equal(await cursorRow(p), null);
   await keys(p, 'Shift+G');
   assert.match(await cursorRow(p), /m-acts/);
@@ -2202,7 +2223,7 @@ await test('composer: ctrl-d / ctrl-u in NORMAL page a long draft (wrapped lines
   const box = composer(p);
   const long = 'A paragraph long enough to wrap over several lines of the composer, '.repeat(6).trim();
   await box.fill(Array.from({ length: 24 }, (_, i) => (i % 6 === 2 ? long : `line ${i}`)).join('\n'));
-  await box.press('Escape');   // NORMAL at the end of the draft (gg here would read the thread)
+  await box.press('Escape');   // NORMAL at the end of the draft
   await settle(p);
   const st = () => box.evaluate(el => {
     const sc = el.closest('.cm-scroller'), lh = parseFloat(getComputedStyle(el).lineHeight);

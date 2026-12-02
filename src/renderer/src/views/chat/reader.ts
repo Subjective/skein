@@ -149,7 +149,7 @@ export class Reader {
   /** From the keyboard. 'end': the last line above the composer, so k then j retrace the same lines. 'view': where
    *  the reader's cursor was left if that is still on screen, else the bottom line on screen; it never scrolls (k from
    *  the field below). 'back': where the cursor was left, scrolled to (leader [). */
-  enter(root: HTMLElement, where: 'end' | 'top' | 'block' | 'view' | 'back' = 'end'): boolean {
+  enter(root: HTMLElement, where: 'end' | 'block' | 'view' | 'back' = 'end'): boolean {
     this.root = root;
     const ns = this.texts(root);
     if (!ns.length) return false;
@@ -162,8 +162,8 @@ export class Reader {
       const p = band && this.lastSeen(ns, band, seen);
       if (p) return rest(p);
     }
-    const n = where === 'top' ? ns[0] : ns[ns.length - 1];
-    this.begin(root, 'n', { n, o: where === 'top' ? 0 : Math.max(0, n.data.trimEnd().length - 1) });
+    const n = ns[ns.length - 1];
+    this.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) });
     if (where === 'end' && !this.row) this.key('0');
     if (where === 'block') this.key('block-start');
     return true;

@@ -1,6 +1,6 @@
 // The chat view of a thread, a side chat (a thread forked at a reply) or a subagent (a 'sub' tab).
-// Keys: the composer is a Vim field; k from its first line, or gg, reads the thread with the reader;
-// y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
+// Keys: the composer is a Vim field (gg / G stay in its text); k from its first line, { or [[ read the thread
+// with the reader; y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Density, ThreadEvent, ThreadMeta } from '@shared/types';
@@ -229,8 +229,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const intent = useRef(0);
   useEffect(() => {
     const mark = (e: Event) => {
-      // typing or sending in the composer isn't scrolling; its NORMAL-mode keys (gg, ctrl-u…) can be
-      const k = e as KeyboardEvent, typing = e.type === 'keydown' && !reader.on && !k.ctrlKey && !k.metaKey && (k.key === 'Enter' || k.key === 'Backspace' || (k.key.length === 1 && k.key !== 'g'));
+      // typing or sending in the composer isn't scrolling; its NORMAL-mode keys that read the thread (ctrl-u…) can be
+      const k = e as KeyboardEvent, typing = e.type === 'keydown' && !reader.on && !k.ctrlKey && !k.metaKey && (k.key === 'Enter' || k.key === 'Backspace' || k.key.length === 1);
       if (!(typing && (e.target as Element | null)?.closest?.('.comp')) && !(e.type !== 'keydown' && (e.target as Element | null)?.closest?.('.comp'))) intent.current = performance.now();
     };
     const evs = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const;
@@ -463,15 +463,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (cmd === '/resume') return openPalette();
   };
 
-  // ---- reader entry from the composer: k on its first line, gg ----
+  // ---- reader entry from the composer: k on its first line, {, [[ (gg / G are the composer's own, as in Vim) ----
   const lastKey = useRef({ k: '', at: 0 });
   const onNormalKey = (k: string) => {
     if ((k === 'y' || k === 'n') && answerKey(k === 'y')) return true;
     const prev = lastKey.current; lastKey.current = { k, at: Date.now() };
-    if (k === 'g' && prev.k === 'g' && Date.now() - prev.at < 800 && read.current) {
-      const f = composer.current?.field(); const s = f?.state(); if (f && s) f.set(s.text);
-      reader.enter(read.current, 'top'); return true;
-    }
     if (k === '{' && read.current) {   // the thread above, unless the draft has a blank line above the cursor
       const st = composer.current?.field()?.state();
       if (st && /\n[ \t]*\n/.test(st.text.slice(0, st.pos))) return false;
