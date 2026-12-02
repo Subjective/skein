@@ -240,7 +240,7 @@ Rows that already matched are not listed. At review time: 159 rows Fixed, 41 Dev
 |---|---|---|---|
 | KNOWN-34 / shell X3 | Handoff card wording and keys | Fixed | `views/terminal/ThreadTerminal.tsx:102` useKbRow. |
 | KNOWN-35 / shell X5, X10 | Upload overlay shows progress and the failure cause; failed row is a button row | Fixed | `views/terminal/TerminalView.tsx:238`. |
-| KNOWN-36 / CT-76 | vimrc tab beside, with its path, applying as you type | Fixed | `shell/overlays.tsx:349-351` (400 ms after the last key). |
+| KNOWN-36 / CT-76 | vimrc tab beside, with its path, applying as you type | Changed | Opens in the file view; applies on save (DECISIONS). |
 | KNOWN-37 / CT-52 | Changes "All changes" scope | Fixed | `views/tools/ChangesView.tsx:34`. |
 | KNOWN-38 | Wording (commit tooltip, view switch labels, alt pop-out swap, Awaiting approval) | Fixed | e.g. `shell/Sidebar.tsx:38`, `shell/Workspace.tsx:65`. |
 | shell X1 | The mock TUI (banner, approvals, esc-esc rewind) | Proposed deviation | A real xterm runs the real TUI (rule 11). |

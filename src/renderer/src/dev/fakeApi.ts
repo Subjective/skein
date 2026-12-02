@@ -133,8 +133,8 @@ export const fakeApi: SkeinBridge = {
     remove: async () => {}, connect: async id => fakeConnect(id), answer: async (id, v) => fakeAnswer(id, v), sshHosts: async () => ['devbox', 'gpu-01'],
   },
   fs: {
-    list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),
-    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), copyFile: async (m, p) => { (window as unknown as { __copiedFile?: string }).__copiedFile = m + ':' + p; }, write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
+    list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : /\.config\/skein\/?$/.test(dir) ? [{ name: 'vimrc', dir: false, hidden: false }] : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),
+    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : /\.config\/skein\/vimrc$/.test(p) ? settings.vimrc : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), copyFile: async (m, p) => { (window as unknown as { __copiedFile?: string }).__copiedFile = m + ':' + p; }, write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
     find: async (_m, dir) => (fakeFs.owns(dir) ? fakeFs.files() : ['README.md', 'package.json', 'src/main/index.ts', 'src/core/pty.ts', 'src/core/files.ts', 'src/renderer/src/shell/App.tsx', 'src/renderer/src/shell/overlays.tsx', 'docs/VIM-MODEL.md']),
   },
   threads: {

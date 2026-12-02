@@ -9,7 +9,7 @@ Every part of the interface is one of these. A new feature picks a kind and inhe
 
 | Kind | What it is | Examples |
 |---|---|---|
-| **Field** | Text you can edit | Composer, edit-a-message box, a menu's search field, an SSH passphrase, vimrc, an open file (the code editor, rule 23) |
+| **Field** | Text you can edit | Composer, edit-a-message box, a menu's search field, an SSH passphrase, an open file (the vimrc included) (the code editor, rule 23) |
 | **Reader** | Text you can only read | A thread, a side chat, a subagent transcript, a diff, terminal scrollback, a Markdown preview |
 | **Terminal** | A program that owns its own input | A thread's terminal view (the harness TUI), a shell |
 | **List** | Discrete items | Sidebar, any menu, settings, keyboard popup, rows inside a thread |

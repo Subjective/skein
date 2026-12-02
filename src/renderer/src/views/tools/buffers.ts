@@ -1,7 +1,9 @@
 // Open files' text: what was read from disk and what is typed but not saved yet, by machine + folder + path, so two
 // tabs on one file share it. Unsaved text outlives its tab only until the close prompt (shell/unsaved.tsx) answers;
 // the main process is told how many files are unsaved, so closing the window or quitting asks first.
+// The vimrc is one of these files: saving it applies it (writeVimrc).
 import { api } from '../../api';
+import { parseVimrc } from '../../input/keymap';
 import { allTabs, type Tab } from '../../state/layout';
 import { S, toast, update } from '../../state/store';
 import { baseName } from './highlight';
@@ -45,10 +47,13 @@ export async function saveKey(key: string, o: { quiet?: boolean } = {}): Promise
   if (now == null || !isDirty(key)) { dropBuf(key); return true; }
   const { machine, dir, path } = parts(key);
   try {
-    await api.fs.write(machine, join(dir, path), now);
+    const rc = key === vimrcKey();
+    if (rc) await writeVimrc(now); else await api.fs.write(machine, join(dir, path), now);
     const d = docs.get(key); if (d) d.disk = now;
     dropBuf(key);
-    if (!o.quiet) toast(`Saved ${baseName(path)}`, { icon: 'check' });
+    const errs = rc ? parseVimrc(now).errors : [];
+    if (errs.length) toast(`Saved ${baseName(path)}. Ignored ${errs[0]}${errs.length > 1 ? ` and ${errs.length - 1} more` : ''}`, { icon: 'alert' });
+    else if (!o.quiet) toast(`Saved ${baseName(path)}`, { icon: 'check' });
     void refreshNow(machine, dir);
     update();
     return true;
@@ -74,3 +79,16 @@ export function unsavedClosing(closing: Tab[]): string[] {
 
 /** What the close prompt shows for a file. */
 export const keyLabel = (key: string) => { const { path } = parts(key); return { name: baseName(path), path }; };
+
+// ---------------- the vimrc ----------------
+/** Where the vimrc is: ~/.config/skein/vimrc on this computer (main/services.ts reads and writes it). */
+export const vimrcDir = (home = S.info.home) => home.replace(/[\\/]+$/, '') + '/.config/skein';
+export const vimrcKey = () => fileKey('local', vimrcDir(), 'vimrc');
+
+/** Write the vimrc and apply it: the keymap rebuilds from the settings. An open vimrc shows the new text. */
+export async function writeVimrc(text: string) {
+  const s = await api.app.setSettings({ vimrc: text });
+  const d = docs.get(vimrcKey()); if (d) d.disk = s.vimrc;
+  tell();
+  update(x => { x.settings = s; });
+}

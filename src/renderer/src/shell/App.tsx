@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { api } from '../api';
 import type { ThreadMeta } from '@shared/types';
 import { currentTab, markRead, turnEnded } from '../state/actions';
-import { leaves, type Workspace as Ws } from '../state/layout';
+import { allTabs, leaves, type Workspace as Ws } from '../state/layout';
+import { vimrcDir } from '../views/tools/buffers';
 import { S, thread, toast, update, useApp } from '../state/store';
 import { loadDirs, prewarmFiles } from './overlays';
 import { cx } from '../ui/primitives';
@@ -64,6 +65,8 @@ export async function boot() {
     if (u?.workspaces?.length && settings.launch !== 'empty') {
       // drop tabs whose thread is gone; a thread tab comes back as it was (G12)
       for (const w of u.workspaces) { w.pops = w.pops || []; w.pf = null; for (const p of leaves(w.tree)) if (!p.tabs.length) p.tabs = []; }
+      // a vimrc tab from before the vimrc was a file opens it in the file view
+      for (const w of u.workspaces) for (const { tab: t } of allTabs(w)) if ((t.kind as string) === 'vimrc') Object.assign(t, { kind: 'file', machine: 'local', dir: vimrcDir(info.home), path: 'vimrc' });
       s.workspaces = u.workspaces; s.wid = u.wid && u.workspaces.some(w => w.id === u.wid) ? u.wid : u.workspaces[0].id;
       s.sideOpen = u.sideOpen ?? true; s.collapsed = u.collapsed || {};
     } else if (u) { s.sideOpen = u.sideOpen ?? true; s.collapsed = u.collapsed || {}; }

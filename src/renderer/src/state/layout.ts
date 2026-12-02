@@ -2,7 +2,7 @@
 // Pure functions over plain objects, so layouts persist as JSON and are tested without a DOM.
 import type { ViewKind } from '@shared/types';
 
-export type TabKind = 'thread' | 'shell' | 'new' | 'changes' | 'files' | 'file' | 'vimrc' | 'browser' | 'sub';
+export type TabKind = 'thread' | 'shell' | 'new' | 'changes' | 'files' | 'file' | 'browser' | 'sub';
 
 export interface Tab {
   id: string;
@@ -128,7 +128,7 @@ export function neighbour(rects: Map<string, Rect>, from: string, d: 'h' | 'j' |
 }
 
 /** Tabs that show a folder's files or tools. A pane showing one of these is where more files open. */
-const DOC_KINDS = new Set<TabKind>(['file', 'files', 'changes', 'browser', 'vimrc']);
+const DOC_KINDS = new Set<TabKind>(['file', 'files', 'changes', 'browser']);
 export const showsDocs = (p: Pane) => DOC_KINDS.has(activeTab(p).kind);
 
 /** Where a file or tool opens from pane `src` (VS Code's rule, Josh 2026-11-21): a pane that shows files or tools
