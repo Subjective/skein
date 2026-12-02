@@ -2964,7 +2964,8 @@ await test('command: on the reader cursor its copy buttons show; y copies the co
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openChat(p, 'Fix session-restore race'); await openTurns(p);
   const row = cxRow(p, 'Run the sessions tests');
-  await row.locator(':scope > summary').click();
+  await settle(p, 300);   // the turns just opened: let them finish growing before clicking a row inside
+  await row.locator(':scope > summary').click(); await settle(p, 300);
   await composer(p).click(); await composer(p).press('Escape'); await keys(p, 'k');
   for (let i = 0; i < 40 && !(await row.locator(':scope > summary.rowcur').count()); i++) await keys(p, 'k');
   assert.equal(await row.locator(':scope > summary.rowcur').count(), 1, 'the cursor is on the row');
