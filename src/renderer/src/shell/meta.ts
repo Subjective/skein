@@ -1,7 +1,7 @@
 // How a tab names itself: icon, title, status.
 import type { Harness } from '@shared/types';
-import type { Tab } from '../state/layout';
-import { machine, S, thread } from '../state/store';
+import { allTabs, type Tab } from '../state/layout';
+import { machine, S, thread, ws } from '../state/store';
 import { hostOf } from '../views/tools/address';
 
 export const harnessName = (h: Harness) => ({ claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' } as const)[h];
@@ -21,16 +21,30 @@ export function tildify(m: string | undefined, d: string): string {
 }
 const base = (p = '') => p.replace(/[\\/]+$/, '').replace(/^.*[\\/]/, '') || p;
 
-export function tabMeta(t: Tab): { icon: string; title: string; ssh?: boolean } {
+/** What a shell tab is running, from the title the shell gives its terminal; a prompt's "user@host: dir" says nothing. */
+export const shellTitle = (raw?: string) => { const r = raw?.trim(); return r && !/^\S+@\S+:/.test(r) && !/^(bash|zsh|fish|sh|pwsh|powershell)$/i.test(r) ? r.slice(0, 40) : undefined; };
+/** Tabs that would read the same are told apart: shells by a number (zsh, zsh 2), files by their folder. */
+function twins(t: Tab, name: (x: Tab) => string) {
+  const n = name(t), same = allTabs(ws()).map(x => x.tab).filter(x => x.kind === t.kind && name(x) === n);
+  return same.length > 1 ? same : null;
+}
+export function tabMeta(t: Tab): { icon: string; title: string; hint?: string; ssh?: boolean } {
   const th = thread(t.thread);
   const m = machine(th?.machine || t.machine);
   const ssh = !!m?.ssh;
   switch (t.kind) {
     case 'thread': return { icon: th?.side ? 'chat' : th?.harness || 'chat', title: th?.title || 'Thread', ssh };
-    case 'shell': return { icon: 'terminal', title: ssh ? (m?.name || 'shell') : S.info.platform === 'mac' ? 'zsh' : S.info.platform === 'win' ? 'PowerShell' : 'bash', ssh };
+    case 'shell': {
+      const name = (x: Tab) => shellTitle(x.title) || (machine(x.machine)?.ssh ? (machine(x.machine)?.name || 'shell') : S.info.platform === 'mac' ? 'zsh' : S.info.platform === 'win' ? 'PowerShell' : 'bash');
+      const same = twins(t, name), i = same ? same.indexOf(t) : 0;
+      return { icon: 'terminal', title: name(t) + (i > 0 ? ` ${i + 1}` : ''), ssh };
+    }
     case 'changes': return { icon: 'diff', title: 'Changes' };
     case 'files': return { icon: 'folder', title: 'Files' };
-    case 'file': return { icon: 'file', title: base(t.path) };
+    case 'file': {
+      const same = twins(t, x => base(x.path));
+      return { icon: 'file', title: base(t.path), hint: same && same.some(x => x.path !== t.path) ? base((t.path || '').replace(/[\\/][^\\/]*$/, '')) : undefined };
+    }
     case 'sub': return { icon: 'agent', title: subName(t) };
     case 'vimrc': return { icon: 'sliders', title: 'vimrc' };
     case 'browser': return { icon: 'globe', title: t.title || hostOf(t.url || '') || 'Browser', ssh };

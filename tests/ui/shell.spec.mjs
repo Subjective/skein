@@ -392,6 +392,25 @@ test('pane search: a subagent or side chat open as a tab is listed once', async 
   assert.equal((await p.locator('.menu .mi:has(.i-check)').innerText()).trim(), 'Why not a mutex here?', 'the side chat is the current tab');
 });
 
+test('duplicate tabs: a second shell is numbered; the new-tab page goes to the folder\'s open Changes', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  for (let n = 0; n < 2; n++) { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').waitFor(); await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.locator('.menu .mi', { hasText: /^Shell$/ }).click(); await settle(p, 300); }
+  const names = (await p.locator('.pane.focus .tab .t').allInnerTexts()).filter(t => /^(zsh|bash|PowerShell)/.test(t));
+  assert.equal(names.length, 2, JSON.stringify(await p.locator('.tab .t').allInnerTexts())); assert.equal(names[1], names[0] + ' 2');
+  // Changes opens beside; a new tab in this pane asked for Changes goes there and closes
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').waitFor();
+  await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.keyboard.type('changes'); await keys(p, 'Enter'); await settle(p, 300);
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await p.locator('.pane.focus [aria-label="New tab"]').click();
+  await p.locator('.pane.focus .newp').waitFor();
+  await p.locator('.pane.focus .newp button.card', { hasText: 'Changes' }).click(); await settle(p, 300);
+  assert.equal(await p.locator('.tab', { hasText: 'Changes' }).count(), 1, 'one Changes');
+  assert.equal(await p.locator('.tab', { hasText: 'Changes' }).evaluate(e => e.closest('.pane').classList.contains('focus')), true, 'and it is in front');
+  assert.equal(await p.locator('.newp').count(), 0, 'the new tab closed');
+});
+
 test('machines popover: machines with marks, picking one opens a new thread there', async p => {
   await p.locator('#side .mbtn').click();
   await p.locator('.menu.mach').waitFor();

@@ -57,11 +57,11 @@ const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' &&
 function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
   const m = tabMeta(t);
   return (
-    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty')} title={m.title} role="tab" aria-selected={on} data-id={t.id}
+    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty')} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
       onMouseDown={e => { if (e.button === 1) { e.preventDefault(); A.closeTab(t.id); } else if (!(e.target as HTMLElement).closest('.tx')) startTabDrag(e, t, pane.id); }}
       onClick={() => A.activate(pane.id, t.id)}>
       <TabIcon t={t} icon={m.icon} />{m.ssh && <Icon name="host" />}
-      <span className="t">{m.title}</span>
+      <span className="t">{m.title}{m.hint && <span className="th">{m.hint}</span>}</span>
       <TabState t={t} />
       <button className="tx" aria-label={t.kind === 'file' && fileDirty(t) ? 'Close tab (unsaved changes)' : 'Close tab'} title="Close tab · hold alt to pop it out" onClick={e => { e.stopPropagation(); if (e.altKey) A.popOut(t.id); else A.closeTab(t.id); }}><i className="dd" aria-hidden="true" /><Icon name="x" /><Icon name="popout" /></button>
     </div>

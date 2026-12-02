@@ -170,7 +170,7 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   const every = allTabs(w), here = every.filter(x => !x.pane || x.pane.id === g.id), there = every.filter(x => x.pane && x.pane.id !== g.id);
   const row = ({ tab, pane }: { tab: Tab; pane: Pane | null }): MenuItem<Run> => {
     const m = tabMeta(tab), t = tab.kind === 'thread' && tab.thread ? thread(tab.thread) : undefined, on = tab.id === cur.id;
-    return { label: m.title, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: !on && t && t.status !== 'idle' ? <ThreadStatus t={t} /> : undefined, on,
+    return { label: m.title, hint: m.hint, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: !on && t && t.status !== 'idle' ? <ThreadStatus t={t} /> : undefined, on,
       data: () => (pane ? A.activate(pane.id, tab.id) : update(x => { w.pf = tab.id; x.tick++; })) };
   };
   // side chats and subagents open as tabs; one open anywhere in the workspace is listed with the tabs, not here

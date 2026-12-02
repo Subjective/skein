@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Harness, ThreadMeta } from '@shared/types';
 import { api } from '../api';
 import * as A from '../state/actions';
-import { mkTab, type Tab } from '../state/layout';
+import { goTo, toolTab } from '../views/tools/open';
+import { allTabs, mkTab, type Tab } from '../state/layout';
 import { machine, S, toast, update, useApp, ws } from '../state/store';
 import { addHostMenu, knownDirs, linkDot, openFolderPicker, openMenu, sshAddr } from './overlays';
 import { showAuth } from './AuthDialog';
@@ -130,7 +131,12 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   });
   const pickDir = (el: HTMLElement) => openFolderPicker(t.machine || m?.id || 'local', el.getBoundingClientRect(), d => { update(() => { t.dir = d; }); A.save(); },
     { place: 'top-start', width: 360, current: dir, recent: true });
-  const open = (kind: 'shell' | 'changes' | 'files' | 'browser') => update(x => { Object.assign(t, mkTab(kind, { machine: t.machine, dir: t.dir }), { id: t.id }); x.tick++; });
+  const open = (kind: 'shell' | 'changes' | 'files' | 'browser') => {
+    // Changes and Files are one per folder: an open one is gone to, and this new tab closes unless its pane would go
+    const hit = (kind === 'changes' || kind === 'files') && toolTab(kind, t.machine || m?.id || 'local', dir, t.id);
+    if (hit) { if ((allTabs(ws()).find(x => x.tab.id === t.id)?.pane?.tabs.length ?? 1) > 1) A.closeTab(t.id); goTo(hit); return; }
+    update(x => { Object.assign(t, mkTab(kind, { machine: t.machine, dir: t.dir }), { id: t.id }); x.tick++; });
+  };
 
   return (
     <div className="newp" ref={root}><div className="col">

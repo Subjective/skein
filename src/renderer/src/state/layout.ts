@@ -17,7 +17,8 @@ export interface Tab {
   dir?: string;
   /** file tabs */
   path?: string;
-  /** browser tabs: the address as the user means it (a remote thread's localhost stays localhost) and the page's title */
+  /** browser tabs: the address as the user means it (a remote thread's localhost stays localhost) and the page's title;
+   *  shell tabs: the title the shell gives its terminal */
   url?: string;
   title?: string;
   /** new-thread launcher choices */

@@ -307,6 +307,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   subagents in bulk), running first, past 4 folded into "N more" (enter or l); Open lists Changes, Files and Browser
   (one per folder: listed while not in this pane, picking one open elsewhere goes there) and Shell (always adds
   one). Typing also finds the folded rows, other panes' tabs and pane actions; with no thread pane actions are listed.
+- **Duplicate tabs** (owner, 2026-12-01): Changes and Files are one per folder from every entry point (the new-tab
+  page too: it goes to the open one). Shells can repeat: a shell is named by the title its terminal reports (the
+  running command), and like-named shells are numbered (zsh, zsh 2). Same-named files show their folder, dimmed.
 
 ## What the owner consistently asks for
 
