@@ -136,7 +136,7 @@ describe('Claude driver', () => {
     expect(st).toMatchObject({ title: 'Status' });
     expect(st.rows).toContainEqual(['Model', 'Opus 5.5']);
     expect(st.rows).toContainEqual(['Account', 'a@b.c · max']);
-    expect(mcp.rows).toEqual([['linear', 'connected · 2 tools', 'ok'], ['figma', 'needs auth', 'warn']]);
+    expect(mcp.servers?.map(x => [x.name, x.state, x.tools.length])).toEqual([['linear', 'connected', 2], ['figma', 'needs-auth', 0]]);
     await d.release();
   });
 

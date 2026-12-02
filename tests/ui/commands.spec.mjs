@@ -90,21 +90,86 @@ await test('/usage shows cost and time as rows and plan limits as bars; Codex\'s
   await p.keyboard.press('Escape');
 });
 
-await test('/mcp shows each server with a dot for its state', async p => {
-  await openChat(p, 'Tidy PowerShell profile');
+const openMcp = async (p, title) => {
+  await openChat(p, title);
   await composer(p).fill('/mcp');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  await p.locator('#command-info .ci-rows').waitFor();
-  const dots = () => p.locator('#command-info .ci-rows dd i').evaluateAll(is => is.map(i => i.className));
-  // a server still connecting shows so, and the popup asks again until it has settled
-  assert.deepEqual(await dots(), ['wait', 'ok', 'warn', 'bad']);
-  assert.equal(await p.locator('#command-info .ci-rows dd').first().innerText(), 'connecting');
-  await p.waitForFunction(() => document.querySelector('#command-info .ci-rows dd i')?.className === 'ok');
-  assert.deepEqual(await dots(), ['ok', 'ok', 'warn', 'bad']);
-  // j / k scroll it, as any reader (nothing to scroll here: the keys are the popup's, not the thread's)
-  await keys(p, 'j k q');
+  await p.locator('#command-info .ci-mcp').waitFor();
+};
+const dots = p => p.locator('#command-info .ci-mcp .dot').evaluateAll(is => is.map(i => i.classList[1]));
+const row = (p, name) => p.locator('#command-info .ci-mcp .mi', { has: p.locator('.mn', { hasText: name }) });
+
+await test('/mcp lists each server with a dot for its state, and asks again while one connects', async p => {
+  await openMcp(p, 'Tidy PowerShell profile');
+  assert.deepEqual(await dots(p), ['wait', 'ok', 'warn', 'bad']);
+  assert.equal(await row(p, 'linear').locator('.mh').innerText(), 'connecting');
+  await p.waitForFunction(() => document.querySelector('#command-info .ci-mcp .dot')?.classList.contains('ok'));
+  assert.deepEqual(await dots(p), ['ok', 'ok', 'warn', 'bad']);
+  assert.equal(await row(p, 'linear').locator('.mh').innerText(), 'connected · 12 tools');
+  assert.equal(await row(p, 'sentry').locator('.mh').innerText(), 'failed · spawn npx ENOENT');
+  await keys(p, 'q');
   await p.locator('#command-info').waitFor({ state: 'detached' });
+});
+
+await test('/mcp: j / k move over the servers, enter opens one with its tools, h and esc come back, esc closes', async p => {
+  await openMcp(p, 'Tidy PowerShell profile');
+  const sel = () => p.locator('#command-info .ci-mcp .mi.sel .mn').innerText();
+  assert.equal(await sel(), 'linear');
+  await keys(p, 'j');
+  assert.equal(await sel(), 'github');
+  await keys(p, 'G');
+  assert.equal(await sel(), 'sentry');
+  await keys(p, 'g g j');
+  assert.equal(await sel(), 'github');
+  await p.keyboard.press('Enter');
+  const pop = p.locator('#command-info');
+  await pop.locator('.ci-tools').waitFor();
+  assert.equal(await pop.locator('.ci-back').innerText(), 'github');
+  assert.equal(await pop.locator('.ci-tools li').count(), 41);
+  assert.equal(await pop.locator('.ci-rows dd.mono').innerText(), 'npx -y @modelcontextprotocol/server-github');
+  await keys(p, 'h');
+  await pop.locator('.ci-mcp').waitFor();
+  assert.equal(await sel(), 'github', 'back on the same server');
+  await keys(p, 'l');
+  await pop.locator('.ci-tools').waitFor();
+  await p.keyboard.press('Escape');
+  await pop.locator('.ci-mcp').waitFor();
+  // the mouse: a click on a row opens it, Back comes back
+  await row(p, 'sentry').click();
+  await pop.locator('.ci-rows dd.err', { hasText: 'spawn npx ENOENT' }).waitFor();
+  await pop.getByRole('button', { name: 'Back' }).click();
+  await pop.locator('.ci-mcp').waitFor();
+  await p.keyboard.press('Escape');
+  await pop.waitFor({ state: 'detached' });
+  assert.ok(await composer(p).evaluate(el => el.contains(document.activeElement) || el === document.activeElement), 'the keys go back to the composer');
+});
+
+await test('/mcp: space turns a server off and on, r reconnects it; the row buttons do the same', async p => {
+  await openMcp(p, 'Tidy PowerShell profile');
+  await keys(p, 'G');
+  await p.keyboard.press('Space');
+  await row(p, 'sentry').locator('.mh', { hasText: 'disabled' }).waitFor();
+  assert.equal((await dots(p))[3], 'off');
+  assert.deepEqual(await row(p, 'sentry').locator('.wact button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label'))), ['Turn on'], 'a disabled server can only be turned on');
+  await p.keyboard.press('Space');
+  await row(p, 'sentry').locator('.mh', { hasText: 'connected · 12 tools' }).waitFor();
+  await keys(p, 'k');
+  await row(p, 'figma').hover();
+  await row(p, 'figma').getByRole('button', { name: 'Reconnect' }).click();
+  await row(p, 'figma').locator('.mh', { hasText: 'connected' }).waitFor();
+  await keys(p, 'q');
+});
+
+await test('/mcp on Codex: a server that needs sign-in offers Sign in (s) on its row and in its details', async p => {
+  await openMcp(p, 'Add timestamps to chat rows');
+  await keys(p, 'j j');
+  assert.ok((await row(p, 'figma').locator('.wact button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')))).includes('Sign in'));
+  await p.keyboard.press('Enter');
+  await p.locator('#command-info .ci-h').getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.equal(await p.locator('#command-info .ci-rows dd.hint').count(), 0, 'no "sign in from the terminal" hint where Skein can sign in');
+  await keys(p, 's');
+  await keys(p, 'q');
 });
 
 await test('/compact leaves one notice and no message of yours; a settings change leaves one line, rewritten as it changes', async p => {

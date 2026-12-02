@@ -3,7 +3,7 @@
 // a running turn with subagents, approvals (1 of 3), a terminal-driven mirror, errors, side chats.
 import type { ChatSend, NewThread, SkeinEvent } from '@shared/api';
 import type { Harness, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
-import { commandKind, type CommandInfo } from '@shared/commands';
+import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer } from '@shared/commands';
 import { SettingsNotices } from '@shared/models';
 
 const shot = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="system-ui,sans-serif">
@@ -171,7 +171,16 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
   };
   const held = new Map<string, string>();   // thread → the queued message being edited, which waits
-  const mcpAsked = new Set<string>();       // threads whose /mcp was asked once (its servers have connected since)
+  // each thread's MCP servers (/mcp): linear is still connecting the first time it's asked
+  const mcps = new Map<string, McpServer[]>();
+  const tools = (n: number, what: string) => Array.from({ length: n }, (_, i) => ({ name: `${what}_${i + 1}`, ...(i % 3 ? { description: `Does ${what} thing number ${i + 1} and returns what it found` } : {}) }));
+  const mcpOf = (thread: string) => mcps.get(thread) ?? mcps.set(thread, [
+    { name: 'linear', state: 'connecting', source: 'User', target: 'https://mcp.linear.app/mcp', tools: [], can: ['reconnect', 'toggle'] },
+    { name: 'github', state: 'connected', source: 'Project (.mcp.json)', target: 'npx -y @modelcontextprotocol/server-github', tools: tools(41, 'github'), can: ['reconnect', 'toggle'] },
+    { name: 'figma', state: 'needs-auth', source: 'claude.ai', tools: [], can: ['reconnect', 'toggle', ...(th(thread).harness === 'codex' ? ['login' as const] : [])] },
+    { name: 'sentry', state: 'failed', source: 'User', target: 'npx @sentry/mcp-server', error: 'spawn npx ENOENT', tools: [], can: ['reconnect', 'toggle'] },
+  ]).get(thread)!;
+  const settle = (thread: string) => setTimeout(() => mcps.set(thread, mcpOf(thread).map(x => (x.state === 'connecting' ? { ...x, state: 'connected', tools: tools(12, x.name) } : x))), 600);
   const next = (thread: string) => {
     const t = th(thread), [head, ...rest] = t.queue ?? [];
     if (!head || t.queuePaused || t.status === 'running' || held.get(thread) === head.id) return;
@@ -194,13 +203,24 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     settings,
     history: async (thread: string) => [...ev(thread)],
     // what the info commands answer in the app (core/harness: Claude's /status, /mcp, /context, /usage; Codex's /status)
+    mcp: async (thread: string, server: string, action: McpAction): Promise<McpDone> => {
+      await new Promise(r => setTimeout(r, 300));
+      const list = mcpOf(thread), x = list.find(s => s.name === server);
+      if (!x) throw new Error(`There's no MCP server called ${server}`);
+      if (action === 'login') return {};
+      mcps.set(thread, list.map(s => (s !== x ? s : action === 'toggle' && s.state !== 'disabled' ? { ...s, state: 'disabled', tools: [], can: ['toggle'] } : { ...s, state: 'connecting', can: ['reconnect', 'toggle'] })));
+      return {};
+    },
     info: async (thread: string, cmd: string): Promise<CommandInfo> => {
       const t = th(thread), name = cmd.trim().replace(/^\//, '');
       await new Promise(r => setTimeout(r, 250));
       if (commandKind(t.harness, cmd) !== 'info') throw new Error(`${cmd} isn't an info command`);
       // linear is still connecting the first time it's asked (Claude Code connects servers after it starts)
-      if (name === 'mcp') return mcpAsked.has(thread) ? { title: 'MCP servers', rows: [['linear', 'connected · 12 tools', 'ok'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] }
-        : (mcpAsked.add(thread), { title: 'MCP servers', settling: true, rows: [['linear', 'connecting', 'wait'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] });
+      if (name === 'mcp') {
+        const servers = mcpOf(thread), settling = servers.some(x => x.state === 'connecting');
+        if (settling) settle(thread);
+        return { title: 'MCP servers', servers, ...(settling ? { settling: true } : {}) };
+      }
       if (name === 'usage' || name === 'cost') return { title: 'Usage', rows: [['Cost', '$0.42'], ['API time', '2m 14s'], ['Wall time', '18m 3s'], ['Code changes', '+86 −12 lines'], ['Opus 5.5', '375.2k in · 6.8k out']],
         limits: [{ label: '5-hour limit', pct: 41, resets: Date.now() + 2.5 * 3600_000 }, { label: 'Weekly limit', pct: 73, resets: Date.now() + 3 * 86400_000 }] };
       if (name === 'context') return { title: 'Context' };

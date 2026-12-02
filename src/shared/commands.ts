@@ -32,7 +32,7 @@ const c = (cmd: string, hint: string, source = 'built-in'): HarnessCommand => ({
 export const CODEX_COMMANDS: HarnessCommand[] = [
   c('/new', 'Start a new thread'), c('/compact', 'Summarise to free up context'), c('/model', 'Switch model and effort'),
   c('/approvals', 'Choose what needs approval'), c('/review', 'Review the current diff'), c('/diff', 'Open Changes'),
-  c('/mention', 'Attach a file'), c('/init', 'Create AGENTS.md'), c('/status', 'Thread and account status'),
+  c('/mention', 'Attach a file'), c('/init', 'Create AGENTS.md'), c('/mcp', 'Manage MCP servers'), c('/status', 'Thread and account status'),
 ];
 
 /** The commands the / menu lists first, in this order, with short hints of ours (as Codex's list above): the ones the
@@ -81,7 +81,7 @@ export const COMMANDS: Record<Harness, { commands: HarnessCommand[]; skills: Har
  *  Other commands and skills are prompts: your message, then the model's reply. */
 export const COMMAND_KIND: Record<Harness, Record<string, 'info' | 'notice'>> = {
   claude: { status: 'info', mcp: 'info', context: 'info', usage: 'info', cost: 'info', compact: 'notice' },
-  codex: { status: 'info', compact: 'notice' },
+  codex: { status: 'info', mcp: 'info', compact: 'notice' },
   agy: {},
 };
 /** The kind of a typed command ('/status', '/compact now'), when it is one of those. */
@@ -99,10 +99,36 @@ export interface CommandInfo {
   limits?: { label: string; pct: number; resets?: number }[];
   text?: string;
   empty?: string;
+  /** /mcp: each MCP server, listed with what can be done to it. */
+  servers?: McpServer[];
   /** Still changing (an MCP server connecting): the popup asks again shortly. */
   settling?: boolean;
 }
-export type Tone = 'ok' | 'warn' | 'bad' | 'wait' | 'off';
+export type Tone = 'ok' | 'warn' | 'bad' | 'wait' | 'idle' | 'off';
+
+/** An MCP server as /mcp shows it, from the harness's own status call. */
+export interface McpServer {
+  name: string;
+  state: McpState;
+  /** Where it is set up (User, Project, Plugin, claude.ai…). */
+  source?: string;
+  /** Its URL, or the command that runs it. */
+  target?: string;
+  error?: string;
+  tools: { name: string; description?: string }[];
+  /** What the harness can do to it: reconnect, enable / disable, sign in. */
+  can: McpAction[];
+}
+export type McpState = 'connected' | 'connecting' | 'idle' | 'failed' | 'needs-auth' | 'disabled';
+export type McpAction = 'reconnect' | 'toggle' | 'login';
+export const MCP_STATE: Record<McpState, { label: string; tone: Tone }> = {
+  connected: { label: 'connected', tone: 'ok' }, connecting: { label: 'connecting', tone: 'wait' }, failed: { label: 'failed', tone: 'bad' },
+  // Codex starts a server it reloaded with the thread's next message
+  idle: { label: 'starts with the next message', tone: 'idle' },
+  'needs-auth': { label: 'needs sign-in', tone: 'warn' }, disabled: { label: 'disabled', tone: 'off' },
+};
+/** What an MCP action leaves to the app: a sign-in page to open in the browser. */
+export interface McpDone { open?: string }
 
 export const bundledCommands = (h: Harness, error?: string): HarnessCommands =>
   ({ ...COMMANDS[h], source: 'bundled', ...(error ? { error } : {}) });

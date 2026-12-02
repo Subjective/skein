@@ -16,9 +16,12 @@ import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { which } from '../../shell';
 import { contextLine, deferred, errorKind, Shown, statusRows, throttle, tidy } from '../common';
-import { commandKind, type CommandInfo } from '../../../shared/commands';
+import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
 import { codexHistory, continuedId } from './history';
 import { agentStates, commandStep, INIT_PROMPT, itemEvents, ReviewItems, turnError } from './items';
+import type { ConfigReadResponse } from './protocol/v2/ConfigReadResponse';
+import type { ListMcpServerStatusResponse } from './protocol/v2/ListMcpServerStatusResponse';
+import type { McpServerStatus } from './protocol/v2/McpServerStatus';
 import type { QueuedSubmission } from './protocol/v2/QueuedSubmission';
 import type { ThreadItem } from './protocol/v2/ThreadItem';
 import type { UserInput } from './protocol/v2/UserInput';
@@ -331,12 +334,19 @@ export class CodexDriver implements ChatDriver {
     }
   }
 
-  /** /status, for the popup over the composer: the thread's settings, account/read and account/rateLimits/read. */
+  /** /status and /mcp, for the popup over the composer: the thread's settings, account/read and
+   *  account/rateLimits/read; the thread's MCP servers from mcpServerStatus/list. */
   async info(cmd: string): Promise<CommandInfo> {
     if (commandKind('codex', cmd) !== 'info') throw new Error(`${cmd.trim()} isn't an info command`);
     if (!(await this.ensure())) throw new Error("Codex couldn't open this thread");
     const rpc = this.rpc!, t = this.t;
     const ask = <T>(method: string, params: object) => Promise.race([rpc.request<T>(method, params), new Promise<undefined>(r => setTimeout(() => r(undefined), 10_000))]).catch(() => undefined);
+    if (/^\/mcp\b/.test(cmd.trim())) {
+      const [list, files] = await Promise.all([this.mcpList(), this.mcpFiles()]);
+      const servers = list.map(x => codexMcpServer(x, files.get(x.name), !this.m.ssh, this.signInError.get(x.name)));
+      return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.', servers,
+        ...(servers.some(x => x.state === 'connecting') || this.signingIn.size ? { settling: true } : {}) };
+    }
     const [acct, lim] = await Promise.all([
       ask<{ account: { type: string; email?: string | null; planType?: string } | null }>('account/read', {}),
       ask<{ rateLimits?: { primary: Window | null; secondary: Window | null } }>('account/rateLimits/read', { excludeResetCreditDetails: true }),
@@ -355,6 +365,56 @@ export class CodexDriver implements ChatDriver {
       ['Account', a && (a.type === 'chatgpt' ? [a.email, a.planType].filter(Boolean).join(' · ') : a.type === 'apiKey' ? 'API key' : a.type)],
       ['Context', contextLine(t.ctxTokens)],
     ]), ...(limits.length ? { limits } : {}) };
+  }
+
+  // ---- MCP servers (/mcp) ----
+  /** Servers whose sign-in page is open: /mcp keeps asking until Codex says how it went. */
+  private signingIn = new Set<string>();
+  /** Why the last sign-in failed, shown on the server in /mcp. */
+  private signInError = new Map<string, string>();
+  private async mcpList(): Promise<McpServerStatus[]> {
+    const out: McpServerStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      // tools and sign-in only: the full detail also lists every server's resources, seconds per server
+      const r: ListMcpServerStatusResponse = await this.rpc!.request('mcpServerStatus/list', { threadId: this.t.sessionId, detail: 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) });
+      out.push(...r.data); cursor = r.nextCursor;
+    } while (cursor);
+    return out;
+  }
+  /** Each server's config: the config.toml it is set up in (user or project), where turning it off is written, and
+   *  the command or URL there. */
+  private async mcpFiles(): Promise<Map<string, McpConfig>> {
+    const r = await this.rpc!.request<ConfigReadResponse>('config/read', { cwd: this.t.dir }).catch(() => null);
+    const conf = (r?.config as { mcp_servers?: Record<string, { command?: string; args?: string[]; url?: string }> } | undefined)?.mcp_servers ?? {};
+    const out = new Map<string, McpConfig>();
+    for (const [key, o] of Object.entries(r?.origins ?? {})) {
+      const m = /^mcp_servers\.([^.]+)\.(command|url)$/.exec(key), l = o?.name;
+      if (!m || !l) continue;
+      const c = conf[m[1]], target = c?.url ?? (c?.command ? [c.command, ...(c.args ?? [])].join(' ') : undefined);
+      const at = l.type === 'user' ? { file: l.file, source: 'User' } : l.type === 'project' ? { file: `${l.dotCodexFolder}/config.toml`, source: 'Project' } : { file: '', source: 'Managed' };
+      out.set(m[1], { ...at, ...(target ? { target } : {}) });
+    }
+    return out;
+  }
+  /** Reconnect (Codex restarts its servers), turn one on or off in the config.toml it is set up in, or sign in. */
+  async mcp(server: string, action: McpAction): Promise<McpDone> {
+    if (!(await this.ensure())) throw new Error("Codex couldn't open this thread");
+    const rpc = this.rpc!;
+    if (action === 'login') {
+      const r = await rpc.request<{ authorizationUrl: string }>('mcpServer/oauth/login', { name: server, threadId: this.t.sessionId });
+      this.signingIn.add(server);
+      setTimeout(() => this.signingIn.delete(server), 5 * 60_000);
+      return { open: r.authorizationUrl };
+    }
+    if (action === 'toggle') {
+      const [now, files] = await Promise.all([this.mcpList(), this.mcpFiles()]);
+      const x = now.find(s => s.name === server), f = files.get(server)?.file;
+      if (!x || !f) throw new Error(`${server} isn't set up in a config file Skein can change`);
+      await rpc.request('config/value/write', { keyPath: `mcp_servers.${server}.enabled`, value: x.runtimeStatus === 'disabled', mergeStrategy: 'upsert', filePath: f });
+    }
+    await rpc.request('config/mcpServer/reload', undefined);
+    return {};
   }
 
   // ---- the queue: Codex's own (thread/queue/*), mirrored into ThreadMeta.queue on every thread/queue/changed ----
@@ -793,6 +853,13 @@ export class CodexDriver implements ChatDriver {
         if (plan.length) this.ev({ t: 'todo', id: 'plan-' + p.turnId, items: plan.map(s => ({ text: s.step, done: s.status === 'completed' })) }, true);
         return;
       }
+      case 'mcpServer/oauthLogin/completed': {
+        const name = String(p.name ?? '');
+        this.signingIn.delete(name);
+        if (p.success) { this.signInError.delete(name); void this.rpc?.request('config/mcpServer/reload', undefined).catch(e => log('codex', 'mcp reload', e)); }
+        else this.signInError.set(name, `Couldn't sign in${p.error ? `: ${tidy(String(p.error), 160)}` : ''}`);
+        return;
+      }
       case 'thread/name/updated': if (p.threadName) this.host.update(this.id, { title: String(p.threadName) }); return;
       case 'thread/tokenUsage/updated': {
         const u = p.tokenUsage as { last?: { inputTokens?: number; totalTokens?: number }; modelContextWindow?: number | null } | undefined;
@@ -888,4 +955,25 @@ function toDataUrl(path: string): string {
   const ext = path.split('.').pop()?.toLowerCase();
   const type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/png';
   return `data:${type};base64,${readFileSync(path).toString('base64')}`;
+}
+
+interface McpConfig { file: string; source: string; target?: string }
+
+/** One server for /mcp, from Codex's mcpServerStatus/list. Plugin and managed servers can't be turned off from here
+ *  (their config isn't a file of the user's); signing in opens a page whose callback is on this computer, so it is
+ *  offered for local threads only. */
+export function codexMcpServer(x: McpServerStatus, f: McpConfig | undefined, local: boolean, signIn?: string): McpServer {
+  const r = x.runtimeStatus;
+  const auth = r === 'authenticationRequired' || x.authStatus === 'notLoggedIn';
+  const state: McpState = r === 'disabled' ? 'disabled' : auth ? 'needs-auth' : r === 'connected' ? 'connected' : r === 'failed' || r === 'cancelled' ? 'failed' : r === 'notStarted' ? 'idle' : 'connecting';
+  const err = state === 'failed' ? x.toolsError ?? undefined : state === 'needs-auth' ? signIn : undefined;
+  return {
+    name: x.name, state,
+    ...(x.pluginId ? { source: 'Plugin' } : f ? { source: f.source } : {}),
+    ...(f?.target ? { target: f.target } : x.httpOrigin ? { target: x.httpOrigin } : {}),
+    // Codex quotes its transport's type names in a failure: the first line of it is the reason
+    ...(err ? { error: err.replace(/: Send message error Transport \[.*$/s, '') } : {}),
+    tools: Object.values(x.tools).flatMap(t => (t ? [{ name: t.name, ...(t.description ? { description: t.description } : {}) }] : [])),
+    can: [...(state !== 'disabled' ? ['reconnect' as const] : []), ...(!x.pluginId && f?.file ? ['toggle' as const] : []), ...(state === 'needs-auth' && local ? ['login' as const] : [])],
+  };
 }

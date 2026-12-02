@@ -994,11 +994,32 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #command-info .ci-rows > div { display: contents; }
 #command-info .ci-rows dt { color: var(--fg-3); }
 #command-info .ci-rows dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; }
-#command-info .ci-rows dd i { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--fg-4); }
-#command-info .ci-rows dd i.ok { background: var(--green); } #command-info .ci-rows dd i.warn { background: var(--amber); } #command-info .ci-rows dd i.bad { background: var(--red); }
-#command-info .ci-rows dd i.wait { animation: ci-wait 1.2s ease-in-out infinite alternate; }
+#command-info i.dot { display: inline-block; flex: none; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--fg-4); }
+#command-info i.ok { background: var(--green); } #command-info i.warn { background: var(--amber); } #command-info i.bad { background: var(--red); }
+#command-info i.idle { background: var(--fg-4); }
+#command-info i.wait { animation: ci-wait 1.2s ease-in-out infinite alternate; }
 @keyframes ci-wait { from { opacity: 1; } to { opacity: .35; } }
-#command-info .ci-rows dd i.off { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-4); }
+#command-info i.off { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-4); }
+#command-info .ci-rows dd.mono { font: var(--mono-w) 12px var(--mono); color: var(--fg-2); }
+#command-info .ci-rows dd.err { color: var(--fg-2); white-space: pre-wrap; }
+#command-info .ci-rows dd.hint { color: var(--fg-3); }
+/* /mcp: the servers, then one server's details and tools */
+#command-info .ci-b:has(> .ci-mcp) { padding: 5px; }
+#command-info .ci-mcp { margin: 0; padding: 0; list-style: none; }
+#command-info .ci-mcp .mi { gap: 0; padding: 0 4px 0 9px; }
+#command-info .ci-mcp .mn { color: var(--fg); white-space: nowrap; }
+#command-info .ci-mcp .mh { flex: 1; min-width: 0; margin-left: 10px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#command-info .ci-mcp .wact { margin-left: 6px; }
+#command-info .ci-mcp .mr { width: 13px; height: 13px; margin: 0 4px 0 6px; color: var(--fg-4); }
+#command-info .ci-h .wact { display: inline-flex; }
+#command-info .ci-back { display: flex; align-items: center; gap: 4px; margin-left: -8px; min-width: 0; }
+#command-info .ci-back .flip svg.i { transform: rotate(180deg); }
+#command-info .ci-sh { margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--fg-3); }
+#command-info .ci-sh em { font-style: normal; color: var(--fg-4); margin-left: 4px; }
+#command-info .ci-tools { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+#command-info .ci-tools li { display: grid; gap: 1px; }
+#command-info .ci-tools b { font: var(--mono-w) 12px var(--mono); color: var(--fg); }
+#command-info .ci-tools span { color: var(--fg-3); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
 #command-info .ci-lim { display: grid; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 #command-info .ci-lim:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 #command-info .ci-lim .lh { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-3); }
