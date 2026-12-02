@@ -2798,13 +2798,16 @@ await test('reader: a cursor on the running turn\'s timer stays drawn as the tim
 // ---- links in a reply: a click puts the reader's cursor on the link and follows it; enter / g x do from the keys ----
 async function linksReply(p) {
   await openChat(p, 'Add timestamps to chat rows');
+  // a second call adds a second reply: wait for that one, not the first (the old one already matches)
+  const had = await p.locator('.pane.focus .m-asst a.clink', { hasText: 'an odd one' }).count();
   await composer(p).fill('Show me the links');
   await composer(p).press('Enter');
-  await p.locator('.pane.focus .m-asst a.clink', { hasText: 'an odd one' }).waitFor();
+  await p.waitForFunction(n => [...document.querySelectorAll('.pane.focus .m-asst a.clink')].filter(a => a.textContent.includes('an odd one')).length > n, had);
   await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
   await p.evaluate(() => { window.__external = []; window.__opened = []; });
 }
-const link = (p, text) => p.locator('.pane.focus .m-asst a.clink', { hasText: text });
+/** The link in the newest reply (linksReply may have run twice). */
+const link = (p, text) => p.locator('.pane.focus .m-asst a.clink', { hasText: text }).last();
 /** The text of the link the reader's cursor is on, or null. */
 const cursorLink = p => p.evaluate(() => { const n = [...(CSS.highlights.get('vcur') || [])][0]?.startContainer; const el = n && (n.nodeType === 1 ? n : n.parentElement); return el?.closest('.clink')?.textContent ?? null; });
 const toastText = p => p.locator('.toast').last().innerText();
