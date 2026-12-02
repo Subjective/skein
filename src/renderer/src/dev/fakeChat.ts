@@ -34,7 +34,7 @@ const tool = (name: string, arg: string, x: ToolX = {}): ThreadEvent => ({ t: 't
 export const histories: Record<string, ThreadEvent[]> = {
   t1: [
     user('Sessions sometimes restore with a stale `lastActive`. Find the race and fix it.'),
-    { t: 'thinking', id: id(), text: 'The restore path and the store write can interleave. Check the order of the lock and the read.' },
+    { t: 'thinking', id: id(), text: 'The restore path and the store write can interleave. Check the order of the lock and the read.\n\n' },   // Claude's thinking ends in blank lines
     text('The restore path reads `lastActive` before the store has flushed, so a restore that lands mid-write sees the old value.'),
     tool('Read', 'sessions/restore.ts', { meta: '84 lines' }),
     tool('Grep', 'lastActive', { meta: '6 matches' }),

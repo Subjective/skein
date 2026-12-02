@@ -1138,6 +1138,18 @@ await test('folds: Compact shuts a finished turn under Worked for; zr Balanced, 
   assert.ok(!s.turn, 'zM shuts them');
 });
 
+await test('folds: an open thought ends at its last line, and no Markdown leaves a gap under its last block', async p => {
+  await openChat(p, 'Fix session-restore race');
+  await keys(p, 'z Shift+R'); await settle(p);
+  const b = p.locator('.pane.focus .think-b').first();
+  assert.match(await b.textContent(), /read\.$/, 'the trailing blank lines are gone');
+  const { box, line, text } = await b.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return { box: e.clientHeight, line: parseFloat(getComputedStyle(e).lineHeight), text: r.getBoundingClientRect().height }; });
+  assert.ok(box < Math.ceil(text / line) * line + 2, `the box is as tall as its lines of text (${box}px for ${text}px of text, ${line}px lines)`);
+  // and no Markdown block (a reply's list, table or code block) leaves a margin under the last one
+  const gaps = await p.evaluate(() => [...document.querySelectorAll('.pane.focus .prose > :last-child')].map(e => getComputedStyle(e).marginBottom).filter(m => m !== '0px'));
+  assert.deepEqual(gaps, []);
+});
+
 await test('folds: the Agent work setting sets the density for every thread', async p => {
   await openChat(p, 'Fix session-restore race');
   await composer(p).press('Escape');
