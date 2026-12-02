@@ -99,8 +99,10 @@ export interface CommandInfo {
   limits?: { label: string; pct: number; resets?: number }[];
   text?: string;
   empty?: string;
+  /** Still changing (an MCP server connecting): the popup asks again shortly. */
+  settling?: boolean;
 }
-export type Tone = 'ok' | 'warn' | 'bad';
+export type Tone = 'ok' | 'warn' | 'bad' | 'wait' | 'off';
 
 export const bundledCommands = (h: Harness, error?: string): HarnessCommands =>
   ({ ...COMMANDS[h], source: 'bundled', ...(error ? { error } : {}) });

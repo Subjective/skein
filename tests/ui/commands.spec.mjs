@@ -96,7 +96,12 @@ await test('/mcp shows each server with a dot for its state', async p => {
   await composer(p).press('Escape');
   await composer(p).press('Enter');
   await p.locator('#command-info .ci-rows').waitFor();
-  assert.deepEqual(await p.locator('#command-info .ci-rows dd i').evaluateAll(is => is.map(i => i.className)), ['ok', 'ok', 'warn', 'bad']);
+  const dots = () => p.locator('#command-info .ci-rows dd i').evaluateAll(is => is.map(i => i.className));
+  // a server still connecting shows so, and the popup asks again until it has settled
+  assert.deepEqual(await dots(), ['wait', 'ok', 'warn', 'bad']);
+  assert.equal(await p.locator('#command-info .ci-rows dd').first().innerText(), 'connecting');
+  await p.waitForFunction(() => document.querySelector('#command-info .ci-rows dd i')?.className === 'ok');
+  assert.deepEqual(await dots(), ['ok', 'ok', 'warn', 'bad']);
   // j / k scroll it, as any reader (nothing to scroll here: the keys are the popup's, not the thread's)
   await keys(p, 'j k q');
   await p.locator('#command-info').waitFor({ state: 'detached' });
