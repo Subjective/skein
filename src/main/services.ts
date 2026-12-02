@@ -19,7 +19,7 @@ import { Machines } from '../core/machines';
 import { machineIO, moveBlocked, moveSession } from '../core/move';
 import { Ptys, ptyAvailable } from '../core/pty';
 import { Handoff } from '../core/handoff';
-import { cwdOf, harnessOf, harnessUnder, listProcs } from '../core/detect';
+import { cwdOf, harnessOf, harnessUnder, listProcs, treeOf } from '../core/detect';
 import { Follows } from '../core/follow';
 import type { Store } from '../core/store';
 import { carriedPrompts, ownEvents } from '../core/side';
@@ -79,6 +79,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     // what the driver's process writes as it exits is its own; a turn that starts meanwhile keeps the thread
     closing: (id: string, on: boolean) => ownUntil.set(id, on || ['running', 'wait'].includes(threads.get(id).status) ? Infinity : Date.now() + 5000),
     drop: (thread: string, ids: string[]) => { if (ids.length) emit({ type: 'chat.drop', thread, ids }); },
+    own: (id: string) => { if ((ownUntil.get(id) ?? 0) < Date.now() + 5000) ownUntil.set(id, Date.now() + 5000); },
   };
   const driver = (id: string) => {
     let d = drivers.get(id);
@@ -137,15 +138,19 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     const out = threads.list().filter(t => t.external);
     if (!out.length) { if (ownerTimer) clearInterval(ownerTimer); ownerTimer = null; return; }
     const local = out.some(t => !M(t.machine).ssh) ? await listProcs().catch(() => null) : null;
+    // Skein's own processes (its chat's Claude Code, which runs with --resume <session>; its terminals' programs) are
+    // not the other writer
+    const mine = local ? treeOf(local, process.pid) : new Set<number>();
     for (const t of out) {
       if (ptys.hasThread(t.id)) { threads.update(t.id, { external: 0 }); continue; }   // a Skein terminal has it now
       const quiet = Date.now() - Math.max(t.external || 0, t.updatedAt) > QUIET;
       if (M(t.machine).ssh || !local) { if (quiet) threads.update(t.id, { external: 0, ...(t.status === 'running' ? { status: 'idle' as const } : {}) }); continue; }
-      const tuis = local.filter(p => harnessOf(p.cmd) === t.harness);
+      const tuis = local.filter(p => !mine.has(p.pid) && (harnessOf(p.cmd) ?? (/\bcodex\b.*\bapp-server\b/.test(p.cmd) ? 'codex' : null)) === t.harness);
       const byId = tuis.some(p => !!t.sessionId && p.cmd.includes(t.sessionId));
       // Linux tells a process's folder: a TUI there may be this session (started plainly, then /resume)
       const byDir = process.platform === 'linux' && tuis.some(p => cwdOf(p.pid) === t.dir);
-      const alive = byId || byDir || (process.platform !== 'linux' && !quiet);
+      // elsewhere a process can't be matched to its session: any of that harness may be it, for a while; none is
+      const alive = byId || byDir || (process.platform !== 'linux' && !quiet && tuis.length > 0);
       if (!alive && t.status !== 'running') threads.update(t.id, { external: 0 });
     }
   };

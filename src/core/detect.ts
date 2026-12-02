@@ -40,6 +40,15 @@ export function harnessUnder(procs: Proc[], root: number): { harness: Harness; p
   return null;
 }
 
+/** A process and everything it started, at any depth. */
+export function treeOf(procs: Proc[], root: number): Set<number> {
+  const kids = new Map<number, number[]>();
+  for (const p of procs) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid)!.push(p.pid); }
+  const out = new Set<number>([root]);
+  for (let level = [root]; level.length;) level = level.flatMap(pid => (kids.get(pid) ?? []).filter(k => !out.has(k) && out.add(k)));
+  return out;
+}
+
 /** Every process on this computer: pid, parent and command line. */
 export async function listProcs(): Promise<Proc[]> {
   if (process.platform === 'linux') {

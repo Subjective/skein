@@ -704,7 +704,11 @@ describe('Claude background processes', () => {
     expect(stopped).toEqual(['b13']);
 
     const runs = h.statuses.filter(s => s === 'running').length;
+    // between turns the process speaks first, then writes the transcript: what it writes now is the driver's, not
+    // another terminal's
+    const owns = h.owns();
     wake();
+    await until(() => h.owns() > owns);
     await until(() => h.view().some(e => e.t === 'text' && e.text === 'The server stopped.') && h.thread('t1').status === 'idle');
     expect(h.statuses.filter(s => s === 'running').length).toBe(runs + 1);
     expect(h.thread('t1').tasks?.[0]).toMatchObject({ id: 'b12', status: 'done', exit: 0 });

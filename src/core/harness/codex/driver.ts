@@ -741,6 +741,8 @@ export class CodexDriver implements ChatDriver {
   // ---- notifications ----
 
   private onNotify(method: string, p: Params) {
+    // between turns the app-server still writes this thread (a background terminal ended): that is this driver's
+    if (!this.turn) this.host.own?.(this.id);
     switch (method) {
       case 'turn/started': this.beginTurn((p.turn as { id: string }).id); this.pause(false); if (this.pulled.length && !this.held) void this.serial(() => this.unpull()); return;
       case 'thread/queue/changed': void this.serial(async () => { await this.syncQueue(); await this.guard(); }); return;

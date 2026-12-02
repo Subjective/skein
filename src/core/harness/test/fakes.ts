@@ -10,6 +10,7 @@ export function fakeHost(threads: Partial<ThreadMeta>[], machine: Partial<Machin
   const drops: { at: number; ids: string[] }[] = [];
   const statuses: string[] = [];
   const closings: boolean[] = [];
+  let owns = 0;
   const m: Machine = { id: 'local', name: 'This computer', link: 'up', has: ['claude', 'codex'], ...machine };
   const host: ChatHost = {
     machine: () => m,
@@ -17,6 +18,7 @@ export function fakeHost(threads: Partial<ThreadMeta>[], machine: Partial<Machin
     update: (id, patch) => { const t = { ...map.get(id)!, ...patch }; map.set(id, t); if (patch.status) statuses.push(patch.status); },
     event: (thread, e, replace) => { events.push({ thread, e, replace }); },
     closing: (_id, on) => { closings.push(on); },
+    own: () => { owns++; },
     drop: (_thread, ids) => { drops.push({ at: events.length, ids }); },
   };
   /** Events as the UI would hold them: replaces applied in place, drops taking events out. `cut` also does what the
@@ -32,7 +34,7 @@ export function fakeHost(threads: Partial<ThreadMeta>[], machine: Partial<Machin
     dropAt(events.length);
     return out;
   };
-  return { host, events, drops, statuses, closings, view, thread: (id: string) => map.get(id)! };
+  return { host, events, drops, statuses, closings, owns: () => owns, view, thread: (id: string) => map.get(id)! };
 }
 
 export const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));

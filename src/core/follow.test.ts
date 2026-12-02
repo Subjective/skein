@@ -182,6 +182,29 @@ describe('Follower', () => {
     } finally { f.stop(); }
   });
 
+  // What Claude Code 2.1.334 wrote as it exited, captured: its chat process on stdin closing, then its TUI on SIGHUP
+  // (how Skein closes its own terminal, after which no Skein terminal holds the thread). Nobody is using the thread.
+  it('bookkeeping a closing Claude Code writes is no outside activity; a message after it is', async () => {
+    const sid = '41111111-2222-3333-4444-555555555555', file = join(root, 'claude', 'projects', '-p', `${sid}.jsonl`);
+    mkdirSync(join(root, 'claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(file, user('u1', null, 'hi') + '\n' + asst('a1', 'u1', 'm1', { type: 'text', text: 'hello' }, 'end_turn') + '\n');
+    const t = claudeThread(sid), h = host(t);
+    const f = new Follower(t.id, h.api, { throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    await f.load(); f.start();
+    try {
+      appendFileSync(file, [
+        J({ type: 'last-prompt', lastPrompt: 'hi', sessionId: sid }), J({ type: 'cost-state', sessionId: sid, totalCostUSD: 0 }),
+        J({ type: 'mode', mode: 'normal', sessionId: sid }), J({ type: 'permission-mode', permissionMode: 'default', sessionId: sid }),
+        J({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId: sid }), J({ type: 'atis-latch', atis: '', sessionId: sid }),
+      ].join('\n') + '\n');
+      await new Promise(r => setTimeout(r, 150));
+      expect(h.acts).toEqual([]);
+      appendFileSync(file, user('u2', 'a1', 'from another terminal') + '\n');
+      await until(() => h.acts.length > 0);
+      expect(h.acts).toEqual([{ state: 'running', ended: false }]);
+    } finally { f.stop(); }
+  });
+
   // What Claude Code 2.1 writes for a rewind (double-esc) and then /compact in its TUI: nothing for the rewind
   // itself; the compact boundary's logicalParentUuid is the turn rewound to, so the later turns leave the branch.
   it('a rewind in the terminal takes the dropped turns out of the chat, and the compact notice follows the kept turn', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { harnessOf, harnessUnder } from './detect';
+import { harnessOf, harnessUnder, treeOf } from './detect';
 
 describe('shell detection', () => {
   it('knows the harness TUIs, native or run by node', () => {
@@ -25,5 +25,13 @@ describe('shell detection', () => {
     ];
     expect(harnessUnder(procs, 10)).toEqual({ harness: 'codex', pid: 12 });
     expect(harnessUnder(procs, 99)).toBeNull();
+  });
+});
+
+describe('treeOf', () => {
+  it("is a process and all it started, not its parent or siblings", () => {
+    const procs = [{ pid: 1, ppid: 0, cmd: 'init' }, { pid: 10, ppid: 1, cmd: 'Skein' }, { pid: 11, ppid: 10, cmd: 'claude --resume s1' },
+      { pid: 12, ppid: 11, cmd: 'bash' }, { pid: 20, ppid: 1, cmd: 'claude --resume s1' }];
+    expect([...treeOf(procs, 10)].sort()).toEqual([10, 11, 12]);
   });
 });
