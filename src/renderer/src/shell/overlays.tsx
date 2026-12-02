@@ -311,7 +311,8 @@ const closeWorkspaceNow = (id: string) => {
 const wsAnchor = () => rectOf('#status .wsb');
 
 /** The one place to find, make and manage workspaces: type to filter or to name a new one; folders and machines
- *  as everywhere (a path may start with a machine, "linux:~/repo/"); r renames and d closes the one under the cursor. */
+ *  as everywhere (a path may start with a machine, "linux:~/repo/"); r renames and d closes the one under the cursor
+ *  (the last one can be renamed but not closed). */
 export function openWorkspaces(q0 = '') {
   openLayer(close => <DirPicker close={close} anchor={wsAnchor()} place="top-start" width={420} className="ws dirs" placeholder="Workspace, folder or path" value={q0}
     m0={ws().machine} hosts
@@ -322,7 +323,7 @@ export function openWorkspaces(q0 = '') {
       const acts = (w: Workspace) => (
         <span className="wact">
           <button type="button" title="Rename · r" aria-label="Rename" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); close(); renameWorkspace(w); }}><Icon name="pencil" /></button>
-          <button type="button" title="Close workspace · d" aria-label="Close workspace" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); close(); closeWorkspace(w.id, () => openWorkspaces(q)); }}><Icon name="x" /></button>
+          {many && <button type="button" title="Close workspace · d" aria-label="Close workspace" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); close(); closeWorkspace(w.id, () => openWorkspaces(q)); }}><Icon name="x" /></button>}
         </span>);
       const known = S.machines.flatMap(m => knownDirs(m.id).map(dir => ({ m, dir }))).filter(x => !S.workspaces.some(w => w.machine === x.m.id && w.dir === x.dir) && hit(x.dir, x.m.name));
       const have = S.workspaces.some(w => w.name.toLowerCase() === lq);
@@ -331,7 +332,7 @@ export function openWorkspaces(q0 = '') {
         { head: true, label: 'Workspaces' },
         ...[...S.workspaces].sort((a, b) => b.usedAt - a.usedAt).filter(w => hit(w.name, w.dir, machine(w.machine)?.name ?? '')).map(w => {
           const r = wsRow(w);
-          return { ...r, hint: `${machine(w.machine)?.name ?? w.machine} · ${tildify(w.machine, w.dir)}`, right: <>{wsWaiting(w) && <i className="wdot" title="A thread here is waiting for you" />}{many && acts(w)}</>, data: { ws: w.id } };
+          return { ...r, hint: `${machine(w.machine)?.name ?? w.machine} · ${tildify(w.machine, w.dir)}`, right: <>{wsWaiting(w) && <i className="wdot" title="A thread here is waiting for you" />}{acts(w)}</>, data: { ws: w.id } };
         }),
         { head: true, label: name ? 'Folders' : 'Recent folders' },
         ...known.slice(0, name ? 8 : 4).map(x => ({ label: base(x.dir), icon: <Icon name="folder" />, hint: `${x.m.name} · ${tildify(x.m.id, x.dir)}`, data: { dir: { m: x.m.id, dir: x.dir } } })),
