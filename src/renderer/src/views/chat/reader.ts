@@ -449,6 +449,18 @@ export class Reader {
     }
     const x = row ? (this.x ?? rect.left + 12) : rect.left + 2; if (!row) this.x = x;
     const lh = row ? 18 : Math.max(14, rect.height);
+    // in a box that scrolls on its own (a command's output): its next line in this direction may be scrolled out of
+    // it, and the probe would pass over it to the line beyond the box. Scroll the box a line first
+    const inner = row ? null : innerScroller(f.n, root);
+    if (inner) {
+      const cs = getComputedStyle(inner), ilh = parseFloat(cs.lineHeight) || lh * 1.4;
+      const pad = d < 0 ? parseFloat(cs.paddingTop) : parseFloat(cs.paddingBottom);
+      const ib = inner.getBoundingClientRect(), top = ib.top + inner.clientTop + pad, bottom = ib.top + inner.clientTop + inner.clientHeight - pad;
+      const more = d < 0 ? inner.scrollTop > 0.5 : inner.scrollTop + inner.clientHeight < inner.scrollHeight - 0.5;
+      // the line next to the cursor's isn't wholly inside the box's text area: bring it in
+      const want = d < 0 ? rect.top - (ilh - rect.height) / 2 - ilh : rect.bottom + (ilh - rect.height) / 2 + ilh;
+      if (more && (d < 0 ? want < top - 1 : want > bottom + 1)) { inner.scrollTop += d < 0 ? want - top : want - bottom; rect = box(); if (!rect) return false; }
+    }
     const probe = (y: number) => {
       // nearest the cursor's column first, so the first line found is the one to land on
       const b = sc.getBoundingClientRect(), xs = [x]; for (let px = b.left + 10; px < b.right - 4; px += 18) xs.push(px);
@@ -723,6 +735,13 @@ function folded(n: Node): boolean {
     if (![...d.children].some(c => c.matches('summary') && c.contains(n))) return true;
   return false;
 }
+/** The nearest box between a text and the transcript that scrolls by itself (a command's output), if any. */
+function innerScroller(n: Node, root: Element): HTMLElement | null {
+  for (let el = n.parentElement; el && el !== root && root.contains(el); el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  return null;
+}
+
 /** The first character of a text node on the line of a box (one of its getClientRects). */
 function lineStart(n: Text, line: DOMRect): number {
   const r = document.createRange(); let lo = 0, hi = n.data.length - 1;

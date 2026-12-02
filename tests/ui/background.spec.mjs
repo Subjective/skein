@@ -141,3 +141,34 @@ await test('keys: k from the composer lands on the tray; enter opens it, j / k m
   assert.equal(await cur(p), null);
   assert.ok(await composer(p).evaluate(el => el.closest('.cm-editor').classList.contains('cm-focused')));
 });
+
+await test('k up a command\'s output scrolls its box a line at a time to its first line before going on to the command', async p => {
+  await openChat(p);
+  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
+  const dev = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
+  await dev.locator(':scope > summary').click(); await settle(p, 350);
+  const out = dev.locator('.cx-out');
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
+  assert.ok(await out.evaluate(o => o.scrollTop > 0), 'the box shows the end of the output');
+  // the reader's cursor on the last line of the output
+  await out.evaluate(o => o.scrollTop = o.scrollHeight);
+  const last = await out.evaluate(o => { const r = document.createRange(); r.selectNodeContents(o); const q = [...r.getClientRects()].filter(x => x.height > 0).pop(); return { x: q.left + 4, y: (q.top + q.bottom) / 2 }; });
+  await p.mouse.click(last.x, last.y); await settle(p);
+  const where = () => p.evaluate(() => {
+    const h = [...(CSS.highlights.get('vcur') || [])][0], el = h?.startContainer.parentElement;
+    const o = el?.closest('.cx-out'), line = h && o ? o.textContent.slice(0, h.startOffset + o.textContent.indexOf(h.startContainer.data)).split('\n').length : 0;
+    return { inOut: !!o, inCmd: !!el?.closest('.cx-cmd'), top: o?.scrollTop ?? null, line };
+  });
+  let w = await where(), prev = w;
+  assert.ok(w.inOut, 'on the output');
+  for (let i = 0; i < 60 && w.inOut; i++) { prev = w; await keys(p, 'k'); w = await where(); }
+  assert.ok(w.inCmd, `k went on to the command (${JSON.stringify(w)})`);
+  assert.equal(prev.top, 0, 'the box was scrolled to its top first');
+  assert.equal(prev.line, 1, 'from the first line of the output');
+  // and j back down: the box scrolls to its end before the cursor leaves it
+  const end = () => out.evaluate(o => o.scrollHeight - o.clientHeight);
+  for (let i = 0; i < 4 && !w.inOut; i++) { await keys(p, 'j'); w = await where(); }
+  assert.ok(w.inOut, 'j from the command goes into the output');
+  for (let i = 0; i < 60 && w.inOut; i++) { prev = w; await keys(p, 'j'); w = await where(); }
+  assert.ok(Math.abs(prev.top - await end()) < 2, `the box was scrolled to its end first (${prev.top})`);
+});
