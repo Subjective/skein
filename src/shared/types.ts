@@ -134,7 +134,8 @@ export type ThreadEvent =
   | { t: 'error'; id: string; kind: 'crash' | 'rate' | 'auth' | 'missing' | 'other'; text: string }
   /** A muted line: compaction, a settings change ('sliders'), an approval answered, moved-from. `live`: what it says
    *  is still happening ("Compacting context"); the same event says how it ended ("Context compacted"). */
-  | { t: 'notice'; id: string; text: string; icon?: 'sliders'; live?: boolean }
+  /** `title`: a block, the whole text under a titled line (/recap), not one line */
+  | { t: 'notice'; id: string; text: string; icon?: 'sliders' | 'clock'; live?: boolean; title?: string }
   | { t: 'interrupted'; id: string }
   | { t: 'worked'; id: string; ms: number };
 

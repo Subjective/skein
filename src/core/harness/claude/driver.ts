@@ -177,8 +177,8 @@ export class ClaudeDriver implements ChatDriver {
   private streamMsg = '';
   private partial = throttle<() => void>(60, f => f());
   private lastSend: { id: string; text: string; images?: string[] } | null = null;
-  /** This turn was a / command: what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
-  private command = false;
+  /** This turn was a / command (its name): what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
+  private command: string | undefined;
   /** The "Compacting context" notice of a compaction under way (Claude Code's status 'compacting'), until it ends. */
   private compacting: string | undefined;
   /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
@@ -238,7 +238,7 @@ export class ClaudeDriver implements ChatDriver {
     const content = [...imageBlocks(images), ...(text ? [{ type: 'text' as const, text }] : [])];
     // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
     // (/compact) shows no message of yours, only that notice
-    this.command = /^\/[\w:-]+(\s|$)/.test(text.trim());
+    this.command = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
     if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
     this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
@@ -279,15 +279,14 @@ export class ClaudeDriver implements ChatDriver {
       const u = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET ? await ask(q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })) : undefined;
       if (u) return usageInfo(u);
     }
-    // Claude Code's own answer, as text: /recap (a summary the model writes, so it takes longer), or an SDK without
-    // the structured /usage
+    // Claude Code's own answer, as text: an SDK without the structured /usage
     // one at a time, and after the turn that runs (a message sent into a turn would steer it)
     while (this.running || this.quiet) await (this.quiet?.promise.catch(() => {}) ?? this.turnDone.promise);
     const quiet = this.quiet = deferred<string>();
-    const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), name === 'recap' ? 90_000 : 20_000);
+    const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), 20_000);
     this.quietSent = true; this.quietText = [];
     this.inbox!.push({ type: 'user', message: { role: 'user', content: '/' + name }, parent_tool_use_id: null } as SDKUserMessage);
-    try { return { title: name === 'recap' ? 'Recap' : 'Usage', text: await quiet.promise }; }
+    try { return { title: 'Usage', text: await quiet.promise }; }
     finally { clearTimeout(timer); if (this.quiet === quiet) this.quiet = null; }
   }
 
@@ -576,6 +575,7 @@ export class ClaudeDriver implements ChatDriver {
         if (!m.parent_tool_use_id && (m.message as { model?: string }).model === '<synthetic>' && !m.error) {
           const text = ((m.message.content ?? []) as { type: string; text?: string }[]).map(b => (b.type === 'text' ? b.text ?? '' : '')).join('\n').trim();
           if (this.quietSent) { this.quietText.push(text); return; }
+          if (this.command === 'recap' && text) { this.fold.recap('n-' + m.uuid, text); return; }
           if (this.command && text && !text.includes('\n')) { this.fold.notice('n-' + m.uuid, tidy(text, 200)); return; }
         }
         if (!m.parent_tool_use_id) {
@@ -596,7 +596,7 @@ export class ClaudeDriver implements ChatDriver {
           else this.quiet?.resolve(this.quietText.join('\n\n'));
           return;
         }
-        this.command = false;
+        this.command = undefined;
         this.partial.flush();
         const r = m as SDKMessage & { subtype: string; duration_ms: number; is_error: boolean; errors?: string[]; result?: string };
         if (r.subtype !== 'success') {

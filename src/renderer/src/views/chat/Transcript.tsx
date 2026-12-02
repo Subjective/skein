@@ -439,7 +439,9 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
           {x.act && <><span className="sp" /><Button small onClick={() => c.onFix?.(e)}>{x.act}</Button></>}</div>
       );
     }
-    case 'notice': return <div className="note-row" data-src={src} role="status"><Icon name={e.icon ?? 'layers'} /><span className={e.live ? 'shine' : undefined}>{e.text}</span></div>;
+    case 'notice': return e.title
+      ? <div className="note-block" data-src={src} role="status"><div className="note-row"><Icon name={e.icon ?? 'layers'} /><span>{e.title}</span></div><div className="prose"><Markdown text={e.text} /></div></div>
+      : <div className="note-row" data-src={src} role="status"><Icon name={e.icon ?? 'layers'} /><span className={e.live ? 'shine' : undefined}>{e.text}</span></div>;
     case 'interrupted': return <div className="note-row" data-src={src}><Icon name="stop" /><span>Interrupted</span></div>;
     case 'worked': return null;   // the duration heads the turn's work: see Turn
     case 'sub': return null;   // grouped: see Subagents
