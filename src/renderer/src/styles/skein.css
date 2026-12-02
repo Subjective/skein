@@ -294,7 +294,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
    the last line clear of it, with a gap above the composer, when scrolled to the end); a mask, so it
    works on any theme's background (the scrollbar fades with it, only there) */
 .chat > .thread { padding-bottom: 64px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
-.col { width: min(740px, calc(100% - 48px)); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.col { --col-gap: 12px; width: min(740px, calc(100% - 48px)); margin: 0 auto; display: flex; flex-direction: column; gap: var(--col-gap); }
 .m-user { align-self: flex-end; max-width: 84%; overflow-wrap: anywhere; margin-top: 12px; padding: 9px 15px; border-radius: 18px; background: var(--bubble); font-size: 14px; line-height: 1.550; }
 .m-user:first-child { margin-top: 0; }
 .m-pic { display: block; position: relative; width: fit-content; max-width: 100%; margin: 4px 0 8px; border-radius: 10px; }
@@ -1083,8 +1083,12 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .seg button.drv { position: relative; }
 .seg button.drv::after { content: ""; position: absolute; right: 4px; top: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--claude); }
 /* the queue (views/chat/QueueTray): messages waiting for the running turn, tucked under the composer's top edge */
-.qtray { position: relative; z-index: 0; margin: 0 16px -34px; padding: 4px 4px 26px; border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); overflow: hidden; }
-.qtray + .comp { position: relative; z-index: 1; }
+/* the trays over the composer (the queue, background processes) share one shell: --tuck of it sits under the next
+   tray or the composer (past the column's gap), and the padding below the rows matches the padding above them */
+.qtray, .bgtray { --tuck: 22px; --tray-pad: 4px; position: relative; z-index: 0; margin: 0 16px calc(-1 * (var(--tuck) + var(--col-gap, 0px))); padding: var(--tray-pad) 4px calc(var(--tuck) + var(--tray-pad)); border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); }
+.qtray + .comp, .bgtray + .comp { position: relative; z-index: 1; }
+.bgtray + .qtray { z-index: 1; }
+.qtray { overflow: hidden; }
 .qrows { max-height: 186px; overflow-y: auto; }
 .qhead { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; color: var(--fg-3); font-size: 12.500px; }
 .qhead svg.i { width: 13px; height: 13px; }
@@ -1344,9 +1348,7 @@ svg.fi { width: 14px; height: 14px; flex: none; display: block; overflow: visibl
 .dp-diff i.short { width: 60%; }
 .dp-answer { margin-top: 2px; color: var(--fg); }
 /* background processes (views/chat/BgTray): tucked under the composer's top edge like the queue, one line that opens to a row each */
-.bgtray { position: relative; z-index: 0; margin: 0 16px -34px; padding: 3px 4px 29px; border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); animation: fadeUp .18s ease; }
-.bgtray + .comp { position: relative; z-index: 1; }
-.bgtray + .qtray { z-index: 1; }
+.bgtray { animation: fadeUp .18s ease; }
 .bghead { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px 0 10px; border-radius: 10px; color: var(--fg-3); font-size: 12.5px; text-align: left; transition: background var(--ease), color var(--ease); }
 .bghead:hover, .bghead.cur { background: var(--hover); color: var(--fg-2); }
 .bgtray.kb .bghead.cur, .bgtray.kb .bgrow.cur { background: var(--active); }

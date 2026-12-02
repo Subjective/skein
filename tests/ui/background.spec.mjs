@@ -1,6 +1,6 @@
 // Background processes (views/chat/BgTray): one line over the composer that opens to a row each, the output popup,
 // stop and dismiss, the transcript row's tag, and the keys (a List: k from the composer, j / k, enter, o, x, h, l).
-import { assert, keys, settle, test } from './harness.mjs';
+import { assert, keys, page, settle, test } from './harness.mjs';
 
 const tray = p => p.locator('.pane.focus .keep.on .bgtray');
 const rows = p => p.locator('.pane.focus .keep.on .bgrow');
@@ -33,6 +33,38 @@ await test('the closed tray says how many run and names them; a thread with none
   assert.equal(await tray(p).locator('.bgn').innerText(), '3 background processes running');
   assert.match(await tray(p).locator('.bgnames').innerText(), /^Start the dev server, pnpm vitest --watch sessions, Test runner/);
   assert.equal(await rows(p).count(), 0);
+});
+
+// the room above the tray's first line and below its last, before the next tray or the composer covers it
+const insets = p => p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on :is(.bgtray, .qtray)')].map(t => {
+  const r = t.getBoundingClientRect(), items = t.querySelectorAll(':is(.bghead, .bgrow, .qhead, .qrow)');
+  const first = items[0].getBoundingClientRect(), last = items[items.length - 1].getBoundingClientRect();
+  return { top: first.top - r.top - t.clientTop, bottom: t.nextElementSibling.getBoundingClientRect().top - last.bottom };
+}));
+
+await test('the trays sit on the composer (and on each other) with the same room below their rows as above', async p => {
+  for (const dpr of [1, 1.5]) {
+    const q = await page({ dpr });
+    await openChat(q, 'Tidy PowerShell profile', false);
+    await composer(q).click();
+    await q.keyboard.insertText('Start the dev server in the background'); await q.keyboard.press('Enter');
+    await tray(q).waitFor();
+    // a message queued while the turn runs stacks a second tray between it and the composer
+    await q.keyboard.insertText('Hold this one'); await q.keyboard.press('Enter');
+    await q.locator('.pane.focus .keep.on .qtray').waitFor(); await settle(q, 400);
+    const both = await insets(q);
+    assert.equal(both.length, 2);
+    for (const [i, x] of both.entries()) assert.equal(x.bottom, x.top, `tray ${i} over the ${i ? 'composer' : 'queue'} at ${dpr}x`);
+    await q.locator('.pane.focus .keep.on .qtray').waitFor({ state: 'detached', timeout: 15000 });
+    await q.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'), null, { timeout: 15000 });
+    await settle(q, 300);
+    const shut = await insets(q);
+    assert.equal(shut[0].bottom, shut[0].top, `closed at ${dpr}x`);
+    await tray(q).locator('.bghead').click(); await rows(q).first().waitFor(); await settle(q, 300);
+    const open = await insets(q);
+    assert.equal(open[0].bottom, open[0].top, `open at ${dpr}x`);
+    await q.close();
+  }
 });
 
 await test('open: a row each with its last line and time; an ended one says so; hover shows Output and Stop', async p => {
