@@ -524,7 +524,6 @@ svg.i.flip { transform: rotate(180deg); }
 .doc ol, .doc ul { margin: 0 0 .600em; padding-left: 22px; }
 .doc li { margin: 4px 0; }
 button.rf { width: 100%; text-align: left; font-size: 13px; }
-.rc-ed { flex: 1; width: 100%; padding: 4px 2px; background: none; border: 0; outline: 0; resize: none; color: var(--fg); font: var(--mono-w) 12.500px/1.700 var(--mono); }
 .menu.nm .m-s { opacity: .5; }   /* menu in NORMAL: the search field is not being typed into */
 .menu.fly { z-index: 51; }
 .fly .hash { font: var(--mono-w) 12px var(--mono); }

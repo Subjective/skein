@@ -1,7 +1,7 @@
 // The implementation of SkeinApi: thin glue from IPC to the core modules. No Electron imports here except
 // through the `shell` argument, so the same object could sit behind another transport.
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { SkeinApi } from '../shared/api';
@@ -211,13 +211,31 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     setTimeout(() => void tick(), 3000);
   };
 
+  // The vimrc is a file, ~/.config/skein/vimrc: it opens in the file view like any other file, and saving it there
+  // applies it (the renderer saves it through setSettings). The copy in the settings is the fallback: a vimrc kept
+  // there from before the file existed is written out the first time it is read.
+  const vimrcPath = join(shell.home, '.config', 'skein', 'vimrc');
+  const writeVimrc = async (text: string) => { await mkdir(dirname(vimrcPath), { recursive: true }); await writeFile(vimrcPath, text); };
+  const loadSettings = async (): Promise<Settings> => {
+    const s = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings') };
+    try { return { ...s, vimrc: await readFile(vimrcPath, 'utf8') }; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') await writeVimrc(s.vimrc).catch(err => log('settings', 'vimrc', (err as Error).message));
+      else log('settings', 'vimrc', (e as Error).message);
+      return s;
+    }
+  };
+
   const api: SkeinApi = {
     app: {
       info: async () => ({ platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux', version: shell.version, home: shell.home, pty: ptyAvailable() }),
       load: async key => store.get(key),
       save: async (key, value) => store.set(key, value),
-      settings: async () => ({ ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings') }),
-      setSettings: async patch => { const s = { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings'), ...patch }; store.set('settings', s); return s; },
+      settings: loadSettings,
+      setSettings: async patch => {
+        if (patch.vimrc !== undefined) await writeVimrc(patch.vimrc);
+        store.set('settings', { ...DEFAULT_SETTINGS, ...store.get<Partial<Settings>>('settings'), ...patch });
+        return loadSettings();
+      },
       openExternal: url => shell.openExternal(url),
       reveal: async p => shell.reveal(files.expandLocal(p)),
       openPath: async p => { const err = await shell.openPath(files.expandLocal(p)); if (err) throw new Error(err); },

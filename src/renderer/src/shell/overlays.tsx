@@ -23,7 +23,8 @@ import { captureKeys } from './keyboard';
 import { guardClose } from './unsaved';
 import { log } from '../views/chat/state';
 import { openSide, openSub } from '../views/chat/threads';
-import { openTool } from '../views/tools/open';
+import { openFile, openTool } from '../views/tools/open';
+import { vimrcDir, writeVimrc } from '../views/tools/buffers';
 import { fileAction, fileItems } from '../views/tools/fileactions';
 import { DENSITY, DENSITY_NAME } from '../views/chat/options';
 
@@ -423,14 +424,8 @@ export function keymap(): Keymap {
 }
 
 // ---------- vimrc ----------
-/** The vimrc as a tab beside the current pane (an open one is reused). */
-export function openVimrc() {
-  const hit = allTabs(ws()).find(x => x.tab.kind === 'vimrc');
-  if (hit?.pane) A.activate(hit.pane.id, hit.tab.id);
-  else if (hit) update(s => { ws().pf = hit.tab.id; s.tick++; });
-  else A.split('row', mkTab('vimrc'));
-}
-const setVimrc = async (text: string) => { const s = await api.app.setSettings({ vimrc: text }); update(st => { st.settings = s; }); };
+/** The vimrc in the file view, where files open (an open one is reused). Saving it applies it. */
+export function openVimrc() { openFile({ machine: 'local', dir: vimrcDir() }, 'vimrc'); }
 
 // ---------- keyboard sheet (mockup Keys) ----------
 // One short list. Rows whose action is a command can be rebound: enter (or a click), then the new key, optionally
@@ -471,14 +466,14 @@ function KeysSheet({ close }: { close: () => void }) {
   const [cap, setCap] = useState<{ row: KRow; lead: boolean } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const edit = (n: number) => { setI(n); const r = rows[n]; if (r?.cmd) setCap({ row: r, lead: false }); };
-  const reset = (n: number) => { setI(n); const r = rows[n]; if (r?.cmd) void setVimrc(S.settings.vimrc.split('\n').filter(l => !mapsTo(r.cmd!, l)).join('\n')); };
+  const reset = (n: number) => { setI(n); const r = rows[n]; if (r?.cmd) void writeVimrc(S.settings.vimrc.split('\n').filter(l => !mapsTo(r.cmd!, l)).join('\n')); };
   // write the binding to the vimrc, replacing any line for this action or this key
   const bind = (r: KRow, key: string, lead: boolean) => {
     const lhs = (lead ? '<leader>' : '') + toVimKeys(key);
     const taken = (l: string) => { const m = /^\s*nnoremap\s+(\S+)\s/i.exec(l); return !!m && m[1] === lhs; };
     const lines = S.settings.vimrc.replace(/\n+$/, '').split('\n').filter(l => !mapsTo(r.cmd!, l) && !taken(l));
     lines.push(`nnoremap ${lhs} :${r.cmd}<CR>`, '');
-    void setVimrc(lines.join('\n'));
+    void writeVimrc(lines.join('\n'));
   };
   // waiting for the new key: it takes every key first, the leader included
   useEffect(() => {

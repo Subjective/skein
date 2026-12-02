@@ -277,13 +277,52 @@ test('keyboard sheet: j moves, enter then leader and a key writes an nnoremap li
   assert.doesNotMatch(await vimrc(p), /vsplit/);
 });
 
-test('keyboard sheet: the vimrc button opens the vimrc beside the pane', async p => {
+test('keyboard sheet: the vimrc button opens the vimrc in the file view', async p => {
   await keys(p, 'Escape');
   await p.keyboard.type('?');
   await p.locator('.keys2 .btn', { hasText: 'vimrc' }).click();
+  await p.locator('.pane.focus .file-v .cm-editor').waitFor();
+  assert.equal(await p.evaluate(() => window.__skein.S.workspaces.find(w => w.id === window.__skein.S.wid).tree.tabs?.find(t => t.path === 'vimrc')?.kind), 'file');
+  assert.match(await p.locator('.pane.focus .file-v .crumbs').innerText(), /skein\s*vimrc/);
+  assert.equal(await p.locator('.pane.focus .file-v .crumb[data-d=""]').getAttribute('title').then(t => t.split(' · ')[0]), '~/.config/skein');
+  assert.equal(await p.evaluate(() => window.__skein.cm('.pane.focus .file-v').text), await vimrc(p), 'it shows the vimrc');
+});
+
+test('vimrc: edits apply on save, not as you type; the tab shows them unsaved until then', async p => {
+  await keys(p, 'Escape');
+  await p.keyboard.type('?');
+  await p.locator('.keys2 .btn', { hasText: 'vimrc' }).click();
+  await p.locator('.pane.focus .file-v .cm-editor').waitFor();
   await settle(p, 200);
-  assert.equal(await panes(p), 2);
-  assert.match(await p.locator('.pane.focus .vimrc-view .tool-h').innerText(), /~\/\.config\/skein\/vimrc/);
+  await keys(p, 'G o');
+  await p.keyboard.type('nnoremap T :vsplit<CR>');
+  await keys(p, 'Escape');
+  await settle(p, 600);
+  assert.doesNotMatch(await vimrc(p), /nnoremap T/, 'typing does not apply it');
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 1, 'the tab says it is unsaved');
+  await keys(p, `${mod}+s`);
+  await p.waitForFunction(() => /nnoremap T :vsplit<CR>/.test(window.__skein.S.settings.vimrc));
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 0, 'saved');
+  assert.match(await p.locator('.toast').last().innerText(), /Saved vimrc/);
+  // a line Skein cannot read is named when it saves
+  await keys(p, 'o');
+  await p.keyboard.type('set nu');
+  await keys(p, 'Escape');
+  await keys(p, `${mod}+s`);
+  await p.locator('.toast', { hasText: /Ignored/ }).waitFor();
+  // the keyboard sheet's rebinding shows in the open vimrc
+  await keys(p, 'u');
+  await keys(p, `${mod}+s`);
+  await p.waitForFunction(() => !/set nu/.test(window.__skein.S.settings.vimrc));
+  await keys(p, ':');
+  await p.locator('.menu.cmd').waitFor();
+  await p.keyboard.type('keys');
+  await keys(p, 'Enter');
+  await p.locator('.keys2').waitFor();
+  await keys(p, 'j j j j j Enter Control+Space y');
+  await p.waitForFunction(() => /nnoremap <leader>y :vsplit<CR>/.test(window.__skein.S.settings.vimrc));
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => /<leader>y/.test(window.__skein.cm('.file-v').text));
 });
 
 test('workspaces menu: anchored above the status bar, walks a path with tab and h', async p => {

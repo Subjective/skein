@@ -36,7 +36,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   composer, the edit box included (`CodeField`). The dispatcher keeps priority; the editor reads every other key from
   the DOM event (a surface may answer `'native'`), so IME, keyboard layouts and Vim's own insert-mode keys work as
   CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
-  `vimtext` / `VimField` remain for the small fields (menu search, dialogs, the vimrc editor).
+  `vimtext` / `VimField` remain for the small fields (menu search, dialogs).
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.
@@ -127,8 +127,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
     rotates, `+` / `-` resize stacked panes; `ctrl-w` in NORMAL arms the whole leader instead of 9 sequences.
   - `:chatall` / `:termall` also change Settings' "New threads open as". Settings > General > On launch: Start
     empty boots one blank workspace (`Settings.launch`). Folders picked in a folder field are kept (`dirs`).
-  - The vimrc tab applies as you type (400 ms after the last key); `:w` / ctrl-s save at once and name what
-    was ignored. Its header reads `~/.config/skein/vimrc` as in the mockup (the text lives in settings).
+  - The vimrc is a file, `~/.config/skein/vimrc`, and opens in the file view like any other file. Saving it (`:w`,
+    ctrl-s) applies it and names any line that was ignored; typing alone does not. The settings keep a copy, written
+    out to the file the first time Skein finds none there. The keyboard sheet's rebinding writes the file too.
   - Menus are modal; Tab picks like enter (a folder list's Tab goes in, else moves on); NORMAL space picks and
     stays open; only composer menus follow the pointer. A click in the sidebar gives it the keys, but opening a
     thread from it hands them to the thread (the mockup keeps them in the sidebar, which would swallow typing).

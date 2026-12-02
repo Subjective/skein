@@ -1,4 +1,4 @@
-// A text field driven by the Vim engine (input/vimtext.ts). Composers, the vimrc editor and other editable
+// A text field driven by the Vim engine (input/vimtext.ts). Menu search, dialogs and other small editable
 // text all use this, so a key means the same thing in each (VIM-MODEL: Field).
 // The NORMAL cursor is drawn as a one-character selection (class `vn`), VISUAL as the selection itself. Where
 // there is no character to sit on (an empty field, an empty line) the caret itself is the cursor (`hollow`); a

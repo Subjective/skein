@@ -1151,9 +1151,9 @@ await test('popups: every kind pops out and docks back with its state and the ke
   await cmd(p, 'settings');
   await p.getByText('Vim', { exact: true }).last().click();
   await p.getByRole('button', { name: 'Edit', exact: true }).first().click();
-  await p.locator('.pane.focus .vimrc-view').waitFor();
+  await p.locator('.pane.focus [data-src="file:vimrc"]').waitFor();
   await settle(p, 200);
-  await roundTrip(p, 'vimrc', '.vimrc-view .rc-ed');
+  await roundTrip(p, 'vimrc', '[data-src="file:vimrc"]');
   // subagent and side chat start as popups: dock, then pop out again
   await p.locator('#side').getByText(THREAD, { exact: true }).first().click();
   await settle(p, 450);
