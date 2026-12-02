@@ -28,6 +28,17 @@ const webUrl = (u: string) => /^https?:\/\//i.test(u);
 const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => new Promise<void>((ok, no) =>
   execFile(cmd, args, { env, timeout: 15000, windowsHide: true }, (e, _o, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok())));
 
+// Unsaved files (the renderer's count): closing the window or quitting is held back and the renderer asks what to do
+// with them (shell/unsaved.tsx); its answer calls leave(), which goes on with whichever was asked.
+let unsaved = 0, leaving = false, quitting = false;
+const askFirst = (quit: boolean) => {
+  if (!unsaved || leaving || !win || win.isDestroyed()) return false;
+  quitting = quit;
+  win.show(); win.focus();
+  send({ type: 'menu', command: 'leave' });
+  return true;
+};
+
 const harnesses = createHarnesses();
 const { api, dispose } = createServices(store, {
   version: app.getVersion(),
@@ -43,6 +54,8 @@ const { api, dispose } = createServices(store, {
     else throw new Error('copying a file is not supported on Linux');
   },
   browserKeys: keys => { keptKeys = new Set(keys); },
+  unsaved: n => { unsaved = n; },
+  leave: () => { leaving = true; if (quitting) app.quit(); else win?.close(); },
   notify: (title, body, thread) => {
     if (!Notification.isSupported()) return;
     const n = new Notification({ title, body, silent: false });
@@ -74,6 +87,8 @@ function createWindow() {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true, spellcheck: false, webviewTag: true },
   });
   win.once('ready-to-show', () => win?.show());
+  leaving = false; unsaved = 0;
+  win.on('close', e => { if (askFirst(false)) e.preventDefault(); });
   // launch check (CI): report when the renderer has drawn, or any error it hits
   if (process.env.SKEIN_LAUNCH_CHECK) {
     // stdout from a GUI app is unreliable on Windows, so the result also goes to a file when one is named
@@ -128,4 +143,7 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { dispose(); harnesses.dispose?.(); store.close(); });
+app.on('before-quit', e => {
+  if (askFirst(true)) { e.preventDefault(); return; }
+  dispose(); harnesses.dispose?.(); store.close();
+});

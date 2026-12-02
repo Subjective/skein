@@ -11,6 +11,7 @@ import {
   type Pane, type Popup, type Rect, type Tab, type Workspace,
 } from './layout';
 import { blankWs, S, thread, toast, update, ws } from './store';
+import { guardClose } from '../shell/unsaved';
 
 // ---------- focus ----------
 export const focusedPane = (w: Workspace = ws()): Pane => findPane(w.tree, w.focus) || leaves(w.tree)[0];
@@ -81,6 +82,10 @@ export function split(dir: 'row' | 'col', tab?: Tab) {
   save();
 }
 
+/** Close a pane and its tabs, asking first about unsaved files (the pane menu's Close pane). */
+export function closePaneAsk(p: Pane) {
+  guardClose(p.tabs, () => { update(s => { if (findPane(ws().tree, p.id)) closePane(p); s.tick++; }); save(); });
+}
 export function closePane(p: Pane, w: Workspace = ws()) {
   const r = removePane(w.tree, p.id);
   if (!r) { const n = mkPane(launcherFor(activeTab(p), w)); w.tree = n; w.focus = n.id; }
@@ -88,7 +93,13 @@ export function closePane(p: Pane, w: Workspace = ws()) {
   if (leaves(w.tree).length === 1) w.zoom = false;
 }
 
+/** Close a tab (the focused one when none is named). A file left unsaved on no other tab asks first. */
 export function closeTab(tabId?: string) {
+  const t = tabId ? allTabs(ws()).find(x => x.tab.id === tabId)?.tab : currentTab();
+  if (!t) return;
+  guardClose([t], () => closeTabNow(t.id));
+}
+function closeTabNow(tabId?: string) {
   const closing: { tab?: Tab } = {};
   update(s => {
     const w = ws();
@@ -228,7 +239,10 @@ export async function freshThread(from: ThreadMeta): Promise<void> {
 }
 
 export function zoom() { update(s => { const w = ws(); if (leaves(w.tree).length > 1) w.zoom = !w.zoom; s.tick++; }); }
-export function only() { update(s => { const w = ws(); const p = focusedPane(w); w.tree = p; w.focus = p.id; w.zoom = false; s.tick++; }); save(); }
+export function only() {
+  const w = ws(), p = focusedPane(w);
+  guardClose(leaves(w.tree).filter(x => x !== p).flatMap(x => x.tabs), () => { update(s => { w.tree = p; w.focus = p.id; w.zoom = false; s.tick++; }); save(); });
+}
 export function movePane(d: 'h' | 'j' | 'k' | 'l') {
   const w = ws(), f = focusedPane(w), n = neighbour(rects(), f.id, d), other = n && findPane(w.tree, n);
   if (other) { update(() => { swapPanes(f, other); w.focus = f.id === w.focus ? other.id : f.id; w.focus = other.id; }); save(); }
@@ -287,10 +301,13 @@ export function closePopup(id: string, w: Workspace = ws()) {
 /** esc with nothing left to step out of in a popup closes it (rule 2), as its x does. */
 export function closeFocusedPopup(): boolean {
   const w = ws(); if (!w.pf) return false;
-  const id = w.pf;
-  update(s => { closePopup(id); s.tick++; });
-  save();
+  closePopupAsk(w.pf);
   return true;
+}
+/** A popup's x (and esc): an unsaved file in it asks first. */
+export function closePopupAsk(id: string) {
+  const p = ws().pops.find(x => x.tab.id === id); if (!p) return;
+  guardClose([p.tab], () => { update(s => { closePopup(id); s.tick++; }); save(); });
 }
 /** ctrl-o from a popup: back to the pane it came from (the popup stays), at the place you left there. */
 /** ctrl-o / ctrl-i only act when there is somewhere to go; otherwise the key goes on (mockup keys.js 296-301). */

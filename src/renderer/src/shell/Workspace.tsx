@@ -7,7 +7,7 @@ import { cx, Icon, IconButton, Seg, Spinner } from '../ui/primitives';
 import { hold, ResizeHandle } from '../ui/resize';
 import { log, useChat } from '../views/chat/state';
 import { LangBadge } from '../views/tools/code';
-import { fileDirty } from '../views/tools/FileView';
+import { fileDirty } from '../views/tools/buffers';
 import { ChatView } from '../views/chat/ChatView';
 import { TerminalView } from '../views/terminal/TerminalView';
 import { ThreadTerminal } from '../views/terminal/ThreadTerminal';
@@ -195,7 +195,7 @@ function Popups() {
       <section key={p.tab.id} className={cx('peek', !(p.tab.kind === 'thread' && thread(p.tab.thread)?.side) && 'wide', w.pf === p.tab.id && 'focus')} data-tab={p.tab.id} style={style} onMouseDown={() => { if (w.pf !== p.tab.id) update(x => { w.pf = p.tab.id; x.sideFocus = false; x.tick++; }); }}>
         {GRIPS.map(d => <i key={d} className={`rz rz-${d}`} data-rz={d} onMouseDown={e => resize(e, d)} />)}
         <header className="tb" onMouseDown={move}><TabIcon t={p.tab} icon={m.icon} /><span className="pt">{m.title}</span><TabState t={p.tab} /><span className="drag" />{p.tab.kind === 'thread' && <ViewSeg t={p.tab} />}
-          <button className="ib sm px" aria-label="Close" title="Close · hold alt to put it back as a tab" onClick={e => { if (e.altKey) A.dock(p.tab.id); else update(x => { A.closePopup(p.tab.id); x.tick++; }); }}><Icon name="x" /><Icon name="dockin" /></button>
+          <button className="ib sm px" aria-label="Close" title="Close · hold alt to put it back as a tab" onClick={e => { if (e.altKey) A.dock(p.tab.id); else A.closePopupAsk(p.tab.id); }}><Icon name="x" /><Icon name="dockin" /></button>
         </header>
         <div className="body"><TabBody t={p.tab} focused={focus} /></div>
       </section>

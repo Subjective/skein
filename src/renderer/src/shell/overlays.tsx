@@ -20,6 +20,7 @@ import { commandNames, run } from './commands';
 import { WsMini, wsRow, wsWaiting } from './switcher';
 import { ThreadStatus } from './Sidebar';
 import { captureKeys } from './keyboard';
+import { guardClose } from './unsaved';
 import { log } from '../views/chat/state';
 import { openSide, openSub } from '../views/chat/threads';
 import { openTool } from '../views/tools/open';
@@ -201,7 +202,7 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
     { label: 'Split down', icon: <Icon name="splitD" />, data: () => run('split') },
     { label: 'Shell to the right', icon: <Icon name="terminal" />, data: () => run('vshell') },
     { label: w.zoom ? 'Unzoom' : 'Zoom pane', icon: <Icon name="zoom" />, data: () => run('zoom') },
-    { label: 'Close pane', icon: <Icon name="x" />, data: () => { update(x => { A.closePane(g); x.tick++; }); A.save(); } },
+    { label: 'Close pane', icon: <Icon name="x" />, data: () => A.closePaneAsk(g) },
   ];
   const mores = new Set<MenuItem<Run>>();
   const folded = (f: Fold, l: MenuItem<Run>[], typed: boolean): MenuItem<Run>[] => {
@@ -297,8 +298,12 @@ function DirPicker(p: DirPickerProps) {
 }
 
 // ---------- workspaces (mockup WS.menu, WS.rename) ----------
-const closeWorkspace = (id: string) => {
-  if (S.workspaces.length < 2) return;
+const closeWorkspace = (id: string, then?: () => void) => {
+  const w = S.workspaces.find(x => x.id === id);
+  if (S.workspaces.length < 2 || !w) return;
+  guardClose(allTabs(w).map(x => x.tab), () => { closeWorkspaceNow(id); then?.(); });
+};
+const closeWorkspaceNow = (id: string) => {
   if (id === S.wid) A.switchWorkspace([...S.workspaces].filter(w => w.id !== id).sort((a, b) => b.usedAt - a.usedAt)[0].id);
   update(s => { s.workspaces = s.workspaces.filter(w => w.id !== id); s.tick++; });
   A.save();
@@ -317,7 +322,7 @@ export function openWorkspaces(q0 = '') {
       const acts = (w: Workspace) => (
         <span className="wact">
           <button type="button" title="Rename · r" aria-label="Rename" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); close(); renameWorkspace(w); }}><Icon name="pencil" /></button>
-          <button type="button" title="Close workspace · d" aria-label="Close workspace" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); closeWorkspace(w.id); close(); openWorkspaces(q); }}><Icon name="x" /></button>
+          <button type="button" title="Close workspace · d" aria-label="Close workspace" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); close(); closeWorkspace(w.id, () => openWorkspaces(q)); }}><Icon name="x" /></button>
         </span>);
       const known = S.machines.flatMap(m => knownDirs(m.id).map(dir => ({ m, dir }))).filter(x => !S.workspaces.some(w => w.machine === x.m.id && w.dir === x.dir) && hit(x.dir, x.m.name));
       const have = S.workspaces.some(w => w.name.toLowerCase() === lq);
@@ -341,7 +346,7 @@ export function openWorkspaces(q0 = '') {
       const id = it?.data?.ws; if (!id) return false;
       const w = S.workspaces.find(x => x.id === id); if (!w) return false;
       if (k === 'r') { ctl.close(); renameWorkspace(w); return true; }
-      if (k === 'd') { closeWorkspace(id); ctl.close(); openWorkspaces(q); return true; }
+      if (k === 'd') { ctl.close(); closeWorkspace(id, () => openWorkspaces(q)); return true; }
       return false;
     }}
     pick={(d, ctl) => {

@@ -561,6 +561,122 @@ await test('file: i edits, esc reads, the tab is Modified, u undoes, :w saves', 
   await p.locator('.pane.focus .changes .cfile[data-p="package.json"]').waitFor({ state: 'attached' });
 });
 
+// closing an unsaved file asks first, as VS Code does (shell/unsaved.tsx)
+const unsaved = p => p.locator('[role=dialog].unsaved');
+const fileTabs = p => p.locator('.pane.focus .tab[data-id]').evaluateAll(es => es.map(e => e.querySelector('.t')?.textContent || ''));
+async function typeIn(p, text) {
+  await keys(p, 'i');
+  await p.keyboard.type(text);
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+  await settle(p);
+}
+
+await test('unsaved: closing the tab asks; esc keeps it, d lets the edit go, enter saves', async p => {
+  await openFile(p, 'package.json');
+  await typeIn(p, 'x');
+  assert.equal(await p.evaluate(() => window.__unsaved), 1, 'the main process hears one file is unsaved');
+  await cmd(p, 'q');
+  await unsaved(p).waitFor();
+  assert.equal(await unsaved(p).locator('h3').innerText(), 'Save changes to package.json?');
+  assert.deepEqual(await unsaved(p).locator('.af button').allInnerTexts(), ['Don’t save', 'Cancel', 'Save']);
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Save', 'Save has the keys first');
+  await keys(p, 'h');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Cancel', 'h moves along the buttons');
+  // esc: nothing closes, the keys go back to the file
+  await keys(p, 'Escape');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 1, 'cancelled: the tab and its edit stay');
+  assert.ok(await p.evaluate(() => document.querySelector('.pane.focus .file-v .cm-editor')?.contains(document.activeElement)), 'the file has the keys again');
+  // d: the tab closes and the edit is gone
+  await cmd(p, 'q');
+  await unsaved(p).waitFor();
+  await keys(p, 'd');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.ok(!(await fileTabs(p)).includes('package.json'), 'the tab closed');
+  assert.equal(await p.evaluate(() => window.__unsaved), 0);
+  await openFile(p, 'package.json');
+  assert.ok(!(await ed(p)).text.startsWith('x'), 'the edit was let go');
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 0);
+  // the x with the mouse, then enter: saved, then closed
+  await typeIn(p, 'y');
+  await p.locator('.pane.focus .tab.on.dirty .tx').click();
+  await unsaved(p).waitFor();
+  await keys(p, 'Enter');
+  await unsaved(p).waitFor({ state: 'detached' });
+  await p.waitForFunction(() => /Saved package\.json/.test(document.querySelector('.toast')?.textContent || ''));
+  assert.ok(!(await fileTabs(p)).includes('package.json'), 'the tab closed');
+  await openFile(p, 'package.json');
+  assert.ok((await ed(p)).text.startsWith('y'), 'the edit was written');
+});
+
+await test('unsaved: a saved file closes without asking; the Cancel and Don’t save buttons work with the mouse', async p => {
+  await openFile(p, 'package.json');
+  await cmd(p, 'q');
+  await settle(p);
+  assert.equal(await unsaved(p).count(), 0, 'nothing unsaved: no prompt');
+  assert.ok(!(await fileTabs(p)).includes('package.json'));
+  await openFile(p, 'package.json');
+  await typeIn(p, 'z');
+  await p.locator('.pane.focus .tab.on.dirty .tx').click();
+  await unsaved(p).getByRole('button', { name: 'Cancel' }).click();
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 1);
+  await p.locator('.pane.focus .tab.on.dirty .tx').click();
+  await unsaved(p).getByRole('button', { name: 'Don’t save' }).click();
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.ok(!(await fileTabs(p)).includes('package.json'));
+});
+
+await test('unsaved: :only asks about the other panes’ files; cancelled, the panes stay', async p => {
+  await openFile(p, 'package.json');
+  await typeIn(p, 'c');
+  const panes = await p.locator('.pane[data-pane]').count();
+  assert.ok(panes > 1, 'Files opened beside the thread');
+  await keys(p, 'Alt+h');
+  assert.equal(await p.locator('.pane.focus .file-v').count(), 0, 'the thread pane has the keys');
+  await cmd(p, 'only');
+  await unsaved(p).waitFor();
+  await keys(p, 'q');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.pane[data-pane]').count(), panes, 'cancelled: no pane closed');
+  await cmd(p, 'only');
+  await unsaved(p).waitFor();
+  await keys(p, 'n');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.pane[data-pane]').count(), 1, 'let go: only this pane is left');
+  assert.equal(await p.evaluate(() => window.__unsaved), 0);
+});
+
+await test('unsaved: a pane, a file back in the tab’s history and the window list every unsaved file', async p => {
+  await openFile(p, 'package.json');
+  await typeIn(p, 'a');
+  // a file picked in the side tree moves this tab: package.json stays unsaved in its history
+  await p.locator('.pane.focus .file-v .ctree').getByText('README.md', { exact: true }).click();
+  await p.locator('.pane.focus .file-v .src .cm-editor').first().waitFor();
+  await keys(p, 'g p');
+  await typeIn(p, 'b');
+  assert.equal(await p.evaluate(() => window.__unsaved), 2);
+  // the window closing (main sends `leave`): both files, Save all
+  await p.evaluate(async () => (await import('/src/shell/unsaved.tsx')).leave());
+  await unsaved(p).waitFor();
+  assert.equal(await unsaved(p).locator('h3').innerText(), 'Save changes to 2 files?');
+  assert.deepEqual(await unsaved(p).locator('.us-files b').allInnerTexts(), ['package.json', 'README.md']);
+  assert.equal(await unsaved(p).locator('.btn.primary').innerText(), 'Save all');
+  await keys(p, 'Escape');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.evaluate(() => window.__left || 0), 0, 'cancelled: the window stays');
+  // closing the tab asks about both (one is back in its history); s saves them all
+  await cmd(p, 'q');
+  await unsaved(p).waitFor();
+  assert.equal(await unsaved(p).locator('.us-files li').count(), 2, 'closing the tab asks about its history too');
+  await keys(p, 's');
+  await unsaved(p).waitFor({ state: 'detached' });
+  assert.equal(await p.evaluate(() => window.__unsaved), 0, 'both saved');
+  // nothing unsaved: the window closes straight away
+  await p.evaluate(async () => (await import('/src/shell/unsaved.tsx')).leave());
+  assert.equal(await p.evaluate(() => window.__left), 1);
+});
+
 await test('file: crumbs list a folder; picking a file moves the tab; ctrl-o and ctrl-i walk history', async p => {
   await openReadme(p);
   await F(p).locator('.crumb').first().click();
