@@ -306,41 +306,73 @@ test('on a Mac, cmd-shift-a opens the pane dropdown from the chat and the compos
   await keys(p, 'Meta+b'); await settle(p, 400); assert.ok(await shown(), 'and shows it again');
 }, { os: 'mac' });
 
-test('pane search: mod-shift-a drops from the pane chevron with the thread tabs, subagents and tools; pane actions by typing', async p => {
+test('pane search: mod-shift-a drops from the pane chevron with tabs, side chats, subagents and tools; the rest by typing', async p => {
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, `${mod}+Shift+a`);
   await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   assert.equal(await p.locator('.scrim').count(), 0, 'not modal');
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
-  const heads = await p.locator('.menu .mi.head').allInnerTexts();
-  assert.deepEqual(heads, ['Tabs', 'Open'], 'the thread first; no Pane group until you type');
+  assert.deepEqual(await p.locator('.menu .mi.head').allInnerTexts(), ['Tabs', 'Side chats', 'Subagents', 'Open'], 'no Pane group until you type');
   // the thread is listed once, as the current tab, with the check and no status beside it
   const curRow = p.locator('.menu .mi:not(.head)', { hasText: 'Fix session-restore race' });
   assert.equal(await curRow.count(), 1);
   assert.equal(await curRow.locator('.spin').count(), 0);
-  // the icons say side chat or subagent: no hint text
+  // the section says side chat or subagent: no hint text; running subagents first
   const chat = p.locator('.menu .mi', { hasText: 'Why not a mutex here?' });
   assert.equal(await chat.locator('.mh').count() ? (await chat.locator('.mh').innerText()).trim() : '', '');
-  const list = await p.locator('.menu').innerText();
-  for (const a of ['Explore', 'Changes', 'Files', 'Shell']) assert.match(list, new RegExp(a));
-  for (const a of ['side chat', 'subagent', 'Split right', 'Close pane']) assert.doesNotMatch(list, new RegExp(a));
-  // Changes, once open, moves from Open to Tabs
+  const rows = await p.locator('.menu .mi').allInnerTexts();
+  assert.deepEqual(rows.slice(rows.indexOf('Subagents') + 1, rows.indexOf('Open')), ['Test runner', 'Explore', 'Review']);
+  for (const a of ['side chat', 'subagent', 'Split right', 'Close pane']) assert.doesNotMatch(await p.locator('.menu').innerText(), new RegExp(a));
+  // Changes opens beside; from this pane it stays under Open, once, and picking it again goes to that tab
   await p.keyboard.type('changes'); await keys(p, 'Enter'); await settle(p, 300);
+  const n = await panes(p);
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, `${mod}+Shift+a`);
   await p.locator('.menu', { hasText: 'Explore' }).waitFor();
-  const rows = await p.locator('.menu .mi').allInnerTexts();
-  assert.ok(rows.indexOf('Changes') > rows.indexOf('Tabs') && rows.indexOf('Changes') < rows.indexOf('Why not a mutex here?'), 'Changes listed with the open tabs, before the chats not open');
-  assert.ok(rows.indexOf('Explore') < rows.indexOf('Open'), 'subagents are tabs too');
-  assert.equal(rows.filter(r => r === 'Changes').length, 1);
-  // pane actions are one word away
-  const before = await panes(p);
+  const r2 = await p.locator('.menu .mi').allInnerTexts();
+  assert.equal(r2.filter(r => r === 'Changes').length, 1);
+  assert.ok(r2.indexOf('Changes') > r2.indexOf('Open'));
+  // typing finds the other panes' tabs and the pane actions
+  await p.keyboard.type('c');
+  assert.match(await p.locator('.menu').innerText(), /Other panes/);
+  await keys(p, 'Backspace');
   await p.keyboard.type('split right');
   assert.match(await p.locator('.menu').innerText(), /Pane/);
   await keys(p, 'Enter');
-  assert.equal(await panes(p), before + 1);
+  assert.equal(await panes(p), n + 1);
+});
+
+test('pane search: past four side chats the rest fold into "N more"; enter or l unfolds, typing searches them all', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await p.evaluate(async () => {
+    const { S, api } = window.__skein; const th = S.threads.find(t => t.title === 'Fix session-restore race');
+    for (const title of ['Side one', 'Side two', 'Side three', 'Side four', 'Side five']) {
+      const sc = await api.threads.create({ harness: th.harness, machine: th.machine, dir: th.dir, view: 'chat', side: true, parent: { id: th.id } });
+      await api.threads.update(sc.id, { title, named: true }); await new Promise(r => setTimeout(r, 5));
+    }
+  });
+  await settle(p, 300);
+  const sides = async () => { const r = await p.locator('.menu .mi').allInnerTexts(); return r.slice(r.indexOf('Side chats') + 1, r.indexOf('Subagents')); };
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  let l = await sides();
+  assert.equal(l.length, 5); assert.equal(l[4], '2 more');
+  // NORMAL, onto "2 more", l unfolds in place
+  await keys(p, 'Escape');
+  for (let i = 0; i < 5; i++) await keys(p, 'j');
+  assert.equal((await p.locator('.menu .mi.sel').innerText()).trim(), '2 more');
+  await keys(p, 'l'); await settle(p, 200);
+  l = await sides();
+  assert.equal(l.length, 6); assert.ok(!l.includes('2 more'));
+  await keys(p, 'Escape'); await keys(p, 'Escape');
+  // typing searches the folded ones too
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  await p.keyboard.type('side');
+  assert.equal((await p.locator('.menu .mi').allInnerTexts()).filter(x => /^Side (one|two|three|four|five)$/.test(x)).length, 5);
 });
 
 test('pane search: a subagent or side chat open as a tab is listed once', async p => {
