@@ -1545,10 +1545,10 @@ await test('a new thread starts on the model and effort last picked', async p =>
   await p.waitForFunction(() => document.querySelector('.menu.model .eff .eh b')?.textContent === 'High');
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
-  assert.equal(await text(tc), 'GPT-6.2 Astra High');
+  await chipReads(tc, 'GPT-6.2 Astra High');   // the pick lands as a thread push after the menu closes
   await p.locator('#side').getByText('New thread').first().click();
   await chip().waitFor();
-  assert.equal(await text(chip()), 'GPT-6.2 Astra High', 'a new thread starts on it');
+  await chipReads(chip(), 'GPT-6.2 Astra High', 'a new thread starts on it');
   assert.equal(await text(p.locator('.pane.focus .newp .chip[title="Permissions"]:visible')), 'Approve for me', 'in Codex\'s auto mode');
 });
 
