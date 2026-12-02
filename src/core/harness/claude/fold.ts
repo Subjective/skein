@@ -196,7 +196,7 @@ export class ClaudeFold {
     this.put({ t: 'user', id, text: p.text, ...(p.images.length ? { images: p.images } : {}) }, m.uuid);
   }
 
-  notice(id: string, text: string) { this.put({ t: 'notice', id, text }); }
+  notice(id: string, text: string, live?: boolean) { this.put({ t: 'notice', id, text, ...(live ? { live } : {}) }); }
   /** What a local command printed (Claude Code answered it, not the model): nothing for an info command, whose
    *  answer was its popup; a line is a notice; more than a line reads as a reply. */
   said(id: string, text: string) {

@@ -677,8 +677,15 @@ export class CodexDriver implements ChatDriver {
     for (const [rid, p] of this.approvals) this.settle(rid, p, {}, 'Cancelled');
     this.turn = null; this.turnEnd.resolve();
     for (const it of this.items.values()) for (const e of itemEvents(it)) if ('status' in e && e.status === 'running') this.ev({ ...e, status: 'failed' } as ThreadEvent, true);
+    this.dropCompacting();
     this.items.clear();
     if (wasRunning || this.t.status === 'running') this.error(`Codex stopped: ${reason}`, errorKind(reason) === 'other' ? 'crash' : errorKind(reason));
+  }
+
+  /** A compaction that started and never completed (the turn stopped, Codex went): its "Compacting context" goes. */
+  private dropCompacting() {
+    const ids = [...this.items.values()].filter(it => it.type === 'contextCompaction').map(it => it.id);
+    if (ids.length) this.host.drop?.(this.id, ids);
   }
 
   // ---- background terminals (ThreadMeta.tasks) ----
@@ -755,6 +762,7 @@ export class CodexDriver implements ChatDriver {
         if (turn.status === 'interrupted') this.ev({ t: 'interrupted', id: 'i-' + turn.id });
         if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + turn.id, ms });
         for (const [rid, p2] of this.approvals) this.settle(rid, p2, decline(p2.method, true), 'Cancelled');
+        this.dropCompacting();
         this.turn = null; this.turnEnd.resolve(); this.items.clear(); this.text.clear(); this.review = new ReviewItems();
         this.host.update(this.id, { status: turn.status === 'failed' ? 'error' : 'idle', updatedAt: Date.now() });
         if (turn.status === 'interrupted') this.pause(true);
@@ -767,7 +775,7 @@ export class CodexDriver implements ChatDriver {
         if (item.type === 'userMessage' && item.clientId && this.sent.has(item.clientId)) return; // shown when sent
         if (!this.review.shows(item)) return;
         if (method === 'item/completed') { this.items.delete(item.id); this.text.delete(item.id); this.flush.flush(); } else this.items.set(item.id, item);
-        for (const e of itemEvents(item)) this.ev(e, true);
+        for (const e of itemEvents(item, method === 'item/started')) this.ev(e, true);
         // a wait or a close says how a sub-agent ended
         for (const [agent, status] of agentStates(item)) for (const sub of this.subs.values()) if (sub.agent === agent && sub.status !== status) this.ev({ ...sub, status }, true);
         return;

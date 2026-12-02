@@ -213,10 +213,16 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
           later(thread, 900, () => { s.events = [...(s.events || []), text('Done. Nothing else failed.')]; s.status = 'done'; push(thread, { ...s }, true); }); }
         return;
       }
-      // as the drivers do: an info command's answer is its popup; /compact leaves only its notice
+      // as the drivers do: an info command's answer is its popup; /compact leaves only its notice, which says
+      // "Compacting context" while it runs and how it ended after (then the turn's time, as a turn over 1s has)
       const kind = !m.images?.length ? commandKind(th(thread).harness, m.text) : undefined;
       if (kind === 'info') return;
-      if (kind === 'notice') { status(thread, 'running'); later(thread, 600, () => { push(thread, { t: 'notice', id: id(), text: 'Context compacted' }); status(thread, 'idle'); }); return; }
+      if (kind === 'notice') {
+        const n = id();
+        status(thread, 'running'); push(thread, { t: 'notice', id: n, text: 'Compacting context', live: true });
+        later(thread, 1500, () => { push(thread, { t: 'notice', id: n, text: 'Context compacted' }, true); push(thread, { t: 'worked', id: id(), ms: 1500 }); status(thread, 'idle'); });
+        return;
+      }
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });

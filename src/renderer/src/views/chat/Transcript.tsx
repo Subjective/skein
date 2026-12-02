@@ -391,7 +391,7 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
           {x.act && <><span className="sp" /><Button small onClick={() => c.onFix?.(e)}>{x.act}</Button></>}</div>
       );
     }
-    case 'notice': return <div className="note-row" data-src={src} role="status"><Icon name={e.icon ?? 'layers'} /><span>{e.text}</span></div>;
+    case 'notice': return <div className="note-row" data-src={src} role="status"><Icon name={e.icon ?? 'layers'} /><span className={e.live ? 'shine' : undefined}>{e.text}</span></div>;
     case 'interrupted': return <div className="note-row" data-src={src}><Icon name="stop" /><span>Interrupted</span></div>;
     case 'worked': return null;   // the duration heads the turn's work: see Turn
     case 'sub': return null;   // grouped: see Subagents
@@ -521,15 +521,22 @@ interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx
 /** One of your messages and its reply. A turn whose events did not change is not drawn again: a streaming reply
  *  redraws only itself. */
 const Group = memo(function Group({ user, reply, c, f, live, waiting, last, nextAt, since }: GroupProps) {
-  // notices after the reply (a settings change, a compaction) come after its actions: they aren't part of it
+  // notices after the reply (a settings change, a compaction) come after its actions: they aren't part of it. So does
+  // a compaction still running after a finished reply (/compact, or before a turn's first step): the reply stays as it
+  // was, the notice shimmers below it and then says how it ended, in the same place. One after a step is part of the turn.
   let end = reply.length;
-  if (!live) while (end > 0 && reply[end - 1].t === 'notice') end--;
-  const after = reply.slice(end);
-  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt, start: live ? since : undefined });   // a turn waiting on your answer is still open
+  while (end > 0 && (reply[end - 1].t === 'notice' || reply[end - 1].t === 'worked')) end--;
+  const tail = reply.slice(end);
+  const compacting = tail.some(e => e.t === 'notice' && e.live);
+  const apart = !live || (compacting && (end === 0 || !isStep(reply[end - 1])));
+  const after = apart ? tail.filter(e => e.t === 'notice') : [];
+  const own = apart ? [...reply.slice(0, end), ...tail.filter(e => e.t === 'worked')] : reply;
+  const running = live && !apart;
+  const body = Turn({ reply: own, c, f, live: running || waiting, since: user?.at, until: nextAt, start: running ? since : undefined });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
-  if (live && !streaming && !reply.some(isStep)) body.push(<Live key="live" since={since} />);
-  const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!live && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
+  if (running && !streaming && !reply.some(isStep)) body.push(<Live key="live" since={since} />);
+  const texts = own.filter((e): e is Ev<'text'> => e.t === 'text');
+  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');
