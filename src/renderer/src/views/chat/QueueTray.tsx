@@ -35,8 +35,8 @@ export interface QueueTrayProps {
   onResume(): void;
 }
 
-/** How much of the tray sits under the composer's top edge (.qtray's negative margin): a new tray grows from there. */
-const TUCK = 34;
+/** The tray with no rows (its border and padding, mostly tucked under the composer): a new tray grows from there. */
+const shell = (el: HTMLElement) => { const s = getComputedStyle(el); return parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom); };
 
 export function QueueTray(p: QueueTrayProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -73,7 +73,7 @@ export function QueueTray(p: QueueTrayProps) {
       animate(r, [{ opacity: 0 }, { opacity: 1 }], MOTION.base);
     }
     if (fresh && rows && p.cursor == null) rows.scrollTop = rows.scrollHeight;
-    const from = was.current || TUCK, to = el.offsetHeight;
+    const from = was.current || shell(el), to = el.offsetHeight;
     was.current = to;
     if (from !== to) animate(el, [{ height: `${from}px` }, { height: `${to}px` }], MOTION.base);
   }, [p.items, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
