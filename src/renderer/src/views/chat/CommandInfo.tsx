@@ -30,8 +30,9 @@ const when = (ms: number) => new Date(ms).toLocaleString([], new Date(ms).toDate
 /** Claude Code heads /context with "## Context Usage": the popup's own title says it already. */
 const body1 = (t: string, title: string) => t.replace(/^#{1,6} (.*)\n+/, (all, h: string) => (h.toLowerCase().startsWith(title.toLowerCase()) ? '' : all));
 
-/** A server's line in the list: its state, and how many tools it has or why it failed. */
-const mcpLine = (x: McpServer) => [MCP_STATE[x.state].label, x.tools.length ? `${x.tools.length} tool${x.tools.length === 1 ? '' : 's'}` : '', x.state === 'failed' && x.error ? x.error.split('\n')[0] : ''].filter(Boolean).join(' · ');
+/** A server's line in the list: only what differs from a healthy server. A connected one says how many tools it
+ *  has (its dot says the rest); any other says its state, in one word or two (the error is in its details). */
+const mcpLine = (x: McpServer) => (x.state === 'connected' ? (x.tools.length ? `${x.tools.length} tool${x.tools.length === 1 ? '' : 's'}` : '') : MCP_STATE[x.state].label);
 
 const MCP_ACTIONS: Record<McpAction, { key: string; icon: string; label: (x: McpServer) => string }> = {
   login: { key: 's', icon: 'external', label: () => 'Sign in' },
@@ -134,10 +135,10 @@ function CommandPopup({ thread, cmd, anchor, onClose }: { thread: string; cmd: s
         {got.error ? <div className="ci-note">{got.error}</div>
           : shown ? <McpDetails x={shown} busy={busy.has(shown.name)} />
           : servers?.length ? <ul className="ci-mcp" role="listbox" aria-label={title}>{servers.map((x, i) => (
-            <li key={x.name} role="option" aria-selected={i === cur} className={cx('mi', i === cur && 'sel')} onMouseMove={() => i !== cur && setCur(i)} onClick={() => setOpen(x.name)}>
+            <li key={x.name} role="option" aria-selected={i === cur} className={cx('mi', i === cur && 'sel', x.state === 'disabled' && 'dim')} onMouseMove={() => i !== cur && setCur(i)} onClick={() => setOpen(x.name)}>
               <McpDot x={x} busy={busy.has(x.name)} />
               <span className="mn">{x.name}</span>
-              <span className="mh">{busy.has(x.name) ? 'working…' : mcpLine(x)}</span>
+              <span className="mh">{busy.has(x.name) ? 'Working…' : mcpLine(x)}</span>
               <McpActions x={x} busy={busy.has(x.name)} act={act} />
               <Icon name="chev" className="mr" />
             </li>))}</ul>
@@ -179,7 +180,7 @@ function McpActions({ x, busy, act }: { x: McpServer; busy: boolean; act(x: McpS
 function McpDetails({ x, busy }: { x: McpServer; busy: boolean }) {
   return <>
     <dl className="ci-rows">
-      <div><dt>Status</dt><dd><McpDot x={x} busy={busy} />{busy ? 'working…' : MCP_STATE[x.state].label}</dd></div>
+      <div><dt>Status</dt><dd><McpDot x={x} busy={busy} />{busy ? 'Working…' : MCP_STATE[x.state].label}</dd></div>
       {x.source && <div><dt>Source</dt><dd>{x.source}</dd></div>}
       {x.target && <div><dt>{/^https?:/.test(x.target) ? 'URL' : 'Command'}</dt><dd className="mono">{x.target}</dd></div>}
       {x.error && <div><dt>Error</dt><dd className="err">{x.error}</dd></div>}
