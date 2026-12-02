@@ -293,6 +293,12 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         }
         return d.info(cmd);
       },
+      mcp: async (id, server, action) => {
+        const t = threads.get(id), d = driver(id);
+        if (!d.mcp) throw new Error("MCP servers can't be changed here");
+        if (t.harness === 'claude' && t.drive === 'term') throw new Error('The terminal is driving this thread. Take it back to change MCP servers from chat.');
+        return d.mcp(server, action);
+      },
       interrupt: id => driver(id).interrupt(),
       answer: (id, req, opt) => driver(id).answer(req, opt),
       drive: async (id, view) => {

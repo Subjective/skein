@@ -272,15 +272,22 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   (`review/start`, the uncommitted changes or the words after it), /init (a prompt to write AGENTS.md, shown as
   /init).
 - **Command answers** (owner, 2026-11-30): a command's answer never looks like a model reply. Info commands
-  (/status; Claude's /mcp, /context, /usage) open a popup over the composer, like the context popup, and leave
+  (/status, /mcp; Claude's /context, /usage) open a popup over the composer, like the context popup, and leave
   nothing in the transcript (Claude's history drops them too). Each is drawn from the harness's numbers, not its
   text: /context is the context ring's popup, a bar split by what fills it with a legend (like Cursor's); /usage
-  shows cost and time as rows and plan limits as bars (SDK usage call, else Claude Code's text); /mcp has a dot per
-  server's state; Codex's /status has its rate limits as bars. Commands that change the thread leave one muted
+  shows cost and time as rows and plan limits as bars (SDK usage call, else Claude Code's text); /mcp is a list of
+  servers, see below; Codex's /status has its rate limits as bars. Commands that change the thread leave one muted
   notice line and no message of yours: /compact ("Context compacted"), and a model, effort or permission change made
   with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
   the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's
   actions, not inside it. The kinds are in shared/commands COMMAND_KIND.
+- **/mcp** (owner, 2026-12-02): a list of the thread's MCP servers with a dot per state, asked again every second
+  while one is still connecting (a fresh Claude Code connects them after it starts). A server opens into its source,
+  command or URL, full error and tools. Only what the harness offers: Claude reconnects and turns servers on or off
+  (SDK reconnectMcpServer / toggleMcpServer; sign-in stays in the terminal's /mcp, the SDK has no call for it).
+  Codex lists them with mcpServerStatus/list, reloads with config/mcpServer/reload (a server then starts with the next
+  message), turns one off in the config.toml that sets it up (config/value/write) and signs in with
+  mcpServer/oauth/login on local threads. No per-tool switches: neither harness has an API for them.
 - **Compaction while it runs** (owner, 2026-12-02): a compaction (/compact, or the harness's own when the context
   fills) shows its notice at once, shimmering "Compacting context" like the Working line, and the same row then
   reads "Context compacted" (or why it failed). One that never finishes is dropped. A /compact started in Claude's

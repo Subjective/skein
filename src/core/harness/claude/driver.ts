@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
-import type { CanUseTool, FastModeDisabledReason, FastModeState, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, FastModeDisabledReason, FastModeState, McpServerStatus, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatSend } from '../../../shared/api';
 import { CLAUDE_FAST, EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
 import type { ApprovalRequest, BgTask, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
@@ -15,7 +15,7 @@ import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
 import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
-import { COMMAND_KIND, commandKind, type CommandInfo, type Tone } from '../../../shared/commands';
+import { COMMAND_KIND, commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
 import { exitOf, TaskList } from '../tasks';
@@ -136,9 +136,24 @@ export function usageInfo(u: UsageReply): CommandInfo {
   return { title: 'Usage', rows, ...(limits.length ? { limits } : {}) };
 }
 
-/** An MCP server's state as /mcp shows it (McpServerStatus.status), and its dot. */
-const MCP_STATE: Record<string, string> = { connected: 'connected', pending: 'connecting', failed: 'failed', 'needs-auth': 'needs auth', disabled: 'disabled' };
-const MCP_TONE: Record<string, Tone> = { connected: 'ok', pending: 'wait', failed: 'bad', 'needs-auth': 'warn', disabled: 'off' };
+/** Where a server is set up (McpServerStatus.scope / source), as Claude Code's /mcp groups them. */
+const MCP_SOURCE: Record<string, string> = { user: 'User', project: 'Project (.mcp.json)', local: 'Local', claudeai: 'claude.ai', plugin: 'Plugin', managed: 'Managed', enterprise: 'Managed', dynamic: 'Session', sdk: 'Skein', agent: 'Agent' };
+/** One server for /mcp, from Claude Code's own status (q.mcpServerStatus). It can be reconnected and turned on or
+ *  off through the SDK; signing in has no SDK call (Claude Code's /mcp in the terminal does it). */
+export function mcpServer(x: McpServerStatus): McpServer {
+  const c = x.config as { type?: string; url?: string; command?: string; args?: string[] } | undefined;
+  const state: McpState = x.status === 'pending' ? 'connecting' : x.status;
+  const src = x.source === 'plugin' ? 'plugin' : x.scope ?? x.source;
+  return {
+    name: x.name, state,
+    ...(src ? { source: MCP_SOURCE[src] ?? src } : {}),
+    ...(c?.url && c.type !== 'claudeai-proxy' ? { target: c.url } : c?.command ? { target: [c.command, ...(c.args ?? [])].join(' ') } : {}),
+    ...(x.error ? { error: x.error } : {}),
+    tools: (x.tools ?? []).map(t => ({ name: t.name, ...(t.description ? { description: t.description } : {}) })),
+    // a server waiting for sign-in only fails a reconnect ("Server status: needs-auth")
+    can: state === 'disabled' || state === 'needs-auth' ? ['toggle'] : ['reconnect', 'toggle'],
+  };
+}
 
 export class ClaudeDriver implements ChatDriver {
   private q: Query | null = null;
@@ -246,8 +261,7 @@ export class ClaudeDriver implements ChatDriver {
       // a fresh thread does), so a 'pending' one is still connecting and the popup asks again (`settling`)
       const list = (await ask(q.mcpServerStatus())) ?? [];
       return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.', ...(list.some(x => x.status === 'pending') ? { settling: true } : {}),
-        rows: list.map(x => [x.name, [MCP_STATE[x.status] ?? x.status, x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · '),
-          MCP_TONE[x.status]]) };
+        servers: list.map(mcpServer) };
     }
     if (name === 'status') {
       const t = this.t, a = await ask(q.accountInfo());
@@ -274,6 +288,19 @@ export class ClaudeDriver implements ChatDriver {
     this.inbox!.push({ type: 'user', message: { role: 'user', content: '/' + name }, parent_tool_use_id: null } as SDKUserMessage);
     try { return { title: 'Usage', text: await quiet.promise }; }
     finally { clearTimeout(timer); if (this.quiet === quiet) this.quiet = null; }
+  }
+
+  /** /mcp's actions: Claude Code reconnects a server or turns it on or off (kept per folder, as its own /mcp does). */
+  async mcp(server: string, action: McpAction): Promise<McpDone> {
+    await this.ensure();
+    const q = this.q!;
+    if (action === 'reconnect') await q.reconnectMcpServer(server);
+    else if (action === 'toggle') {
+      const now = (await q.mcpServerStatus()).find(x => x.name === server);
+      if (!now) throw new Error(`There's no MCP server called ${server}`);
+      await q.toggleMcpServer(server, now.status === 'disabled');
+    } else throw new Error('Sign in from the terminal view with /mcp: Claude Code has no other way to sign in yet');
+    return {};
   }
 
   // ---- the queue (ThreadMeta.queue) ----

@@ -3,7 +3,7 @@
 //   Codex: `codex app-server` over JSON-RPC (stdio, or over ssh), shared with the TUI through `codex --remote`.
 // This file is the seam; the adapters live in ./harness/ (createHarnesses in ./harness/index.ts).
 import type { ChatSend } from '../shared/api';
-import type { CommandInfo, HarnessCommands } from '../shared/commands';
+import type { CommandInfo, HarnessCommands, McpAction, McpDone } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
 import type { Harness, Machine, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
@@ -28,6 +28,8 @@ export interface ChatDriver {
   /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
    *  the transcript. */
   info?(cmd: string): Promise<CommandInfo>;
+  /** /mcp's actions on one server (McpServer.can). */
+  mcp?(server: string, action: McpAction): Promise<McpDone>;
   /** Background processes (ThreadMeta.tasks): stop one, clear an ended one, read the end of its output. A harness
    *  without them leaves these out. */
   stopTask?(id: string): Promise<void>;
