@@ -126,10 +126,8 @@ export function fixError(th: ThreadMeta, e: Ev<'error'>, signIn: () => void) {
 }
 
 /** The status line at the end of a running turn. */
-function Live({ since, text }: { since: number; text?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
-  return <div className="live" role="status"><Spinner /><span>{text || 'Working'}</span><span className="dim">{dur(Date.now() - since)}</span></div>;
+function Live({ since, text, timed = true }: { since: number; text?: string; timed?: boolean }) {
+  return <div className="live" role="status"><Spinner /><span>{text || 'Working'}</span>{timed && <span className="dim"><Ticking since={since} /></span>}</div>;
 }
 
 type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'>;
@@ -529,7 +527,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   const after = reply.slice(end);
   const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt, start: live ? since : undefined });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
-  if (live && !streaming) body.push(<Live key="live" since={since} />);
+  if (live && !streaming) body.push(<Live key="live" since={since} timed={!reply.some(isStep)} />);   // once the turn has a header, the time is there
   const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');
   if (!live && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);

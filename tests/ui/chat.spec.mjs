@@ -60,6 +60,7 @@ await test('turn: a running turn\'s header counts how long it has worked', async
   await h.waitFor();
   assert.match(await h.textContent(), /^Working for \d+s$/);
   assert.equal(await h.evaluate(e => e.classList.contains('shine')), true, 'shimmers');
+  assert.equal(await p.locator('.pane.focus .live .dim').count(), 0, 'the bottom line leaves the time to the header');
 });
 
 await test('/ menu: lists commands, filters, picks one in place', async p => {
