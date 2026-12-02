@@ -71,6 +71,18 @@ await test('send: the Thinking line has no time; the Working header counts from 
   await p.locator('.pane.focus .keep.on .shine').waitFor({ state: 'detached', timeout: 15000 });
 });
 
+await test('steps: a running step\'s spinner takes the same room as the icon it ends with, so its words don\'t move', async p => {
+  await openChat(p, 'Refactor queue worker');
+  await p.evaluate(() => document.querySelectorAll('.pane.focus details.turn, .pane.focus details.run').forEach(d => { d.open = true; })); await settle(p, 300);
+  // where each row's words start, from the row's left edge: a spinner row and an icon row side by side in the same run
+  const starts = await p.evaluate(() => [...document.querySelectorAll('.pane.focus .run .fold-b :is(summary, .sum)')].map(s => {
+    const v = s.querySelector('.v'); return { spin: !!s.querySelector(':scope > .spin'), x: Math.round((v.getBoundingClientRect().left - s.getBoundingClientRect().left) * 10) / 10 };
+  }));
+  const spin = starts.filter(s => s.spin), done = starts.filter(s => !s.spin);
+  assert.ok(spin.length && done.length, JSON.stringify(starts));
+  assert.equal(new Set(starts.map(s => s.x)).size, 1, `the words start in one place (${JSON.stringify(starts)})`);
+});
+
 await test('turn: a running turn\'s header counts how long it has worked', async p => {
   await openChat(p, 'Refactor queue worker');
   const h = p.locator('.pane.focus .keep.on .tool.turn > summary .v').last();
