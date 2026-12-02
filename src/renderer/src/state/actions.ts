@@ -54,7 +54,8 @@ const ctxOf = (t: Tab, w: Workspace = ws()): { machine: string; dir: string } =>
   return { machine: t.machine || w.machine, dir: t.dir || w.dir };
 };
 export const launcherFor = (from?: Tab, w: Workspace = ws()) => mkTab('new', from ? ctxOf(from, w) : { machine: w.machine, dir: w.dir });
-export const shellFor = (from?: Tab) => mkTab('shell', from ? ctxOf(from) : { machine: ws().machine, dir: ws().dir });
+/** A shell in the tab's folder; opened from a thread (or its tool tab) it keeps the thread, as tool tabs do. */
+export const shellFor = (from?: Tab) => mkTab('shell', from ? { ...ctxOf(from), thread: from.thread } : { machine: ws().machine, dir: ws().dir });
 
 export function addTab(p: Pane, t: Tab) { p.tabs.push(t); p.active = t.id; ws().focus = p.id; }
 

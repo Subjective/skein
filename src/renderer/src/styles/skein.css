@@ -204,6 +204,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .tab svg.i { width: 14px; height: 14px; }
 .tab svg.i-host { width: 11px; height: 11px; color: var(--fg-3); margin-left: -2px; }
 .tab .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .t .th { margin-left: 6px; color: var(--fg-3); font-size: .92em; }   /* a same-named file's folder */
 .thread-state { display: inline-flex; flex: none; color: var(--fg-2); }
 .thread-state svg.i { width: 14px; height: 14px; }
 .tab .spin, .tab .dot { margin-left: 1px; }

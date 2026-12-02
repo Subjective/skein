@@ -326,11 +326,11 @@ test('on a Mac, cmd-shift-a opens the pane dropdown from the chat and the compos
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, 'Meta+Shift+a');
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
   await keys(p, 'Escape');
   await p.locator('.pane.focus .comp').click(); await keys(p, 'Meta+Shift+a');
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   await keys(p, 'Escape');
   const shown = () => p.locator('#side').evaluate(e => e.getBoundingClientRect().width > 40);
   assert.ok(await shown());
@@ -338,18 +338,131 @@ test('on a Mac, cmd-shift-a opens the pane dropdown from the chat and the compos
   await keys(p, 'Meta+b'); await settle(p, 400); assert.ok(await shown(), 'and shows it again');
 }, { os: 'mac' });
 
-test('pane search: mod-shift-a drops from the pane chevron with the thread, tabs and pane groups', async p => {
+test('pane search: mod-shift-a drops from the pane chevron with tabs, side chats, subagents and tools; the rest by typing', async p => {
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   await keys(p, `${mod}+Shift+a`);
-  await p.locator('.menu', { hasText: 'Pane' }).waitFor();
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
   assert.equal(await p.locator('.scrim').count(), 0, 'not modal');
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
-  const list = await p.locator('.menu').innerText();
-  for (const a of ['side chat', 'subagent', 'Tabs', 'Changes', 'Shell', 'Split right', 'Close pane']) assert.match(list, new RegExp(a));
+  assert.deepEqual(await p.locator('.menu .mi.head').allInnerTexts(), ['Tabs', 'Side chats', 'Subagents', 'Open'], 'no Pane group until you type');
+  // the thread is listed once, as the current tab, with the check and no status beside it
+  const curRow = p.locator('.menu .mi:not(.head)', { hasText: 'Fix session-restore race' });
+  assert.equal(await curRow.count(), 1);
+  assert.equal(await curRow.locator('.spin').count(), 0);
+  // the section says side chat or subagent: no hint text; running subagents first
+  const chat = p.locator('.menu .mi', { hasText: 'Why not a mutex here?' });
+  assert.equal(await chat.locator('.mh').count() ? (await chat.locator('.mh').innerText()).trim() : '', '');
+  const rows = await p.locator('.menu .mi').allInnerTexts();
+  assert.deepEqual(rows.slice(rows.indexOf('Subagents') + 1, rows.indexOf('Open')), ['Test runner', 'Explore', 'Review']);
+  for (const a of ['side chat', 'subagent', 'Split right', 'Close pane']) assert.doesNotMatch(await p.locator('.menu').innerText(), new RegExp(a));
+  // Changes opens beside; from this pane it stays under Open, once, and picking it again goes to that tab
+  await p.keyboard.type('changes'); await keys(p, 'Enter'); await settle(p, 300);
+  const n = await panes(p);
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  const r2 = await p.locator('.menu .mi').allInnerTexts();
+  assert.equal(r2.filter(r => r === 'Changes').length, 1);
+  assert.ok(r2.indexOf('Changes') > r2.indexOf('Open'));
+  // typing finds the other panes' tabs and the pane actions
+  await p.keyboard.type('c');
+  assert.match(await p.locator('.menu').innerText(), /Other panes/);
+  await keys(p, 'Backspace');
   await p.keyboard.type('split right');
+  assert.match(await p.locator('.menu').innerText(), /Pane/);
   await keys(p, 'Enter');
-  assert.equal(await panes(p), 2);
+  assert.equal(await panes(p), n + 1);
+});
+
+test('pane search: past four side chats the rest fold into "N more"; enter or l unfolds, typing searches them all', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await p.evaluate(async () => {
+    const { S, api } = window.__skein; const th = S.threads.find(t => t.title === 'Fix session-restore race');
+    for (const title of ['Side one', 'Side two', 'Side three', 'Side four', 'Side five']) {
+      const sc = await api.threads.create({ harness: th.harness, machine: th.machine, dir: th.dir, view: 'chat', side: true, parent: { id: th.id } });
+      await api.threads.update(sc.id, { title, named: true }); await new Promise(r => setTimeout(r, 5));
+    }
+  });
+  await settle(p, 300);
+  const sides = async () => { const r = await p.locator('.menu .mi').allInnerTexts(); return r.slice(r.indexOf('Side chats') + 1, r.indexOf('Subagents')); };
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  let l = await sides();
+  assert.equal(l.length, 5); assert.equal(l[4], '2 more');
+  // NORMAL, onto "2 more", l unfolds in place
+  await keys(p, 'Escape');
+  for (let i = 0; i < 5; i++) await keys(p, 'j');
+  assert.equal((await p.locator('.menu .mi.sel').innerText()).trim(), '2 more');
+  await keys(p, 'l'); await settle(p, 200);
+  l = await sides();
+  assert.equal(l.length, 6); assert.ok(!l.includes('2 more'));
+  await keys(p, 'Escape'); await keys(p, 'Escape');
+  // typing searches the folded ones too
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  await p.keyboard.type('side');
+  assert.equal((await p.locator('.menu .mi').allInnerTexts()).filter(x => /^Side (one|two|three|four|five)$/.test(x)).length, 5);
+});
+
+test('pane search: popped-up side chats and subagents keep their groups with the popup mark; docked ones are tabs', async p => {
+  const home = async () => { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').first().waitFor(); };
+  const drop = async () => { await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Review' }).waitFor(); return p.locator('.menu .mi').allInnerTexts(); };
+  await home();
+  for (const name of ['Explore', 'Why not a mutex here?']) { await drop(); await p.locator('.menu .mi', { hasText: name }).click(); await settle(p, 400); }
+  // from the side chat popup: it has the check, Explore the popup mark, Review (closed) nothing
+  let rows = await drop();
+  const at = n => rows.findIndex(r => r.startsWith(n));
+  assert.ok(at('Why not a mutex here?') > rows.indexOf('Side chats') && at('Explore') > rows.indexOf('Subagents'), 'popups are not tabs');
+  for (const n of ['Explore', 'Why not a mutex here?']) assert.equal(rows.filter(r => r.startsWith(n)).length, 1, n);
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Why not a mutex here?' }).locator('.i-check').count(), 1, 'current');
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Explore' }).locator('.mr .i-popout').count(), 1, 'popup mark');
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Review' }).locator('.mr svg').count(), 0, 'closed: no mark');
+  await keys(p, 'Escape');
+  // docked, the side chat is a tab of this pane: listed under Tabs and no longer under Side chats
+  const pop = p.locator('section.peek', { has: p.locator('.tb .pt', { hasText: 'Why not a mutex here?' }) }).locator('.tb [aria-label="Close"]');
+  await pop.click({ modifiers: ['Alt'] }); await settle(p, 400);
+  await home();
+  rows = await drop();
+  const i = rows.findIndex(r => r.startsWith('Why not a mutex here?'));
+  assert.ok(i > rows.indexOf('Tabs') && (rows.indexOf('Side chats') < 0 || i < rows.indexOf('Side chats')), JSON.stringify(rows));
+  assert.equal(rows.filter(r => r.startsWith('Why not a mutex here?')).length, 1);
+});
+
+test('pane search: a shell opened from the thread keeps it; its dropdown shows the thread', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').first().waitFor();
+  await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  await p.locator('.menu .mi', { hasText: /^Shell$/ }).click(); await settle(p, 300);
+  await p.locator('.pane.focus .term-host').waitFor();
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
+  assert.equal(await p.locator('.menu .mi.sel', { hasText: /zsh|bash|PowerShell/ }).count(), 1, 'the shell is the current tab');
+});
+
+test('duplicate tabs: a second shell is numbered; the new-tab page goes to the folder\'s open Changes', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  for (let n = 0; n < 2; n++) { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').waitFor(); await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.locator('.menu .mi', { hasText: /^Shell$/ }).click(); await settle(p, 300); }
+  const names = (await p.locator('.pane.focus .tab .t').allInnerTexts()).filter(t => /^(zsh|bash|PowerShell)/.test(t));
+  assert.equal(names.length, 2, JSON.stringify(await p.locator('.tab .t').allInnerTexts())); assert.equal(names[1], names[0] + ' 2');
+  // Changes opens beside; a new tab in this pane asked for Changes goes there and closes
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').waitFor();
+  await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.keyboard.type('changes'); await keys(p, 'Enter'); await settle(p, 300);
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').waitFor();
+  await p.locator('.pane.focus [aria-label="New tab"]').click();
+  await p.locator('.pane.focus .newp').waitFor();
+  await p.locator('.pane.focus .newp button.card', { hasText: 'Changes' }).click(); await settle(p, 300);
+  assert.equal(await p.locator('.tab', { hasText: 'Changes' }).count(), 1, 'one Changes');
+  assert.equal(await p.locator('.tab', { hasText: 'Changes' }).evaluate(e => e.closest('.pane').classList.contains('focus')), true, 'and it is in front');
+  assert.equal(await p.locator('.newp').count(), 0, 'the new tab closed');
+  // a browser is one more page, like a shell: Browser stays under Open and each pick adds one
+  for (let n = 0; n < 2; n++) { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').first().waitFor(); await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.locator('.menu .mi', { hasText: /^Browser$/ }).click(); await settle(p, 300); }
+  assert.equal(await p.locator('.tab .i-globe').count(), 2, 'two browser tabs');
 });
 
 test('machines popover: machines with marks, picking one opens a new thread there', async p => {

@@ -224,7 +224,8 @@ export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; s
     const e = cache.get(t.id);
     if (!e || spec.run.kind !== 'shell') return;
     e.onEnter = () => { for (const ms of [1200, 3500]) setTimeout(() => { if (t.kind === 'shell') detect(t, e); }, ms); };
-    e.onTitle = title => { if (CLAUDE_TITLE.test(title)) detect(t, e, 'claude'); };
+    // the title the shell gives its terminal names the tab (what it runs); the tab bar reads it through tabMeta
+    e.onTitle = title => { if (CLAUDE_TITLE.test(title)) { detect(t, e, 'claude'); return; } if (t.kind === 'shell' && t.title !== title) update(() => { t.title = title; }); };
   }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const e = cache.get(t.id);
   return (
