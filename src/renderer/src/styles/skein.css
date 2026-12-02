@@ -1134,8 +1134,6 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .appr .ah .dim { font-weight: 400; font-size: 12px; }
 
 /* G8 */
-.edit-note { display: flex; align-items: center; gap: 7px; padding: 6px 14px 0; font-size: 12px; color: var(--fg-3); }
-.edit-note svg.i { width: 13px; height: 13px; }
 
 /* G9: errors and interruptions in the chat view */
 .note-row { display: flex; align-items: center; gap: 8px; color: var(--fg-3); font-size: 13px; }
