@@ -70,6 +70,14 @@ export function endsTurn(harness: ThreadMeta['harness'], lines: Rec[]): boolean 
     : l.type === 'event_msg' && /^(task_complete|turn_complete)$/.test(String(((l.payload ?? {}) as Rec).type)));
 }
 
+/** Is this line part of the conversation (a message, a tool call or result, a turn event)? A harness also writes
+ *  bookkeeping lines that no turn is behind: Claude Code's mode, cost-state and last-prompt as any process of it exits
+ *  (Skein closing its own terminal, or its chat process), queue-operation, titles; Codex's session_meta and
+ *  turn_context. Only conversation lines say that someone is using the thread. */
+export function turnLine(harness: ThreadMeta['harness'], l: Rec): boolean {
+  return harness === 'claude' ? l.type === 'user' || l.type === 'assistant' || l.type === 'system' : l.type === 'event_msg' || l.type === 'response_item';
+}
+
 export interface FollowHost {
   machine(id: string): Machine;
   thread(id: string): ThreadMeta | undefined;
@@ -243,7 +251,8 @@ export class Follower {
       if (owner !== 'driver' && this.snap.get(e.id) !== j) this.host.event(this.id, e, this.snap.has(e.id));
     }
     this.snap = next;
-    if (owner || !fresh.length) return;
+    // bookkeeping alone (a process exiting writes some) is nobody using the thread
+    if (owner || !fresh.some(l => turnLine(t.harness, l))) return;
     const state = this.state();
     this.host.activity(this.id, { state, ended: state === 'idle' && endsTurn(t.harness, fresh) });
     if (this.stale) clearTimeout(this.stale);
@@ -258,9 +267,11 @@ export class Follower {
     return s === 'running' && this.lastWrite && this.now() - this.lastWrite > STALE_MS ? 'idle' : s;
   }
 
-  /** Seconds since the transcript's last entry was written, from its own timestamps (for a first look). */
+  /** ms since the transcript's last conversation entry was written, from its own timestamps (for a first look). */
   lastEntryAge(): number {
+    const h = this.t?.harness ?? 'claude';
     for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (!turnLine(h, this.entries[i])) continue;
       const at = Date.parse(String(this.entries[i].timestamp ?? ''));
       if (!Number.isNaN(at)) return this.now() - at;
     }

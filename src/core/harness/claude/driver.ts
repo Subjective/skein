@@ -520,6 +520,8 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private onMessage(m: SDKMessage) {
+    // between turns the process still talks (a background process ended): what it writes now is this driver's
+    if (!this.running) this.host.own?.(this.id);
     // a background process ended while no turn ran: Claude Code starts a turn by itself to tell the model, which
     // works like any other (the Working line, its time)
     if ((m.type === 'stream_event' || m.type === 'assistant') && !m.parent_tool_use_id && !this.running && !this.quietSent && !this.closing) this.startTurn('auto-' + randomUUID());
