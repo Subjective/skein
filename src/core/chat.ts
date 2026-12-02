@@ -5,7 +5,7 @@
 import type { ChatSend } from '../shared/api';
 import type { CommandInfo, HarnessCommands } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
-import type { Harness, Machine, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
+import type { Harness, Machine, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
 
 export interface ChatDriver {
@@ -18,12 +18,24 @@ export interface ChatDriver {
    *  next turn), drop or rewrite one, reorder them, or start the next after a stop paused it. */
   steerQueued(id: string): Promise<void>;
   dropQueued(id: string): Promise<void>;
-  editQueued(id: string, text: string): Promise<void>;
+  /** New text, and new images when given (else it keeps its own). */
+  editQueued(id: string, text: string, images?: string[]): Promise<void>;
   orderQueue(ids: string[]): Promise<void>;
   resumeQueue(): Promise<void>;
+  /** Hold one while it is being edited (null lets it go): it is never sent while held, and when it reaches the head
+   *  the queue waits for it. */
+  holdQueued(id: string | null): Promise<void>;
   /** An info command (shared/commands COMMAND_KIND): its answer, for the popup over the composer. Nothing goes in
    *  the transcript. */
   info?(cmd: string): Promise<CommandInfo>;
+  /** Background processes (ThreadMeta.tasks): stop one, clear an ended one, read the end of its output. A harness
+   *  without them leaves these out. */
+  stopTask?(id: string): Promise<void>;
+  dismissTask?(id: string): Promise<void>;
+  taskOutput?(id: string): Promise<TaskOutput>;
+  /** The thread's permission mode changed (ThreadMeta.perm): switch the live session to it now, in a running turn
+   *  too, where the harness can. */
+  modeChanged?(): Promise<void>;
   /** The chat view opened a thread with no context count yet: load what the harness reports before a turn. Says
    *  nothing in the chat when the harness can't be reached. */
   open?(): Promise<void>;
@@ -37,6 +49,8 @@ export interface ChatHost {
   /** The driver's process is closing (on) or has closed (off). Claude Code writes its last lines to the transcript
    *  as it exits: those are the driver's own, not another writer's. */
   closing?(id: string, on: boolean): void;
+  /** Take these events out of the chat: the thread was rewound before them (edit and resend, retry). */
+  drop?(thread: string, ids: string[]): void;
 }
 
 export interface Harnesses {
@@ -71,7 +85,7 @@ export const unimplemented: Harnesses = {
     interrupt: async () => {},
     answer: async () => {},
     release: async () => {},
-    steerQueued: async () => {}, dropQueued: async () => {}, editQueued: async () => {}, orderQueue: async () => {}, resumeQueue: async () => {},
+    steerQueued: async () => {}, dropQueued: async () => {}, editQueued: async () => {}, orderQueue: async () => {}, resumeQueue: async () => {}, holdQueued: async () => {},
   }),
 };
 

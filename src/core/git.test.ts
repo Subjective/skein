@@ -38,7 +38,13 @@ describe('git backend', () => {
       expect(r?.branch).toMatch(/^skein\/[0-9a-f]{6}$/);
       expect(sh('branch', '--show-current').trim()).toBe('main');   // the folder itself stays where it was
       sh('worktree', 'remove', '--force', join(at, '..'));
-      await expect(git.addWorktree(local, tmpdir())).rejects.toThrow(/Not a git repository/);
+      // nothing to branch from: outside a repository, or before its first commit, the thread starts in the folder
+      const plain = mkdtempSync(join(tmpdir(), 'skein-plain-'));
+      try {
+        expect(await git.addWorktree(local, plain)).toBe(plain);
+        execFileSync('git', ['init', '-q'], { cwd: plain });
+        expect(await git.addWorktree(local, plain)).toBe(plain);
+      } finally { rmSync(plain, { recursive: true, force: true }); }
     } finally { Object.assign(process.env, was); rmSync(home, { recursive: true, force: true }); }
   });
 

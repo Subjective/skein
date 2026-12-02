@@ -25,7 +25,7 @@ import { registerHooks } from './hooks';
 import { openCommit, type CommitAction } from './CommitDialog';
 import { baseName, langOf, tokenize, type HlState } from './highlight';
 import { openFile, splitKey } from './open';
-import { ctxOf, refreshNow, turnFor, useRepo, viewState } from './repo';
+import { ctxOf, lastTurn, refreshNow, turnAsks, turnAt, turnFor, useRepo, viewState, type TurnPin } from './repo';
 import { halfPage, nativeTarget, useSideTree, useSurface } from './surface';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
 
@@ -66,6 +66,8 @@ interface View {
   vmode: 'n' | 'V' | 'v';
   g: boolean;
   lastUndo: { undo: RevertUndo; name: string } | null;
+  /** the turn a reply's View changes picked; picking a scope here lets it go */
+  pin?: TurnPin;
   flash?: string;
   /** a count typed before a motion (5j, 3}) */
   count: Count;
@@ -104,7 +106,11 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   });
   const body = useRef<HTMLDivElement>(null);
   const tq = useRef<VimFieldHandle>(null);
-  const turn = repo ? turnFor(t, ctx.machine, repo.root) : undefined;
+  const ask = turnAsks.get(t.id);
+  if (ask) { turnAsks.delete(t.id); v.scope = 'turn'; v.range = null; v.pin = ask; v.cur = 0; v.anchor = null; }
+  const latest = repo ? turnFor(t, ctx.machine, repo.root) : undefined;
+  const turn = repo && v.pin ? turnAt(v.pin, ctx.machine, repo.root) : latest;
+  const earlier = !!v.pin && !!turn && !!repo && lastTurn(v.pin.thread, ctx.machine, repo.root) !== turn;
   const side = useSideTree(v);
 
   const spec = (s: DiffScope = v.scope): ScopeSpec | null => {
@@ -232,7 +238,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const pickScope = (anchor = anchorOf('[data-k=scope]')) => {
     const items: MenuItem<DiffScope>[] = [
       ...SCOPES.map(x => {
-        const c = v.counts[x.k], none = x.k === 'turn' && !turn;
+        const c = v.counts[x.k], none = x.k === 'turn' && !latest;
         return { label: x.label, icon: <Icon name={x.icon} />, on: v.scope === x.k, dis: none, hint: none ? 'None yet' : '', right: c ? <Nums add={c.add} del={c.del} small /> : undefined, data: x.k };
       }),
       { label: 'Commits', icon: <Icon name="branch" />, on: v.scope === 'commits', right: <Icon name="chev" />, data: 'commits' as DiffScope, dis: !v.commits.length, hint: v.commits.length ? '' : 'None yet' },
@@ -255,7 +261,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
       menuEl?.addEventListener('mouseover', ev => { const m = (ev.target as HTMLElement).closest('.mi'); if (m?.textContent?.trim().startsWith('Commits')) openFly(); });
     });
   };
-  const setScope = (s: DiffScope) => { if (v.scope === s) return; v.scope = s; if (s !== 'commits') v.range = null; v.cur = 0; v.anchor = null; update(); };
+  const setScope = (s: DiffScope) => { if (v.scope === s && !v.pin) return; v.pin = undefined; v.scope = s; if (s !== 'commits') v.range = null; v.cur = 0; v.anchor = null; update(); };
   const pickBranch = (anchor = anchorOf('[data-k=branch]')) => { if (repo) void openBranches({ machine: ctx.machine, dir: ctx.dir, anchor, done: refresh }); };
   const trunk = isTrunk(repo);
   const total = v.counts.uncommitted;
@@ -414,7 +420,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
 
   // ---------- render ----------
   const counts = v.counts[v.scope] || (v.files ? { files: files.length, add: files.reduce((a, f) => a + f.add, 0), del: files.reduce((a, f) => a + f.del, 0) } : undefined);
-  const scopeLabel = v.scope === 'commits' ? rangeLabel(v) : SCOPES.find(x => x.k === v.scope)!.label;
+  const scopeLabel = v.scope === 'commits' ? rangeLabel(v) : v.scope === 'turn' && earlier ? 'Earlier agent turn' : SCOPES.find(x => x.k === v.scope)!.label;
   const sel = v.vmode === 'V' && v.anchor != null ? [Math.min(v.anchor, v.cur), Math.max(v.anchor, v.cur)] : null;
   const findRe = searchRe(v.find);
   /** The search's matches in a diff line; the one under the cursor is `now`. */
@@ -451,7 +457,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
         <div className="tool-b" data-read ref={body} onMouseUp={mouseUp} role="region" aria-label="Diff">
           {v.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{v.err}</span></div>
             : !v.files ? <div className="r-empty"><Spinner label="Loading changes" /></div>
-            : !files.length ? <div className="r-empty"><Icon name="diff" size="xl" /><span>{v.scope === 'staged' ? 'Nothing staged yet' : v.scope === 'turn' && !turn ? 'No agent turn yet' : 'No changes'}</span></div>
+            : !files.length ? <div className="r-empty"><Icon name="diff" size="xl" /><span>{v.scope === 'staged' ? 'Nothing staged yet' : v.scope === 'turn' && !turn ? (v.pin ? 'No snapshot of that turn' : 'No agent turn yet') : 'No changes'}</span></div>
             : files.map(f => {
               const start = fileRow(f.path), open = isOpen(f), rs: { r: Row; i: number }[] = [];
               for (let i = start + 1; i < rows.length && rows[i].k !== 'file'; i++) rs.push({ r: rows[i], i });

@@ -25,6 +25,8 @@ import { discardUpload, pasteClipboard, pasteImage, uploadCause, uploads } from 
 import { OS } from '../../input/platform';
 import { Button, cx, Icon } from '../../ui/primitives';
 import { isReading, readerKey } from './scrollback';
+import { mouseGate, type MouseGate } from './mouse';
+import { closesOnExit } from './exit';
 
 export interface TermEntry {
   term: Terminal;
@@ -41,6 +43,10 @@ export interface TermEntry {
   onEnter?: () => void;
   /** Closed for a handoff to chat: start again from the view's current spec, without first-launch arguments. */
   resume?: boolean;
+  /** When its program started (Date.now()). */
+  started?: number;
+  /** Paces wheel and hover reports to the program (mouse.ts). */
+  mouse: MouseGate;
 }
 const cache = new Map<string, TermEntry>();
 export const termOf = (tabId: string) => cache.get(tabId);
@@ -61,7 +67,7 @@ const byPty = new Map<string, TermEntry>();
 function wire() {
   if (wired) return; wired = true;
   api.on(e => {
-    if (e.type === 'pty.data') byPty.get(e.id)?.term.write(e.data);
+    if (e.type === 'pty.data') { const t = byPty.get(e.id); if (t) { t.term.write(e.data); t.mouse.output(); } }
     if (e.type === 'pty.exit') {
       const t = byPty.get(e.id); if (!t) return;
       t.ptyId = null; byPty.delete(e.id);
@@ -87,7 +93,8 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_e, url) => void api.app.openExternal(url)));
   term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: true }));
-  t = { term, fit, el, ptyId: null, exited: undefined, spec, onExit };
+  const mouse = mouseGate(d => { if (entry.ptyId) api.pty.write(entry.ptyId, d); });
+  t = { term, fit, el, ptyId: null, exited: undefined, spec, onExit, mouse };
   cache.set(tabId, t);
   const entry = t;
   // Keys: the window-level dispatcher runs first in the capture phase (rule 11); xterm only sees what it let through.
@@ -100,7 +107,7 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
     if (k === 'ctrl-shift-v' || (OS === 'win' && k === 'ctrl-v')) { e.preventDefault(); void pasteClipboard(tabId, entry); return false; }
     return true;
   });
-  term.onData(d => { if (entry.ptyId) api.pty.write(entry.ptyId, d); if (d.includes('\r')) entry.onEnter?.(); });
+  term.onData(d => { if (mouse.input(d)) return; if (entry.ptyId) api.pty.write(entry.ptyId, d); if (d.includes('\r')) entry.onEnter?.(); });
   term.onTitleChange(title => entry.onTitle?.(title));
   term.onBell(() => entry.onAttention?.(''));
   // OSC 9 (iTerm2 / Windows Terminal) and OSC 777;notify (rxvt): desktop notifications from the TUI
@@ -113,7 +120,7 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
 
 export async function startPty(t: TermEntry) {
   if (t.ptyId) return;
-  t.exited = undefined;
+  t.exited = undefined; t.started = Date.now();
   try {
     t.ptyId = await api.pty.spawn({ ...t.spec, cols: t.term.cols, rows: t.term.rows });
     byPty.set(t.ptyId, t);
@@ -142,7 +149,7 @@ export function detachThread(thread: string): (at: { machine: string; cwd: strin
 export function disposeTerm(tabId: string) {
   const t = cache.get(tabId); if (!t) return;
   if (t.ptyId) { api.pty.kill(t.ptyId); byPty.delete(t.ptyId); }
-  t.term.dispose(); cache.delete(tabId);
+  t.mouse.dispose(); t.term.dispose(); cache.delete(tabId);
 }
 
 /** Mount a cached terminal into this component; register the tab's TERMINAL surface while focused. */
@@ -208,7 +215,11 @@ function detect(tab: Tab, e: TermEntry, seen?: Harness) {
 }
 
 export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; spec: PtySpec }) {
-  const host = useTerminal(t, focused, spec);
+  // the shell ended: its tab closes (and its pane with its last tab), unless it failed as it started
+  const host = useTerminal(t, focused, spec, code => {
+    const e = cache.get(t.id);
+    if (e && closesOnExit(code, Date.now() - (e.started ?? 0), !!machine(spec.machine)?.ssh)) A.closeExitedShell(t.id);
+  });
   useEffect(() => {
     const e = cache.get(t.id);
     if (!e || spec.run.kind !== 'shell') return;
@@ -219,7 +230,7 @@ export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; s
   return (
     <div className="term-wrap">
       <div className="term-host" ref={host} onMouseDown={() => setTimeout(() => cache.get(t.id)?.term.focus(), 0)} />
-      <LinkNote machine={machine(t.machine || 'local')} variant="term" />
+      <LinkNote machine={machine(t.machine || 'local')} />
       <UploadCard tabId={t.id} focused={focused} />
       {e && e.exited !== undefined && e.exited !== -1 && (
         <KbRow tabId={t.id} focused={focused} className="t-exit"><span>Process exited{e.exited ? ` with code ${e.exited}` : ''}</span><span className="sp" /><Button small variant="primary" onClick={() => { e.term.reset(); void startPty(e); update(); }}>Restart</Button></KbRow>

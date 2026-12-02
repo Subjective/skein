@@ -664,6 +664,36 @@ await test('file: the project tree toggles beside the file and opens another fil
   assert.equal(await F(p).locator('.ctree').count(), 0);
 });
 
+// Josh, 2026-12-01: pressing the scope chip again did not close its menu, nor did a click elsewhere. A press inside
+// Changes re-renders the app before it reaches the document, which used to drop the menu's outside-click listener.
+for (const [name, trigger] of [
+  ['scope', p => C(p).locator('[data-k=scope]')],
+  ['branch', p => C(p).locator('[data-k=branch]')],
+  ['commit', p => C(p).getByRole('button', { name: 'More commit actions' })],
+]) {
+  await test(`changes: the ${name} menu closes on its button, a click elsewhere and esc`, async p => {
+    await openChanges(p);
+    const open = async () => { await trigger(p).click(); await p.locator('.menu').first().waitFor(); assert.equal(await trigger(p).getAttribute('aria-expanded'), 'true'); };
+    const shut = async why => { await settle(p, 150); assert.equal(await p.locator('.menu').count(), 0, why); };
+    // a spot away from the menu: low in the pane's diff, or low in the sidebar
+    const at = async sel => { const b = await p.locator(sel).first().boundingBox(); await p.mouse.click(b.x + b.width - 40, b.y + b.height - 40); };
+    await open();
+    await trigger(p).click();
+    await shut('pressing its button again');
+    await open();
+    await at('.pane.focus .changes .cbody, .pane.focus .changes');
+    await shut('a click in the diff');
+    await open();
+    await at('#side');
+    await shut('a click in the sidebar');
+    await open();
+    // a menu with a search field opens typing in it: the first esc leaves the field, the next closes the menu
+    await p.keyboard.press('Escape');
+    if (await p.locator('.menu input').count()) await p.keyboard.press('Escape');
+    await shut('esc');
+  });
+}
+
 // ---------- scopes, panes and terminals: mockup parity ----------
 
 await test('changes: All changes lists the branch\'s files and offers no revert', async p => {
@@ -1228,7 +1258,7 @@ await test('file menu: Cursor\'s actions Skein has, in its order; discard only w
   await fileMenu(p).waitFor();
   const [reveal, ...rest] = await rows(p);
   assert.match(reveal, /^Reveal in (Finder|File Explorer)$|^Show in folder$/);
-  assert.deepEqual(rest, ['Copy relative path', 'Copy remote URL', 'Diff view', 'Line numbers', 'Word wrap']);
+  assert.deepEqual(rest, ['Copy contents', 'Copy relative path', 'Copy remote URL', 'Diff view', 'Line numbers', 'Word wrap']);
   assert.equal(await fileMenu(p).locator('.mx:has(.msep)').count(), 2, 'rules between the groups');
   await p.keyboard.press('Escape');
   await fileMenu(p).waitFor({ state: 'detached' });
@@ -1308,6 +1338,14 @@ await test('file menu: reveal, copy relative path and copy remote URL', async p 
   await more(p).click();
   await fileMenu(p).getByText('Copy relative path').click();
   await p.waitForFunction(() => /Copied package\.json/.test(document.querySelector('.toast')?.textContent || ''));
+  // Copy contents: the text as shown, unsaved edits included
+  await keys(p, 'i');
+  await p.keyboard.type('x');
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+  await more(p).click();
+  await fileMenu(p).getByText('Copy contents').click();
+  await p.waitForFunction(() => /Copied the contents of package\.json/.test(document.querySelector('.toast')?.textContent || ''));
+  assert.match(await p.evaluate(async () => (await import('/src/input/register.ts')).getReg().text), /^x\{/, 'the unsaved edit is in it');
   await p.keyboard.press(`${mod}+k`);
   await p.keyboard.type('copy remote');
   await p.locator('.menu.pal .mi.sel', { hasText: 'Copy remote URL' }).waitFor();
@@ -1366,4 +1404,43 @@ await test('file menu: the pointer moves the highlight, as the keys do; its butt
   console.log(await more(p).evaluate(b => [b.outerHTML.slice(0,200), getComputedStyle(b).outlineStyle, b.matches(':focus-visible'), [...document.styleSheets].flatMap(s => { try { return [...s.cssRules] } catch { return [] } }).filter(r => r.selectorText && b.matches(r.selectorText) && /outline/.test(r.cssText)).map(r => r.cssText)]));
   assert.equal(await more(p).evaluate(b => getComputedStyle(b).outlineStyle), 'none');
   await p.keyboard.press('Escape');
+});
+
+/** A double (2) or triple (3) click on a word, held, then dragged to another line's word, as a hand does it. */
+async function clickDrag(p, from, to, n) {
+  const a = await wordAt(...from), b = await wordAt(...to);
+  await p.mouse.move(a.x, a.y);
+  for (let i = 1; i < n; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); await settle(p, 60); }
+  await p.mouse.down({ clickCount: n });
+  for (let k = 1; k <= 6; k++) { await p.mouse.move(a.x + (b.x - a.x) * k / 6, a.y + (b.y - a.y) * k / 6); await settle(p, 20); }
+  await p.mouse.up({ clickCount: n });
+  await settle(p, 200);
+}
+
+await test('file: in the preview, a double click then drag selects word by word over lines; a triple click then drag line by line, either way', async p => {
+  await openFile(p, 'README.md', { source: false });
+  await F(p).locator('.md-live').waitFor();
+  const L = t => [F(p).locator('.cm-line', { hasText: t }).first(), t];
+  // double: VISUAL, from the first word to the word dragged to
+  await clickDrag(p, L('Threads'), L('Install'), 2);
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal((await ed(p)).sel, 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
+  await keys(p, 'Escape');
+  // triple: V-LINE, every line from the first to the one dragged to, not just the first
+  await clickDrag(p, L('Threads'), L('Install'), 3);
+  assert.equal(await mode(p), 'V-LINE');
+  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.ok(await bar(p).isVisible());
+  // y yanks those lines, as Vim's V-LINE does
+  await keys(p, 'y');
+  assert.equal(await mode(p), 'NORMAL');
+  const r = await p.evaluate(() => window.__skein.reg());
+  assert.deepEqual([r.text, r.line], ['Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm', true]);
+  // dragged upward: the same lines, the cursor ending on the top one
+  await clickDrag(p, L('Install'), L('Threads'), 3);
+  assert.equal(await mode(p), 'V-LINE');
+  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.equal((await ed(p)).line, 3);
+  await keys(p, 'Escape');
 });

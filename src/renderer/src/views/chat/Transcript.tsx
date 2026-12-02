@@ -13,7 +13,10 @@ import { harnessName } from '../../shell/meta';
 import { Markdown } from './markdown';
 import { MOTION, reduced } from '../../ui/motion';
 import { INSTALL } from './options';
+import { Nums } from '../tools/code';
+import { openTurnChanges } from '../tools/open';
 import { answer, pending, plain } from './state';
+import { exactTime, replyAgo, useNow } from './when';
 
 type Ev<T extends ThreadEvent['t']> = Extract<ThreadEvent, { t: T }>;
 
@@ -122,14 +125,16 @@ export function fixError(th: ThreadMeta, e: Ev<'error'>, signIn: () => void) {
   else if (e.kind === 'missing') { void navigator.clipboard?.writeText(INSTALL[th.harness]).then(() => toast(`Copied ${INSTALL[th.harness]}`, { icon: 'copy' })).catch(() => toast(INSTALL[th.harness])); }
 }
 
-/** The status line at the end of a running turn. */
-function Live({ since, text }: { since: number; text?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
-  return <div className="live" role="status"><Spinner /><span>{text || 'Working'}</span><span className="dim">{dur(Date.now() - since)}</span></div>;
+/** The status line of a running turn with no steps yet: once it has some, its header ("Working for 12s") says it instead. */
+function Live({ since }: { since: number }) {
+  return <div className="live" role="status"><span className="shine">Thinking for <span className="dim"><Ticking since={since} /></span></span></div>;
 }
 
 type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'>;
+/** A step's state. A background command whose process is gone (the harness stopped, the app restarted) without a
+ *  word of how it ended isn't running any more. */
+const stepStatus = (e: Step, th: ThreadMeta): 'running' | 'done' | 'failed' =>
+  e.t === 'thinking' ? 'done' : e.t === 'tool' && e.bg && e.status === 'running' && th.tasks?.find(x => x.id === e.bg)?.status !== 'running' ? 'done' : e.status;
 const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit';
 
 /** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
@@ -139,8 +144,94 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
+  // a command; one in the background has its output in Background processes, so its row stays a line
+  if (kind === 'command' && e.arg && !e.bg && e.name !== 'BashOutput' && e.name !== 'KillShell') return <Command e={e} c={c} f={f} src={src} />;
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
-  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={e.status} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={e.meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+  // started in the background: tagged, and running for as long as it does (Background processes over the composer)
+  const meta = e.bg ? <><span className="bgtag" title="Runs in the background">background</span>{e.meta && <> {e.meta}</>}</> : e.meta;
+  if (e.bg && e.desc) return <Row src={src} f={f} k={k} icon={icon} verb={e.desc} status={stepStatus(e, c.thread)} meta={meta} />;
+  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={stepStatus(e, c.thread)} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+}
+
+/** A shell line in colour: each command's program, its flags, strings, and the operators between commands. */
+const Sh = memo(function Sh({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  let head = true, open = false, i = 0;   // open: an assignment waiting for its quoted value (A="x y" cmd)
+  for (const [t] of text.matchAll(/"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||[|;&]|\d?>>?(?:&\d)?|<+|\s+|[^\s|;&<>"']+/g)) {
+    if (/^\s+$/.test(t)) { out.push(t); continue; }
+    const op: boolean = /^(&&|\|\||[|;&]|\d?>>?(&\d)?|<+)$/.test(t), env: boolean = head && /^\w+=/.test(t);
+    const cls = op ? 'sh-op' : /^["']/.test(t) ? 'sx-s' : env ? 'sx-t' : head ? 'sh-cmd' : /^--?[\w-]/.test(t) ? 'sh-fl' : '';
+    head = op || env || (open && /^["']/.test(t)); open = env && /=$/.test(t);
+    out.push(cls ? <span key={i++} className={cls}>{t}</span> : t);
+  }
+  return <>{out}</>;
+});
+
+/** How long a command took: tenths under ten seconds (Codex's 1.9s), then as everywhere else. */
+const took = (ms: number) => (ms < 9950 ? `${(ms / 1000).toFixed(1)}s` : dur(ms));
+/** When a running command was first seen, for one whose harness gives no start (Codex): its clock starts here. */
+const SEEN = new Map<string, number>();
+function Ticking({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  return <>{dur(Date.now() - since)}</>;
+}
+
+/** What a command printed: its end stays in view while it runs, unless you scrolled up to read. */
+function CmdOut({ text, live }: { text: string; live: boolean }) {
+  const r = useRef<HTMLPreElement>(null), end = useRef(true);
+  useLayoutEffect(() => { const b = r.current; if (live && b && end.current) b.scrollTop = b.scrollHeight; }, [text, live]);
+  return <pre ref={r} className="cx-out" onScroll={ev => { const b = ev.currentTarget; end.current = b.scrollHeight - b.scrollTop - b.clientHeight < 8; }}>{text}</pre>;
+}
+
+const copyOf = (text: string, what: string) => void navigator.clipboard?.writeText(text).then(() => toast(`Copied ${what}`, { icon: 'copy' }), () => {});
+/** A long command shows its first lines, fading, with Show more on the fade; the choice is kept per command. */
+const CMD_LINES = 6, CMD_ALL = new Set<string>();
+
+/** A shell command. Its row reads as the harness's summary of it ("Run the config loader tests"), or as Ran and the
+ *  command when there is none (Codex). Open (also while it runs), the box has the whole command on top, then what it
+ *  printed, and bottom right how it ended: the time it has run, a grey tick and its time, or its exit code. Copy
+ *  buttons for the command and the output show on hover and on the reader's cursor (y / Y). */
+function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; src: string }) {
+  const st = stepStatus(e, c.thread), live = st === 'running';
+  if (live && e.at == null && !SEEN.has(e.id)) SEEN.set(e.id, Date.now());
+  const cmd = useRef<HTMLElement>(null), [long, setLong] = useState(false), [all, setAll] = useState(() => CMD_ALL.has(src));
+  useLayoutEffect(() => {
+    const el = cmd.current; if (!el) return;
+    const measure = () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 19; setLong(el.scrollHeight > lh * (CMD_LINES + 1.5)); };
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
+  }, [e.arg]);
+  const showAll = (on: boolean) => { if (on) CMD_ALL.add(src); else CMD_ALL.delete(src); setAll(on); };
+  const failed = st === 'failed', exit = e.exit ?? (failed ? Number(/exit (\d+)/.exec(e.meta ?? '')?.[1] ?? NaN) : NaN);
+  const ended = failed ? [Number.isFinite(exit) ? `Exit ${exit}` : e.meta?.includes('stopped') ? 'Stopped' : 'Failed', e.ms != null ? took(e.ms) : ''].filter(Boolean).join(' · ') : null;
+  const since = e.at ?? SEEN.get(e.id);
+  const head = <>
+    {live ? <Spinner /> : <Icon name="terminal" />}
+    {e.desc ? <span className="v cx-sum">{e.desc}</span> : <><span className="v">Ran</span><code>{e.arg}</code></>}
+    {failed && <span className="meta c-del cx-shut">{Number.isFinite(exit) ? `Exit ${exit}` : 'Failed'}</span>}
+  </>;
+  return (
+    <Fold f={f} k={e.id} def={false} className="cx" src={src} head={head}>
+      <div className="cx-box" data-cmd={e.arg} data-out={e.out ?? ''}>
+        <div className={cx('cx-cmd', long && !all && 'shut')}>
+          {/* cut short, its faded lines open it too (unless you are selecting them) */}
+          <code ref={cmd} onClick={() => { if (long && !all && !getSelection()?.toString()) showAll(true); }}><span className="cx-ps" aria-hidden>$ </span><Sh text={e.arg} /></code>
+          <IconButton small icon="copy" label="Copy command" keys="y" onClick={() => copyOf(e.arg, 'command')} />
+          {/* as a long message's: on the fade while shut, under the command once open */}
+          {long && <button type="button" className="m-more cx-more" aria-expanded={all} title={all ? 'Show less of the command' : 'Show the whole command'}
+            onClick={() => showAll(!all)}><span>{all ? 'Show less' : 'Show more'}</span><Icon name="down" /></button>}
+        </div>
+        {e.out && <div className="cx-ob"><CmdOut text={e.out} live={live} /><IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copyOf(e.out!, 'output')} /></div>}
+        <div className={cx('cx-end', failed && 'c-del')}>
+          {/* running, a small spinner holds the tick's place: when it ends the tick takes it, and the time stays put */}
+          {live ? <>{since != null && <Ticking since={since} />}<Spinner /></>
+            : failed ? <span>{ended}</span>
+              : <>{e.ms != null && <span>{took(e.ms)}</span>}<Icon name="check" /></>}
+        </div>
+      </div>
+    </Fold>
+  );
 }
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
@@ -164,7 +255,7 @@ function summary(run: Step[]): { text: string; icon: IconName } {
 /** Steps between two of the agent's notes: one row each when it is a single step, else one row that opens to them. */
 function Run({ run, c, f, open }: { run: Step[]; c: TranscriptCtx; f: Folds; open: boolean }) {
   if (run.length === 1) return <StepRow e={run[0]} c={c} f={f} />;
-  const sm = summary(run), live = run.some(e => 'status' in e && e.status === 'running');
+  const sm = summary(run), live = run.some(e => stepStatus(e, c.thread) === 'running');
   return (
     <Fold f={f} k={'run:' + run[0].id} def={open} className="run" src={`${c.src}:${run[0].id}:run`} head={<>{live ? <Spinner /> : <Icon name={sm.icon} />}<span className="v">{sm.text}</span></>}>
       <div className="fold-b">{run.map(e => <StepRow key={e.id} e={e} c={c} f={f} />)}</div>
@@ -172,14 +263,44 @@ function Run({ run, c, f, open }: { run: Step[]; c: TranscriptCtx; f: Folds; ope
   );
 }
 
-/** The files a folded turn edited, under its answer, so a shut fold still says what changed. */
-function Edited({ edits }: { edits: Ev<'edit'>[] }) {
+/** The files a turn edited, under its answer (as Codex): a card with the totals and View changes, then a row per file
+ *  with its counts. Past FEW files the rest wait behind Show N more files; the choice is kept per turn, as Show more is. */
+const FEW = 3;
+const SHOWN = new Set<string>();
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** A path as the thread shows it: relative to the thread's folder when inside it. */
+const relTo = (p: string, dir: string) => {
+  const d = dir.replace(/[\\/]+$/, '');
+  return d && p.length > d.length + 1 && p.startsWith(d) && /[\\/]/.test(p[d.length]) ? p.slice(d.length + 1) : p;
+};
+
+function Edited({ edits, c, since, until }: { edits: Ev<'edit'>[]; c: TranscriptCtx; since?: number; until?: number }) {
+  const key = edits[0].id;
+  const [all, setAll] = useState(() => SHOWN.has(key));
   const by = new Map<string, { add: number; del: number }>();
   for (const e of edits) { const x = by.get(e.path) || { add: 0, del: 0 }; x.add += e.add; x.del += e.del; by.set(e.path, x); }
+  const files = [...by], add = files.reduce((a, [, x]) => a + x.add, 0), del = files.reduce((a, [, x]) => a + x.del, 0);
+  const more = files.length - FEW, shown = more > 0 && !all ? files.slice(0, FEW) : files;
+  const toggle = () => { const v = !all; if (v) SHOWN.add(key); else SHOWN.delete(key); setAll(v); };
   return (
-    <div className="tool edited"><div className="sum"><Icon name="diff" /><span className="v">Edited</span>
-      {[...by].map(([p, x]) => <span key={p} className="ef"><code className="flink" data-p={p} title={`Open ${p} · g f`}>{p.split(/[\\/]/).pop()}</code><span className="meta"><span className="c-add">+{x.add}</span> <span className="c-del">−{x.del}</span></span></span>)}
-    </div></div>
+    <div className="edited" data-src={`${c.src}:${key}:edited`}>
+      <div className="ec-head">
+        <Icon name="diff" />
+        <span className="v">Edited {plural(files.length, 'file')}</span>
+        <Nums add={add} del={del} small />
+        {since != null && c.main && <Button small className="ec-view" title="Open this turn in Changes" onClick={() => openTurnChanges({ thread: c.thread.id, since, until })}>View changes</Button>}
+      </div>
+      {shown.map(([p, x]) => {
+        const r = relTo(p, c.thread.dir), cut = Math.max(r.lastIndexOf('/'), r.lastIndexOf('\\')) + 1;
+        return (
+          <div key={p} className="ec-file">
+            <code className="flink" data-p={p} title={`Open ${r} · enter`}>{cut > 0 && <span className="ec-dir">{r.slice(0, cut)}</span>}{r.slice(cut)}</code>
+            <Nums add={x.add} del={x.del} small />
+          </div>
+        );
+      })}
+      {more > 0 && <button type="button" className="ec-more" aria-expanded={all} onClick={toggle}>{all ? 'Collapse files' : `Show ${plural(more, 'more file')}`}<Icon name="down" /></button>}
+    </div>
   );
 }
 
@@ -292,14 +413,20 @@ function Subagents({ subs, c }: { subs: Ev<'sub'>[]; c: TranscriptCtx }) {
   );
 }
 
-/** Copy, fork and side chat, under the last reply of each finished turn. */
+/** How long ago, kept current; the exact time on hover. */
+function When({ t }: { t: number }) {
+  const now = useNow();
+  return <span className="dim" title={exactTime(t)}>{replyAgo(t, now)}</span>;
+}
+
+/** Copy, fork and side chat, under the last reply of each finished turn (a side chat's has Copy only). */
 function Acts({ c, at, text, last, when }: { c: TranscriptCtx; at: string; text: string; last: boolean; when?: number }) {
   return (
     <div className={cx('m-acts', !last && 'old')}>
       <IconButton small icon="copy" label="Copy" onClick={() => void navigator.clipboard?.writeText(plain(text)).then(() => toast('Copied', { icon: 'copy' }), () => {})} />
       {c.onFork && <IconButton small icon="branch" label="Fork into a new thread" onClick={() => c.onFork!(at)} />}
       {c.onSide && <IconButton small icon="chat" label="Side chat about this reply" keys="mod-shift-s" onClick={() => c.onSide!(at)} />}
-      {(last || when != null) && <span className="dim">{ago(last ? c.thread.updatedAt : when!)}</span>}
+      {(last || when != null) && <When t={last ? c.thread.updatedAt : when!} />}
     </div>
   );
 }
@@ -327,12 +454,12 @@ function inOrder(list: ThreadEvent[], c: TranscriptCtx, f: Folds): ReactNode[] {
  *  a run folds when the agent writes its next note, and in Compact the whole turn folds when it ends. */
 /** Links to the side chats started from a note. A note in the turn's work shows them below the fold, so they stay in view when it is shut. */
 function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
-  const sides = c.main ? S.threads.filter(t => t.side && t.parent?.id === c.thread.id && t.parent.at === at) : [];
+  const sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === c.thread.id && t.parent.at === at) : [];
   if (!sides.length) return null;
   return <div className="sc-links">{sides.map(x => <button key={x.id} type="button" className="sc-link" onClick={() => c.onOpenSide?.(x.id)}><Icon name="chat" /><span>{x.title}</span></button>)}</div>;
 }
 
-function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean }): ReactNode[] {
+function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number; start?: number }): ReactNode[] {
   const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
   const evs = reply.filter(e => e.t !== 'worked');
   let last = -1; evs.forEach((e, i) => { if (isStep(e)) last = i; });
@@ -350,16 +477,17 @@ function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f
     i--;
     nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (live && i === work.length - 1)} />);
   }
-  const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact', open = f.open(k, def);
+  const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact';
   const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
   return [
-    <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={<span className="v">{live ? 'Working' : worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
+    <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
+      : <span className="v">{worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
       <div className="fold-b">{nodes}</div>
     </Fold>,
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
     ...inOrder(evs.filter(pinned), c, f),
     ...inOrder(evs.slice(end).filter(e => !pinned(e)), c, f),
-    ...(!live && !open && edits.length ? [<Edited key="edited" edits={edits} />] : []),
+    ...(!live && edits.length ? [<Edited key="edited" edits={edits} c={c} since={since} until={until} />] : []),
   ];
 }
 
@@ -367,9 +495,9 @@ function Turn({ reply, c, f, live }: { reply: ThreadEvent[]; c: TranscriptCtx; f
  *  change (a key in the reader or the composer redraws the app, and redrawing a long thread took tens of ms). The
  *  context object is one the chat view keeps and updates in place, so a turn's handlers are always the current ones. */
 export function transcriptDeps(c: TranscriptCtx): string {
-  const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
+  const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
   return [th.id, th.harness, th.updatedAt, machine(th.machine)?.name, c.src, c.main, c.density, c.editing,
-    !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides, Math.floor(Date.now() / 60_000)].join('|');
+    !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides].join('|');
 }
 
 /** The whole transcript, grouped into your messages and replies. */
@@ -397,11 +525,11 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   let end = reply.length;
   if (!live) while (end > 0 && reply[end - 1].t === 'notice') end--;
   const after = reply.slice(end);
-  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting });   // a turn waiting on your answer is still open
+  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt, start: live ? since : undefined });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
-  if (live && !streaming) body.push(<Live key="live" since={since} />);
+  if (live && !streaming && !reply.some(isStep)) body.push(<Live key="live" since={since} />);
   const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!live && texts.length && c.main) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
+  if (!live && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={nextAt} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');

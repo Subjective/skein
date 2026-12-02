@@ -139,6 +139,10 @@ export const PERMS: Record<Harness, Choice[]> = {
   ],
 };
 
+/** Each harness's auto mode, where a safety check approves or blocks each action instead of asking you: what a new
+ *  thread starts in when the harness offers it on the machine (renderer views/chat/options.ts newPerm). */
+export const AUTO_PERM: Record<Harness, string> = { claude: 'auto', codex: 'auto-review', agy: 'auto' };
+
 /** The fallback options for a harness (also what the renderer shows until the harness answers). */
 export const bundledOptions = (h: Harness, error?: string): HarnessOptions =>
   ({ models: MODELS[h], perms: PERMS[h], efforts: EFFORTS, source: 'bundled', ...(error ? { error } : {}) });

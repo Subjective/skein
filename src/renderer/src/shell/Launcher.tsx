@@ -16,8 +16,8 @@ import { openBranches } from './branches';
 import { Composer, type ComposerHandle } from '../views/chat/Composer';
 import { forgetField } from '../ui/VimField';
 import { forgetCodeField } from '../ui/editor/CodeField';
-import { blank, outgoing, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
-import { defaultModel } from '../views/chat/options';
+import { blank, outgoing, rememberQuotes, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
+import { defaultModel, newPerm } from '../views/chat/options';
 
 /** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
 const pickOf = (t: Tab) => t.model || S.settings.lastModel || '';
@@ -53,17 +53,21 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   // the folder's branch: picking one switches the folder's checkout; New worktree starts the thread in a new one
   const re = useRepoLook(m?.id, dir), branch = branchOf(re);
   const dirty = Object.keys(re?.repo?.changed || {}).length;
+  // a worktree branches from a commit: a repository with none yet offers only its branches (core/git addWorktree)
+  const canWorktree = !!re?.repo?.head, wt = !!t.worktree && canWorktree;
 
   const start = async () => {
     if (!m) return;
     if (m.ssh && m.link !== 'up') { toast(`${m.name} is not connected`, { icon: 'host' }); void api.machines.connect(m.id); return; }
     if (missing) { toast(`${harnessName(h)} is not installed on ${m.name}`, { icon: 'alert' }); return; }
     const prompt = outgoing(draft), images = draft.images;
+    rememberQuotes(draft);
     const view = s.settings.defaultView;
     const model = pickOf(t).split(':')[1] || undefined, effort = effortOf(t);
     const ultra = ultraOf(t.id), speed = speedOf(t.id);
     if (!t.dir) t.dir = dir;
     if (!t.model && S.settings.lastModel) { t.model = S.settings.lastModel; t.effort ??= effort; }   // the thread keeps what it started on
+    t.perm ??= newPerm(h, m.id);
     forgetField(t.id); forgetCodeField(t.id);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
     let th: ThreadMeta;
     try { th = await A.startThread(t, h, view); }
@@ -100,7 +104,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     });
     A.save();
   };
-  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: effortOf(t), perm: t.perm, createdAt: 0, updatedAt: 0, status: 'idle' };
+  const stand: ThreadMeta = { id: t.id, harness: h, machine: m?.id || 'local', dir, title: '', model: modelOf(t), effort: effortOf(t), perm: t.perm ?? newPerm(h, m?.id), createdAt: 0, updatedAt: 0, status: 'idle' };
 
   // the machine and folder menus open above their chips, as every composer menu does (mockup pickMachine, pickDir)
   const pickMachine = (el: HTMLElement) => openMenu<string>({
@@ -136,9 +140,9 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
         <Chip icon={m?.ssh ? 'host' : 'laptop'} label={<>{m?.name}{m?.ssh && m.link !== 'up' && <> <Dot color={m.link === 'down' ? 'red' : 'amber'} /></>}</>} caret onClick={e => pickMachine(e.currentTarget)} title="Machine" />
         <Chip className="path" icon="folder" label={tildify(t.machine, dir)} caret onClick={e => pickDir(e.currentTarget)} title="Directory" />
         <span className="sp" />
-        {branch && <Chip className="bchip" icon="branch" lbl="lbl" on={!!t.worktree} caret title={`Branch, or a new worktree · ${kb(s.settings.leader)} g`}
-          label={<>{t.worktree ? <>New worktree <span className="dim">from {branch}</span></> : branch}{dirty > 0 && !t.worktree && <i className="bdot" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`} />}</>}
-          onClick={e => void openBranches({ machine: m!.id, dir, anchor: e.currentTarget.getBoundingClientRect(), place: 'bottom-end', worktree: { on: !!t.worktree, set: on => { update(x => { t.worktree = on; x.tick++; }); A.save(); } } })} />}
+        {branch && <Chip className="bchip" icon="branch" lbl="lbl" on={wt} caret title={`Branch${canWorktree ? ', or a new worktree' : ''} · ${kb(s.settings.leader)} g`}
+          label={<>{wt ? <>New worktree <span className="dim">from {branch}</span></> : branch}{dirty > 0 && !wt && <i className="bdot" title={`${dirty} uncommitted change${dirty === 1 ? '' : 's'}`} />}</>}
+          onClick={e => void openBranches({ machine: m!.id, dir, anchor: e.currentTarget.getBoundingClientRect(), place: 'bottom-end', worktree: canWorktree ? { on: wt, set: on => { update(x => { t.worktree = on; x.tick++; }); A.save(); } } : undefined })} />}
       </div>
       {missing && <div className="link-note"><Icon name="alert" /><span>{harnessName(h)} is not installed on {m?.name}.</span></div>}
       <div className="cards">

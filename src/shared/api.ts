@@ -6,7 +6,7 @@
 // layer thin: replacing Electron (Tauri fallback) means reimplementing this file's transport only.
 
 import type {
-  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind,
+  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput,
 } from './types';
 import type { KeyLike } from './keys';
 import type { CommandInfo, HarnessCommands } from './commands';
@@ -154,11 +154,16 @@ export interface SkeinApi {
   fs: {
     list(machine: string, dir: string): Promise<DirEntry[]>;
     read(machine: string, path: string): Promise<string>;
+    /** A file's bytes as they are (images, PDFs). Over SSH they come as base64. Refuses files over `cap` bytes. */
+    readBytes(machine: string, path: string, cap?: number): Promise<Uint8Array>;
     write(machine: string, path: string, text: string): Promise<void>;
     /** Expand ~ and return an absolute path on that machine. */
     resolve(machine: string, path: string): Promise<string>;
     /** Every file under dir, relative to it (git's list when it is a repo; capped). For file search. */
     find(machine: string, dir: string): Promise<string[]>;
+    /** Put a file on the system clipboard as a file, so it pastes into Finder, File Explorer or a chat app. A remote
+     *  one is fetched into a temp folder on this computer first (the last copy's folder is cleared). */
+    copyFile(machine: string, path: string): Promise<void>;
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
@@ -189,9 +194,16 @@ export interface SkeinApi {
      *  this order, or start the next after a stop paused it. */
     steerQueued(thread: string, id: string): Promise<void>;
     dropQueued(thread: string, id: string): Promise<void>;
-    editQueued(thread: string, id: string, text: string): Promise<void>;
+    editQueued(thread: string, id: string, text: string, images?: string[]): Promise<void>;
     orderQueue(thread: string, ids: string[]): Promise<void>;
     resumeQueue(thread: string): Promise<void>;
+    /** Hold a queued message while it is edited (null lets it go): it is not sent until the edit ends. */
+    holdQueued(thread: string, id: string | null): Promise<void>;
+    /** Background processes (ThreadMeta.tasks): stop a running one, clear an ended one from the tray, or read the end
+     *  of what one printed. */
+    stopTask(thread: string, id: string): Promise<void>;
+    dismissTask(thread: string, id: string): Promise<void>;
+    taskOutput(thread: string, id: string): Promise<TaskOutput>;
     /** An info command's answer ('/status', '/context'), for the popup over the composer; kept out of the
      *  transcript. Rejects with the reason when the harness can't answer it. */
     info(thread: string, cmd: string): Promise<CommandInfo>;
@@ -284,9 +296,9 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'write', 'resolve', 'find'],
+  fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find', 'copyFile'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
-  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'info'],
+  chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],
   images: ['toInbox'],
   git: ['status', 'diff', 'stage', 'revert', 'unrevert', 'commit', 'log', 'repo', 'changes', 'counts', 'show', 'commits', 'branches', 'switch', 'push', 'snapshot', 'files', 'webUrl'],

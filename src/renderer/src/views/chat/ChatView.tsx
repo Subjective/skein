@@ -9,19 +9,20 @@ import type { KeyLike } from '../../input/keys';
 import { registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
-import { machine, S, thread, toast, update, useApp, ws } from '../../state/store';
+import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
-import { Button, cx, Dot, Icon, Spinner } from '../../ui/primitives';
+import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
-import { openMenu, openPalette, setSetting } from '../../shell/overlays';
+import { openPalette } from '../../shell/overlays';
 import { clipImages, Composer, type ComposerHandle } from './Composer';
 import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
-import { answer as answerReq, blank, bump, log, outgoing, pending, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
-import { QueueTray, type QueueTrayHandle } from './QueueTray';
+import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
+import { QueueTray } from './QueueTray';
+import { BgTray } from './BgTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
@@ -103,24 +104,30 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const takeOver = () => void api.threads.update(th.id, { external: 0 });
   mirrorRef.current = outside ? takeOver : mirror && !taking ? () => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); } : null;
   const [sel, setSel] = useState<string | null>(null);
-  const qref = useRef<number | null>(null);   // the queue row with the keys (QueueTray), for rule 15's place / restore
-  const since = useRef(Date.now());
-  useEffect(() => { if (running) since.current = Date.now(); }, [running]);
+  const qref = useRef<number | null>(null);
+  const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)   // the queue row with the keys (QueueTray), for rule 15's place / restore
+  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
+  // running render, which would hand that render the previous turn's start (or the time the chat opened)
+  const [since, setSince] = useState(Date.now);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
   // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
   useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
-  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // rule 15: a popup over this pane notes where the keyboard was (the reader's cursor, or the composer's mode and
   // position) and puts it back when it closes
   useEffect(() => registerHooks(t.id, {
     place: () => {
       if (qref.current != null) return { q: qref.current };
+      if (bref.current != null) return { b: bref.current };
       if (reader.on && reader.root && reader.f) return { root: reader.root, f: { ...reader.f } };
       const s = composer.current?.field()?.state();
       return s ? { ins: s.mode === 'INSERT', pos: s.pos } : null;
     },
     restore: (pl: unknown) => {
-      const r = pl as { root?: HTMLElement; f?: { n: Text; o: number }; ins?: boolean; pos?: number; q?: number } | null;
+      const r = pl as { root?: HTMLElement; f?: { n: Text; o: number }; ins?: boolean; pos?: number; q?: number; b?: number } | null;
       if (r?.q != null) { (document.activeElement as HTMLElement | null)?.blur(); setQcur(r.q); return; }
+      if (r?.b != null) { (document.activeElement as HTMLElement | null)?.blur(); setBcur(r.b); return; }
       if (r?.root && r.f && r.root.isConnected && r.f.n.isConnected) { reader.begin(r.root, 'n', r.f); return; }
       const c = composer.current, f = c?.field(); if (!c || !f) { idle(); return; }
       const pos = Math.min(r?.pos ?? f.state().text.length, f.state().text.length);
@@ -205,7 +212,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const by = recentMouse(), listed = !!by?.closest?.('.sc-anchor');
     const u = readingUnder.current, back = u === 'layer' || (u === 'away' && !by && A.steppedInsert() === undefined && !A.justOpened()); if (focused) readingUnder.current = false;
     const onRow = !!(composer.current?.onControls() || editor.current?.onControls());   // its menu closed: the row keeps the keys
-    if (focused && !wasFocused.current && !reader.on && qref.current == null && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
+    if (focused && !wasFocused.current && !reader.on && qref.current == null && bref.current == null && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
     if (!focused && wasFocused.current) {
       readingUnder.current = reader.on && (S.layers.length ? 'layer' : 'away');
       const el = document.activeElement as HTMLElement | null;
@@ -224,6 +231,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const setDraft = (d: Draft) => { tc.draft = d; bump(); };
   // while a turn runs, enter queues (or steers, by the setting) and mod-enter does the other; subagents only steer
   const send = (alt?: boolean) => {
+    if (tc.queued) { saveQueued(); return; }
     const d = tc.draft, text = outgoing(d);
     if (!text && !d.images.length) { if (canContinue) { stick.current = true; void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) }); } return; }
     stick.current = true;
@@ -235,6 +243,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       if (!outgoing(tc.draft) && !tc.draft.images.length) { tc.draft = d; bump(); }
       toast(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { icon: 'terminal' });
     });
+    rememberQuotes(d);
     tc.draft = blank(); bump();
     saveDraft(key, '');
   };
@@ -246,29 +255,63 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const queue = t.kind === 'sub' ? [] : th.queue ?? [];
   const [qcur, setQcur] = useState<number | null>(null);
   qref.current = qcur;
-  const tray = useRef<QueueTrayHandle>(null);
   useEffect(() => { if (qcur != null && qcur >= queue.length) setQcur(queue.length ? queue.length - 1 : null); }, [queue.length, qcur]);
   useEffect(() => { if (qcur != null && queue.length === 0) composer.current?.focus(false); }, [queue.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toQueue = () => { if (!queue.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(queue.length - 1); return true; };
+  const toQueue = (at = queue.length - 1) => { if (!queue.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(at); return true; };
+  // Editing one: its text goes into the composer (what was there waits in tc.queued.saved) and it is held, so it is not
+  // sent meanwhile and the queue waits at it. Send (a check mark) saves it; esc in NORMAL or the row's Cancel keeps it
+  // as it was. Either way the composer gets back what it held before.
+  const editQueued = (id: string) => {
+    const m = queue.find(x => x.id === id); if (!m) return;
+    if (tc.queued?.id === id) { composer.current?.focus(true); return; }
+    tc.queued = { id, saved: tc.queued?.saved ?? tc.draft };
+    void api.chat.holdQueued(th.id, id);
+    const back = incoming(m.text);
+    tc.draft = { ...blank(), text: back.text, quotes: back.quotes, images: m.images ?? [] }; bump();
+    setQcur(null);
+    requestAnimationFrame(() => { composer.current?.field()?.set(back.text); composer.current?.focus(true); });
+  };
+  const endQueued = () => {
+    const q = tc.queued; if (!q) return null;
+    tc.queued = undefined; tc.draft = q.saved; bump();
+    requestAnimationFrame(() => composer.current?.field()?.set(q.saved.text));
+    return q.id;
+  };
+  const cancelQueued = () => { const id = endQueued(); if (id) void api.chat.holdQueued(th.id, null); composer.current?.focus(false); };
+  const saveQueued = () => {
+    const d = tc.draft, text = outgoing(d);
+    if (!text && !d.images.length) return;
+    const id = endQueued(); if (!id) return;
+    rememberQuotes(d);
+    // the hold ends once the new text is in, so the old text never goes out
+    void api.chat.editQueued(th.id, id, text, d.images).finally(() => api.chat.holdQueued(th.id, null));
+  };
+  // it left the queue some other way (sent from another window, the thread changed): the edit ends with it
+  useEffect(() => { if (tc.queued && !queue.some(x => x.id === tc.queued!.id)) cancelQueued(); }, [queue]); // eslint-disable-line react-hooks/exhaustive-deps
+  // and an edit left open as the view goes lets its hold go
+  useEffect(() => () => { if (tc.queued) { const id = endQueued(); if (id) void api.chat.holdQueued(th.id, null); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- background processes (BgTray), stacked above the queue ----
+  const tasks = t.kind === 'sub' ? [] : th.tasks ?? [];
+  const [bgOpen, setBgOpen] = useState(false);
+  const [bcur, setBcur] = useState<number | null>(null);
+  bref.current = bcur;
+  useEffect(() => { if (bcur != null && !tasks.length) { setBcur(null); composer.current?.focus(false); } }, [tasks.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toTray = () => { if (!tasks.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(null); setBcur(bgOpen ? tasks.length : 0); return true; };
   const dropQueued = (id: string) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
     void api.chat.dropQueued(th.id, id);
-    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void api.chat.send(th.id, { text: m.text, images: m.images, queue: true }).then(() => {
-      const now = thread(th.id)?.queue ?? [], back = now.at(-1); if (!back) return;
-      const ids = now.slice(0, -1).map(x => x.id); ids.splice(i, 0, back.id); void api.chat.orderQueue(th.id, ids);
-    }) } });
+    // Undo queues it again (at the end), then moves it back to where it was. The queue change reaches the store as a
+    // push that can land after send resolves (Codex mirrors its queue on thread/queue/changed), so wait for the new id
+    const undo = async () => {
+      const had = new Set((thread(th.id)?.queue ?? []).map(x => x.id));
+      await api.chat.send(th.id, { text: m.text, images: m.images, queue: true });
+      const back = await until(() => thread(th.id)?.queue?.find(x => !had.has(x.id))?.id, 5000);
+      if (!back) return;   // it never queued: the turn ended first and it started instead
+      const ids = (thread(th.id)?.queue ?? []).map(x => x.id).filter(x => x !== back);
+      ids.splice(Math.min(i, ids.length), 0, back); void api.chat.orderQueue(th.id, ids);
+    };
+    toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void undo() } });
   };
-  const queueMenu = (id: string, anchor: DOMRect) => {
-    const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
-    const steer = (S.settings.followUp ?? 'queue') === 'steer';
-    openMenu<() => void>({ anchor, place: 'top-end', items: [
-      { label: 'Edit message', icon: <Icon name="pencil" />, kbd: 'e', data: () => requestAnimationFrame(() => tray.current?.edit(id)) },
-      { label: 'Move to top', icon: <Icon name="up" />, dis: i === 0, data: () => void api.chat.orderQueue(th.id, [id, ...queue.filter(x => x.id !== id).map(x => x.id)]) },
-      { label: 'Open in side chat', icon: <Icon name="chat" />, dis: !!th.side || !canBranch(th.harness), data: () => void newSide(th, lastText()).then(sid => { void api.chat.dropQueued(th.id, id); openSide(sid); void api.chat.send(sid, { text: m.text, images: m.images }); }) },
-      { label: steer ? 'Turn on queueing' : 'Turn off queueing', hint: steer ? 'Enter queues while a turn runs' : 'Enter steers while a turn runs', icon: <Icon name="queue" />, data: () => void setSetting({ followUp: steer ? 'queue' : 'steer' }) },
-    ], onPick: it => it.data?.() });
-  };
-
   // ---- edit and resend (G8) ----
   // `insert`: a click on the message, so INSERT with the caret before the clicked character; else the reader's
   // NORMAL cursor carried over. A message's trailing newlines stay out of the box (the bubble never shows them).
@@ -276,7 +319,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (t.kind === 'sub' || mirror) return;
     const e = lg.events.find(x => x.id === id); if (!e || e.t !== 'user') return;
     reader.clear();
-    tc.edit = { event: id, draft: { ...blank(), text: e.text.replace(/\s+$/, ''), images: e.images || [] } }; bump();
+    const back = incoming(e.text.replace(/\s+$/, ''));   // its block quotes are chips again
+    if (offset !== undefined) offset = back.at(offset);
+    tc.edit = { event: id, draft: { ...blank(), text: back.text, quotes: back.quotes, images: e.images || [] } }; bump();
     // the box takes the keys a frame from now: keys typed before then (the w of c w) wait for it, then go in
     const held: KeyLike[] = [];
     const unhold = registerTab(t.id, { kind: 'field', mode: () => offset === undefined || insert ? 'INSERT' : 'NORMAL', local: () => true, key: (_k, ev) => { held.push(keyCopy(ev)); return true; } });
@@ -359,7 +404,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const resend = () => {
     const ed = tc.edit; if (!ed) return;
     const text = outgoing(ed.draft); if (!text && !ed.draft.images.length) return;
-    rewindTo(th.id, ed.event);
+    rewindTo(th.id, ed.event); rememberQuotes(ed.draft);
     void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) });
     tc.edit = undefined; bump(); stick.current = true; composer.current?.focus(true);
   };
@@ -383,6 +428,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   };
   const onCommand = (cmd: string, anchor: DOMRect) => {
     if (cmd === '/subagents') return subList(th, lg.events, anchor);
+    // /fork: the Fork button under the last reply. A running turn's reply isn't one to fork at yet
+    if (cmd === '/fork') { const at = lastText(); return void (running ? toast('Fork once this turn finishes') : at ? forkAt(th, at) : toast('Nothing to fork yet')); }
     if (cmd === '/side') return void sideFromDraft();
     if (cmd === '/sidechats') return chooseSide(th, anchor, lastText(), openSide);
     if (cmd === '/clear' || cmd === '/new') return void A.freshThread(th);
@@ -437,23 +484,26 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // (VISUAL), a triple click selects lines. A click outside a message being edited cancels the edit first. A click
   // on nothing readable still leaves INSERT: the composer lets go and the tab is in NORMAL.
   /** Where the button went down: a double-click that started on text and was dragged off it is a word-wise selection. */
-  const downAt = useRef({ x: 0, y: 0 });
+  /** Null when the press began outside the thread: a menu item picks on mousedown and closes, so its mouseup lands on
+   *  whatever was under the menu, and that is not a click in the transcript (it would take the keys from an edit). */
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const onMouseUp = (e: React.MouseEvent) => {
-    const root = read.current; if (!root || e.button !== 0) return;
+    const root = read.current, down = downAt.current; downAt.current = null;
+    if (!root || !down || e.button !== 0) return;
     const ev = e.nativeEvent, target = ev.target as Element;
     // a press on a control is the control's; a drag that only ends on one (from text above it) is still a selection.
     // A link in the text is text too: a click puts the cursor on it (and onLinkClick then follows it)
     const ctl = target.closest('.m-edit, .menu, .seltb, button, input, textarea, a:not(.clink), [role=dialog], img[data-zoom], summary .flink');
-    if (ctl && (ctl.contains(document.elementFromPoint(downAt.current.x, downAt.current.y)) || !getSelection()?.toString())) return;
+    if (ctl && (ctl.contains(document.elementFromPoint(down.x, down.y)) || !getSelection()?.toString())) return;
     if (target.closest('summary') && ev.detail < 2) return;   // a click folds; a double-click selects its words (VISUAL)
     if (target.closest('.m-user.can-edit') && !target.closest('.clink, .flink') && !getSelection()?.toString()) return;   // that click opens the edit box
     setTimeout(() => {
       const s = getSelection();
       // a double-click on blank space (beside a line, the margin, next to a bubble) does nothing: no stray VISUAL
       // (a drag that started on text and ended past a line's or paragraph's end keeps its selection)
-      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(downAt.current.x, downAt.current.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
+      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(down.x, down.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
       if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
-      reader.fromMouse(ev, root, downAt.current);   // first, while the text under the pointer is where it was clicked
+      reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
       if (tc.edit && (!s || s.isCollapsed)) { tc.edit = undefined; bump(); }
       if (!reader.on) {
         const el = document.activeElement as HTMLElement | null;
@@ -500,7 +550,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // a field in this tab taking the focus takes the cursor too: the reader's goes (never two cursors)
   const onFocusIn = (e: React.FocusEvent) => { if ((e.target as Element).matches('textarea, input') && reader.on) reader.clear(); };
 
-  const m = machine(th.machine);
   const parent = th.side ? thread(th.parent?.id) : undefined;
   const anchorText = th.side && th.parent?.at ? (log(th.parent.id).events.find(e => e.id === th.parent!.at) as { text?: string } | undefined)?.text : undefined;
   return (
@@ -515,15 +564,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           )}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
-            : <Transcript events={events} c={ctx} running={!!running} since={since.current} deps={transcriptDeps(ctx)} />}
+            : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
-      {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={events.length} />}
       <div className="compw"><div className="col">
-        {m?.ssh && m.link !== 'up' && (
-          <div className="link-note" role="status"><Dot color={m.link === 'down' ? 'red' : 'amber'} pulse={m.link !== 'down'} />
-            <span>{m.link === 'reconnecting' ? `Reconnecting to ${m.name}. The turn keeps running there.` : m.link === 'down' ? `${m.name} is offline${m.note ? ': ' + m.note : ''}` : m.link === 'auth' ? `${m.name} needs you to sign in` : `Connecting to ${m.name}`}</span></div>
-        )}
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />
             <span>{`${harnessName(th.harness)} is running this thread in another terminal`}</span><span className="sp" />
@@ -539,16 +584,20 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           </div>
         ) : locked ? null : (
           <>
-          <QueueTray ref={tray} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
+          {!!tasks.length && <BgTray tabId={t.id} thread={th.id} tasks={tasks} open={bgOpen} onOpen={setBgOpen} cursor={focused ? bcur : null} onCursor={setBcur}
+            onLeaveDown={() => { setBcur(null); if (!toQueue(0)) composer.current?.focus(false); }}
+            onLeaveUp={() => { setBcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
+            onOpenSub={id => openSub(th, id)} />}
+          <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
-            onLeaveUp={() => { setQcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
-            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text)}
-            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} onMenu={queueMenu} />
+            onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
+            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}
+            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
-            showContext={!th.side && t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
-            onLeaveUp={() => { if (toQueue()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
-            onFocus={() => setQcur(null)} canContinue={canContinue} />
+            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
+            onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
+            onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
           </>
         )}
       </div></div>

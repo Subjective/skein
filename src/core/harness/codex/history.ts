@@ -21,10 +21,12 @@ const empty = (): CodexHistory => ({ events: [], turnOf: new Map() });
 /** A thread's turns, oldest first, as chat events. */
 export function turnEvents(turns: Turn[]): CodexHistory {
   const events: ThreadEvent[] = [], turnOf = new Map<string, string>();
-  const put = (e: ThreadEvent, turn: string) => { events.push(e); turnOf.set(e.id, turn); };
+  let started: number | undefined;   // the turn's start: your message's time (a turn's changes are found by it)
+  const put = (e: ThreadEvent, turn: string) => { events.push(e.t === 'user' && e.at == null && started ? { ...e, at: started } : e); turnOf.set(e.id, turn); };
   const subs = new Map<string, number>();   // sub-agent thread id → its sub event's index
   let stopped = false;
   for (const [n, turn] of turns.entries()) {
+    started = turn.startedAt ? turn.startedAt * 1000 : undefined;
     // a /review reads back as a turn holding only Codex's review prompt (marked interrupted), then the review's turn
     const next = turns[n + 1]?.items[0];
     if (next?.type === 'enteredReviewMode' && turn.items.length && turn.items.every(i => i.type === 'userMessage')) {

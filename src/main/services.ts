@@ -1,6 +1,9 @@
 // The implementation of SkeinApi: thin glue from IPC to the core modules. No Electron imports here except
 // through the `shell` argument, so the same object could sit behind another transport.
 import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import type { SkeinApi } from '../shared/api';
 import { bundledCommands } from '../shared/commands';
 import { bundledOptions, SettingsNotices } from '../shared/models';
@@ -39,6 +42,8 @@ export interface ShellHooks {
   openExternal(url: string): Promise<void>;
   /** Show a local file in the system's file manager. */
   reveal(path: string): void;
+  /** Put a local file on the system clipboard as a file. */
+  copyFile(path: string): Promise<void>;
   /** Open a local file in its default app: '' when it opened, else the error. */
   openPath(path: string): Promise<string>;
   notify(title: string, body: string, thread?: string): void;
@@ -73,6 +78,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     event: (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => chatEvent(thread, event, replace),
     // what the driver's process writes as it exits is its own; a turn that starts meanwhile keeps the thread
     closing: (id: string, on: boolean) => ownUntil.set(id, on || ['running', 'wait'].includes(threads.get(id).status) ? Infinity : Date.now() + 5000),
+    drop: (thread: string, ids: string[]) => { if (ids.length) emit({ type: 'chat.drop', thread, ids }); },
   };
   const driver = (id: string) => {
     let d = drivers.get(id);
@@ -189,9 +195,20 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     fs: {
       list: (m, dir) => files.list(M(m), dir),
       read: (m, p) => files.read(M(m), p),
+      readBytes: (m, p, cap) => files.readBytes(M(m), p, cap),
       write: (m, p, text) => files.write(M(m), p, text),
       resolve: (m, p) => files.resolve(M(m), p),
       find: (m, d) => files.find(M(m), d),
+      copyFile: async (m, p) => {
+        if (!M(m).ssh) return shell.copyFile(files.expandLocal(p));
+        // the clipboard holds a path, so a remote file needs a copy here that outlives the paste: kept until the next
+        const dir = join(tmpdir(), 'skein-copy');
+        await rm(dir, { recursive: true, force: true });
+        const local = join(dir, randomUUID(), basename(p));
+        await mkdir(dirname(local), { recursive: true });
+        await writeFile(local, await files.readBytes(M(m), p));
+        return shell.copyFile(local);
+      },
     },
     threads: {
       list: async () => threads.list(),
@@ -211,6 +228,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       update: async (id, patch) => {
         const before = threads.get(id), now = threads.update(id, patch);
         if (patch.model !== undefined || patch.effort !== undefined || patch.perm !== undefined) settings.changed(before, now);
+        // a new mode takes effect at once, not at the next message (the model and effort wait for it)
+        if (patch.perm !== undefined && patch.perm !== before.perm) void drivers.get(id)?.modeChanged?.().catch(e => log('chat', 'mode', (e as Error).message));
         return now;
       },
       history: async id => {
@@ -275,9 +294,13 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       follow: (id, on) => follows.follow(id, on),
       steerQueued: (id, q) => driver(id).steerQueued(q),
       dropQueued: (id, q) => driver(id).dropQueued(q),
-      editQueued: (id, q, text) => driver(id).editQueued(q, text),
+      editQueued: (id, q, text, images) => driver(id).editQueued(q, text, images),
       orderQueue: (id, ids) => driver(id).orderQueue(ids),
       resumeQueue: id => driver(id).resumeQueue(),
+      holdQueued: (id, q) => driver(id).holdQueued(q),
+      stopTask: async (id, task) => { await drivers.get(id)?.stopTask?.(task); },
+      dismissTask: async (id, task) => { await drivers.get(id)?.dismissTask?.(task); },
+      taskOutput: async (id, task) => (await drivers.get(id)?.taskOutput?.(task)) ?? { text: '' },
     },
     pty: {
       spawn: async spec => {

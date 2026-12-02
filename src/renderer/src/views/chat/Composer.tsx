@@ -22,7 +22,7 @@ import { FileIcon } from '../../ui/FileIcon';
 import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
-import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, useHarnessCommands, type Slash } from './options';
+import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, branches, useHarnessCommands, type Slash } from './options';
 import { commandKind } from '@shared/commands';
 import { openCommandInfo } from './CommandInfo';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
@@ -62,6 +62,8 @@ export interface ComposerProps {
   startMode?: 'INSERT' | 'NORMAL';
   className?: string;
   /** A thread not started yet (the launcher): `thread` is a stand-in, the pickers offer every harness and report here. */
+  /** Its text is a queued message being edited: send saves it (a check mark), and the draft isn't kept for the tab. */
+  editing?: boolean;
   fresh?: { onSettings(patch: { harness?: Harness; model?: string; effort?: string; perm?: string }, ultra?: boolean): void };
 }
 
@@ -92,7 +94,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const next = { ...props.current.draft, ...d };
     if (d.text !== undefined) next.quotes = syncQuotes(next);
     props.current.onDraft(next);
-    if (props.current.persist && d.text !== undefined) saveDraft(props.current.persist, next.text, next.quotes);
+    if (props.current.persist && !props.current.editing && d.text !== undefined) saveDraft(props.current.persist, next.text, next.quotes);
   };
 
   // ---- / and @ ----
@@ -123,7 +125,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       const hit = (c: Slash) => slashHit(c, pop.q) && !slashHidden(c.cmd, h, where);
       const typed = pop.q.replace(/^[/$]/, '') !== '';
       const row = (tag?: string) => (c: Slash): MenuItem<string> => ({ label: c.cmd, display: c.display, hint: c.hint, icon: <Icon name={c.icon} />, data: c.cmd, ...(typed && tag ? { right: <span className="src">{tag}</span> } : {}) });
-      const cmds = slashes.commands.filter(hit), ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH.filter(x => canBranch(p.thread.harness) || !x.cmd.startsWith('/side')) : []).filter(hit), skills = slashes.skills.filter(hit), more = slashes.more.filter(hit);
+      const ours = (!p.bare && !p.thread.side && !p.fresh ? THREAD_SLASH.filter(x => canBranch(p.thread.harness) || !branches(x.cmd)) : []).filter(hit);
+      // a harness command with the name of one of ours (Claude Code's /fork) is ours: one row, which acts
+      const theirs = (c: Slash) => hit(c) && !ours.some(x => x.cmd === c.cmd);
+      const cmds = slashes.commands.filter(theirs), skills = slashes.skills.filter(hit), more = slashes.more.filter(theirs);
       const part = (label: string, xs: Slash[], tag?: string): MenuItem<string>[] => (xs.length ? [...(typed ? [] : [{ head: true, label }]), ...xs.map(row(tag))] : []);
       return typed ? [...part('', [...cmds, ...more]), ...part('', ours, 'Skein'), ...part('', skills, 'Skill')]
         : [...part(harnessName(h), cmds), ...part('Skein', ours), ...part('Skills', skills), ...part('More', more)];
@@ -326,6 +331,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (open && k === 'enter' && !items.length) setPop(null);   // the @ list still loading: nothing to pick, enter sends
     else if (open && menu.current && ['up', 'down', 'ctrl-n', 'ctrl-p', 'ctrl-j', 'ctrl-k', 'tab', 'shift-tab', 'enter'].includes(k)) return menu.current.key(k === 'tab' || k === 'shift-tab' ? 'enter' : k, { key: '', code: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === true;
     if (open && k === 'esc') { setPop(null); return false; }   // the field goes to NORMAL too
+    if (k === 'esc' && mode === 'NORMAL' && props.current.editing) { props.current.onLeave?.(); return true; }   // ends the edit, not the turn
     if (k === 'esc' && mode === 'NORMAL' && escStop()) return true;
     if (!open && (k === 'mod-enter' || k === 'ctrl-enter' || k === 'cmd-enter')) { if (!ourCommand()) props.current.onSend(true); return true; }
     if (mode === 'NORMAL' && props.current.onNormalKey?.(k)) return true;
@@ -422,7 +428,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             <span className={cx('ring', fill(ctx))} style={{ ['--p' as string]: ctx }} />
           </button>
         )}
-        <SendButton stop={p.running && !hasText} armed={armed} play={!p.running && !hasText && p.canContinue} disabled={!p.running && !hasText && !p.canContinue} onClick={() => { if (armed) { disarm(false); p.onStop?.(); return; } if (p.running && !hasText) p.onStop?.(); else p.onSend(); }} />
+        {p.editing
+          ? <SendButton save disabled={!hasText} onClick={() => p.onSend()} />
+          : <SendButton stop={p.running && !hasText} armed={armed} play={!p.running && !hasText && p.canContinue} disabled={!p.running && !hasText && !p.canContinue} onClick={() => { if (armed) { disarm(false); p.onStop?.(); return; } if (p.running && !hasText) p.onStop?.(); else p.onSend(); }} />}
       </div>
       {hot && createPortal(<button ref={tokx} type="button" className="tokx" title="Remove" aria-label="Remove quote" style={{ left: hot.right - 4, top: hot.top - 9 }}
         onMouseDown={e => { e.preventDefault(); e.stopPropagation(); dropQuote(hot.i); }}><Icon name="x" /></button>, document.body)}

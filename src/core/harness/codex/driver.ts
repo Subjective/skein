@@ -10,12 +10,12 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatSend } from '../../../shared/api';
 import { EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { which } from '../../shell';
-import { contextLine, errorKind, statusRows, throttle, tidy } from '../common';
+import { contextLine, deferred, errorKind, Shown, statusRows, throttle, tidy } from '../common';
 import { commandKind, type CommandInfo } from '../../../shared/commands';
 import { codexHistory, continuedId } from './history';
 import { agentStates, commandStep, INIT_PROMPT, itemEvents, ReviewItems, turnError } from './items';
@@ -23,6 +23,7 @@ import type { QueuedSubmission } from './protocol/v2/QueuedSubmission';
 import type { ThreadItem } from './protocol/v2/ThreadItem';
 import type { UserInput } from './protocol/v2/UserInput';
 import { Rpc } from './rpc';
+import { TaskList } from '../tasks';
 
 type Params = Record<string, unknown> & { threadId?: string; conversationId?: string };
 type Window = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
@@ -211,6 +212,12 @@ export class CodexDriver implements ChatDriver {
   private resumed = new Set<string>();
   /** A sub-agent thread's running turn, which a follow-up steers. */
   private childTurn = new Map<string, string>();
+  /** Background terminals (ThreadMeta.tasks, by Codex's processId): commands still running when their turn ended. */
+  private tasks = new TaskList(tasks => this.host.update(this.id, { tasks }));
+  /** A command with a terminal of its own (unified exec): its item id to its processId, when it started, and the end of
+   *  what it printed. */
+  private execs = new Map<string, { pid: string; started: number; out: string }>();
+  private polling: ReturnType<typeof setInterval> | null = null;
 
   constructor(private id: string, private host: ChatHost, private servers: CodexServers) {}
 
@@ -223,8 +230,13 @@ export class CodexDriver implements ChatDriver {
       this.subs.set(e.id, e);
       if (e.agent) this.listenChild(e);
     }
+    this.shown.add(e.id);
     this.host.event(this.id, e, replace);
   };
+  /** What this driver showed in the chat, so a rewind can take it out again. */
+  private shown = new Shown();
+  /** Settles when the running turn ends (turn/completed, or the app-server exits). */
+  private turnEnd = deferred();
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
   private error(text: string, kind = errorKind(text)) { if (this.muted) return log('codex', 'open', text); this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error'); }
 
@@ -241,6 +253,7 @@ export class CodexDriver implements ChatDriver {
     if (Object.keys(patch).length) this.host.update(this.id, patch);
 
     if (!(await this.ensure())) return;
+    this.tasks.clearEnded();
     const rpc = this.rpc!, threadId = this.t.sessionId!;
     // the app-server has no slash commands (Codex's TUI acts on them): these call what it has instead
     const cmd = !msg.retry && !msg.rewind && !msg.resume && !images?.length ? /^\/(compact|review|status)(?:\s+([\s\S]+))?$/.exec(text.trim()) : null;
@@ -262,6 +275,8 @@ export class CodexDriver implements ChatDriver {
     // queued: Codex keeps it (thread/queue/*) and starts it as a turn of its own when this one ends; its message
     // shows in the transcript when that turn starts (item/started), so it isn't one of ours to show now
     if (msg.queue && this.turn) {
+      // behind a held message: it waits here with it (see holdQueued)
+      if (this.pulled.length) { this.pulled.push({ id: clientId, input, clientUserMessageId: clientId, responsesapiClientMetadata: null }); await this.syncQueue(); return; }
       try { await rpc.request('thread/queue/add', { threadId, input, clientUserMessageId: clientId }); }
       catch (e) { this.error((e as Error).message); }
       return;
@@ -358,7 +373,7 @@ export class CodexDriver implements ChatDriver {
   }
   private async syncQueue() {
     try {
-      const queue = (await this.queued()).map(queuedOf);
+      const queue = [...await this.queued(), ...this.pulled].map(queuedOf);
       this.host.update(this.id, { queue, queuePaused: queue.length > 0 && this.paused });
     } catch (e) { log('codex', 'thread/queue/list', (e as Error).message); }
   }
@@ -366,6 +381,13 @@ export class CodexDriver implements ChatDriver {
     if (!(await this.ensure())) return;
     const rpc = this.rpc!, threadId = this.t.sessionId!;
     try {
+      const p = this.pulled.find(x => x.id === id);
+      if (p) {   // waiting behind a held one: back into Codex's queue, then on as any other
+        this.pulled = this.pulled.filter(x => x !== p);
+        const r = await rpc.request<{ queuedSubmission: QueuedSubmission }>('thread/queue/add', { threadId, input: p.input, clientUserMessageId: p.clientUserMessageId });
+        await this.syncQueue();
+        id = r.queuedSubmission.id;
+      }
       if (!this.turn) { this.pause(false); await rpc.request('thread/queue/start', { threadId, queuedSubmissionId: id }); return; }
       const q = (await this.queued()).find(x => x.id === id); if (!q) return;
       const clientId = randomUUID(), m = queuedOf(q);
@@ -377,23 +399,70 @@ export class CodexDriver implements ChatDriver {
   }
   async dropQueued(id: string): Promise<void> {
     if (!(await this.ensure())) return;
+    if (this.pulled.some(x => x.id === id)) { this.pulled = this.pulled.filter(x => x.id !== id); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/delete', { threadId: this.t.sessionId!, queuedSubmissionId: id }).catch(e => this.error((e as Error).message));
   }
-  async editQueued(id: string, text: string): Promise<void> {
+  async editQueued(id: string, text: string, images?: string[]): Promise<void> {
     if (!(await this.ensure())) return;
-    const q = (await this.queued()).find(x => x.id === id); if (!q) return;
-    const input = await this.inputOf(text, queuedOf(q).images);
+    const p = this.pulled.find(x => x.id === id);
+    const q = p ?? (await this.queued()).find(x => x.id === id); if (!q) return;
+    const input = await this.inputOf(text, images ?? queuedOf(q).images);
+    if (p) { this.pulled = this.pulled.map(x => (x === p ? { ...x, input } : x)); await this.syncQueue(); return; }
     await this.rpc!.request('thread/queue/update', { threadId: this.t.sessionId!, queuedSubmissionId: id, input }).catch(e => this.error((e as Error).message));
   }
   async orderQueue(ids: string[]): Promise<void> {
     if (!(await this.ensure())) return;
+    if (this.pulled.length) {   // the held part keeps its own order (a move across the hold isn't one Codex can make)
+      const by = new Map(this.pulled.map(x => [x.id, x]));
+      this.pulled = [...ids.flatMap(i => by.get(i) ?? []), ...this.pulled.filter(x => !ids.includes(x.id))];
+      ids = ids.filter(i => !by.has(i));
+      await this.syncQueue();
+    }
     await this.rpc!.request('thread/queue/reorder', { threadId: this.t.sessionId!, queuedSubmissionIds: ids }).catch(e => this.error((e as Error).message));
   }
   async resumeQueue(): Promise<void> {
     if (!(await this.ensure())) return;
     this.pause(false);
+    if (this.pulled.length && !this.held) await this.serial(() => this.unpull());
     if (this.turn) return;   // it runs: the queue goes on when this turn ends
     await this.rpc!.request('thread/queue/start', { threadId: this.t.sessionId! }).catch(e => this.error((e as Error).message));
+  }
+
+  // ---- holding one while it is edited ----
+  // Codex starts the head of its queue by itself as a turn ends, so a held message can't just wait there. Once it is
+  // the head, it and everything behind it come out of Codex's queue (kept here and shown in place) until the edit
+  // ends, then go back in, in order. Before then it sits behind others that are still Codex's to send.
+  private held: string | null = null;
+  private pulled: QueuedSubmission[] = [];
+  private qchain: Promise<unknown> = Promise.resolve();
+  private serial(f: () => Promise<void>): Promise<void> { const r = this.qchain.then(f); this.qchain = r.catch(e => log('codex', 'queue', (e as Error).message)); return r; }
+  async holdQueued(id: string | null): Promise<void> {
+    if (!(await this.ensure())) return;
+    this.held = id;
+    await this.serial(() => (id ? this.guard() : this.unpull()));
+  }
+  /** The held one is Codex's head: take it and the rest out before a turn's end starts it. */
+  private async guard() {
+    if (!this.held || this.pulled.length) return;
+    const q = await this.queued();
+    if (q[0]?.id !== this.held) return;
+    this.pulled = q;
+    for (const x of q) await this.rpc!.request('thread/queue/delete', { threadId: this.t.sessionId!, queuedSubmissionId: x.id });
+    await this.syncQueue();
+  }
+  /** The edit ended: what was held goes back into Codex's queue, ahead of what queued since. After a stop it waits
+   *  here until the queue resumes (adding while idle would start it). */
+  private async unpull() {
+    if (this.held || !this.pulled.length || (this.paused && !this.turn)) { await this.syncQueue(); return; }
+    const rpc = this.rpc!, threadId = this.t.sessionId!, back = this.pulled;
+    const before = new Set((await this.queued()).map(x => x.id));
+    for (const x of back) {
+      await rpc.request('thread/queue/add', { threadId, input: x.input, clientUserMessageId: x.clientUserMessageId });
+      this.pulled = this.pulled.filter(y => y !== x);
+    }
+    const now = await this.queued(), mine = now.filter(x => !before.has(x.id)).map(x => x.id);
+    if (before.size && mine.length) await rpc.request('thread/queue/reorder', { threadId, queuedSubmissionIds: [...mine, ...now.map(x => x.id).filter(i => before.has(i))] });
+    await this.syncQueue();
   }
 
   private async inputOf(text: string, images?: string[]): Promise<UserInput[]> {
@@ -577,11 +646,19 @@ export class CodexDriver implements ChatDriver {
   /** thread/revert to before the turn holding this user message, so the next send replaces it. */
   private async revert(userEventId: string): Promise<boolean> {
     const threadId = this.t.sessionId!;
-    if (this.turn) { await this.interrupt(); await new Promise(r => setTimeout(r, 300)); }
-    const turnId = (await codexHistory(this.rpc!, threadId)).turnOf.get(userEventId) ?? this.turnOfLive.get(userEventId);
-    if (!turnId) return true; // never reached the rollout: nothing to undo
-    try { await this.rpc!.request('thread/revert', { threadId, beforeTurnId: turnId }); return true; }
-    catch (e) { this.error(`Could not rewind: ${(e as Error).message}`, 'other'); return false; }
+    // the stopped turn ends first: its last items, its Interrupted and its time come before the chat drops them
+    if (this.turn) { const ended = this.turnEnd.promise; await this.interrupt(); await Promise.race([ended, new Promise(r => setTimeout(r, 5000))]); }
+    const h = await codexHistory(this.rpc!, threadId);
+    const turnId = h.turnOf.get(userEventId) ?? this.turnOfLive.get(userEventId);
+    // never reached the rollout: nothing to undo there
+    if (turnId) {
+      try { await this.rpc!.request('thread/revert', { threadId, beforeTurnId: turnId }); }
+      catch (e) { this.error(`Could not rewind: ${(e as Error).message}`, 'other'); return false; }
+    }
+    // the chat drops that message and all after it, as the thread does
+    const at = turnId ? h.events.findIndex(e => h.turnOf.get(e.id) === turnId) : -1;
+    this.host.drop?.(this.id, this.shown.rewind(userEventId, h.events, at));
+    return true;
   }
   private turnOfLive = new Map<string, string>();
   /** The running turn's review items (a /review turn shows only the review). */
@@ -589,41 +666,101 @@ export class CodexDriver implements ChatDriver {
 
   private beginTurn(id: string) {
     if (this.turn === id) return;
-    this.turn = id; this.turnStarted = Date.now();
+    this.turn = id; this.turnStarted = Date.now(); this.turnEnd = deferred();
     this.status('running');
   }
 
   private onExit(reason: string) {
     this.loaded = false;
+    this.tasks.stopAll(); this.execs.clear(); this.poll(false);
     const wasRunning = !!this.turn;
     for (const [rid, p] of this.approvals) this.settle(rid, p, {}, 'Cancelled');
-    this.turn = null;
+    this.turn = null; this.turnEnd.resolve();
     for (const it of this.items.values()) for (const e of itemEvents(it)) if ('status' in e && e.status === 'running') this.ev({ ...e, status: 'failed' } as ThreadEvent, true);
     this.items.clear();
     if (wasRunning || this.t.status === 'running') this.error(`Codex stopped: ${reason}`, errorKind(reason) === 'other' ? 'crash' : errorKind(reason));
+  }
+
+  // ---- background terminals (ThreadMeta.tasks) ----
+
+  /** A command with a terminal of its own. Returns true when the transcript has nothing more to show of it here. */
+  private exec(method: string, item: Extract<ThreadItem, { type: 'commandExecution' }>): boolean {
+    if (!item.processId) return false;
+    const x = this.execs.get(item.id);
+    if (method === 'item/started') { if (!x) this.execs.set(item.id, { pid: item.processId, started: Date.now(), out: '' }); return false; }
+    const task = x && this.tasks.get(x.pid);
+    if (!task || task.from !== item.id) { if (!task) this.execs.delete(item.id); return false; }
+    // it ended after its turn: the row and the tray say how
+    this.tasks.end(task.id, item.status === 'completed' && (item.exitCode ?? 0) === 0 ? 'done' : 'failed', item.exitCode ?? undefined);
+    for (const e of itemEvents(item)) this.ev({ ...e, bg: task.id } as ThreadEvent, true);
+    return true;
+  }
+
+  /** The turn ended: a command still running goes on as a background terminal (Codex's /ps lists it). */
+  private toBackground() {
+    for (const it of this.items.values()) {
+      if (it.type !== 'commandExecution' || it.status !== 'inProgress' || !it.processId) continue;
+      const x = this.execs.get(it.id) ?? { pid: it.processId, started: this.turnStarted || Date.now(), out: '' };
+      this.execs.set(it.id, x);
+      const step = commandStep(it);
+      this.tasks.add({ id: it.processId, kind: 'shell', label: tidy(step.arg, 200), status: 'running', started: x.started, from: it.id });
+      this.ev({ ...step, id: it.id, status: 'running', bg: it.processId, ...(x.out ? { out: x.out.slice(-6000) } : {}) }, true);
+    }
+    this.poll(this.tasks.running.length > 0);
+  }
+
+  /** While some run, ask Codex which are still alive: one that ended without a word from its item has ended. */
+  private poll(on: boolean) {
+    if (!on) { if (this.polling) clearInterval(this.polling); this.polling = null; return; }
+    if (this.polling) return;
+    this.polling = setInterval(() => {
+      const threadId = this.t.sessionId;
+      if (!this.rpc || !threadId || !this.tasks.running.length) return this.poll(false);
+      this.rpc.request<Record<string, unknown>>('thread/backgroundTerminals/list', { threadId }).then(r => {
+        const list = Object.values(r ?? {}).find(Array.isArray) as Record<string, unknown>[] | undefined;
+        if (!list) return;
+        const alive = new Set(list.flatMap(x => [x.processId, x.itemId].filter((v): v is string => typeof v === 'string')));
+        for (const t of this.tasks.running) if (!alive.has(t.id) && !(t.from && alive.has(t.from))) this.tasks.end(t.id, 'done');
+        if (!this.tasks.running.length) this.poll(false);
+      }, e => { log('codex', 'background terminals', e); this.poll(false); });
+    }, 5000);
+  }
+
+  async stopTask(id: string): Promise<void> {
+    const threadId = this.t.sessionId;
+    if (this.tasks.get(id)?.status !== 'running' || !this.rpc || !threadId) return;
+    await this.rpc.request('thread/backgroundTerminals/terminate', { threadId, processId: id });
+    this.tasks.end(id, 'stopped');
+  }
+  async dismissTask(id: string): Promise<void> { if (this.tasks.get(id)?.status !== 'running') this.tasks.dismiss(id); }
+  async taskOutput(id: string): Promise<TaskOutput> {
+    const from = this.tasks.get(id)?.from, x = from ? this.execs.get(from) : undefined;
+    return { text: x?.out ?? '' };
   }
 
   // ---- notifications ----
 
   private onNotify(method: string, p: Params) {
     switch (method) {
-      case 'turn/started': this.beginTurn((p.turn as { id: string }).id); this.pause(false); return;
-      case 'thread/queue/changed': void this.syncQueue(); return;
+      case 'turn/started': this.beginTurn((p.turn as { id: string }).id); this.pause(false); if (this.pulled.length && !this.held) void this.serial(() => this.unpull()); return;
+      case 'thread/queue/changed': void this.serial(async () => { await this.syncQueue(); await this.guard(); }); return;
       case 'turn/completed': {
         this.flush.flush();
+        this.toBackground();
         const turn = p.turn as { id: string; status: string; error: Parameters<typeof turnError>[1] | null; durationMs: number | null };
         const ms = turn.durationMs ?? (this.turnStarted ? Date.now() - this.turnStarted : 0);
         if (turn.status === 'failed' && turn.error) this.ev(turnError('e-' + turn.id, turn.error));
         if (turn.status === 'interrupted') this.ev({ t: 'interrupted', id: 'i-' + turn.id });
         if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + turn.id, ms });
         for (const [rid, p2] of this.approvals) this.settle(rid, p2, decline(p2.method, true), 'Cancelled');
-        this.turn = null; this.items.clear(); this.text.clear(); this.review = new ReviewItems();
+        this.turn = null; this.turnEnd.resolve(); this.items.clear(); this.text.clear(); this.review = new ReviewItems();
         this.host.update(this.id, { status: turn.status === 'failed' ? 'error' : 'idle', updatedAt: Date.now() });
         if (turn.status === 'interrupted') this.pause(true);
         return;
       }
       case 'item/started': case 'item/completed': {
         const item = p.item as ThreadItem;
+        if (item.type === 'commandExecution' && this.exec(method, item)) return;
         if (p.turnId && item.type === 'userMessage') this.turnOfLive.set(item.clientId ?? item.id, String(p.turnId));
         if (item.type === 'userMessage' && item.clientId && this.sent.has(item.clientId)) return; // shown when sent
         if (!this.review.shows(item)) return;
@@ -635,7 +772,12 @@ export class CodexDriver implements ChatDriver {
       }
       case 'item/agentMessage/delta': return this.delta(String(p.itemId), 'text', String(p.delta ?? ''));
       case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': return this.delta(String(p.itemId), 'thinking', String(p.delta ?? ''));
-      case 'item/commandExecution/outputDelta': return this.delta(String(p.itemId), 'out', String(p.delta ?? ''));
+      case 'item/commandExecution/outputDelta': {
+        const x = this.execs.get(String(p.itemId));
+        if (x) x.out = (x.out + String(p.delta ?? '')).slice(-8192);
+        if (x && this.tasks.get(x.pid)) return;   // its turn has ended: only its tray row reads it
+        return this.delta(String(p.itemId), 'out', String(p.delta ?? ''));
+      }
       case 'turn/plan/updated': {
         const plan = (p.plan as { step: string; status: string }[]) ?? [];
         if (plan.length) this.ev({ t: 'todo', id: 'plan-' + p.turnId, items: plan.map(s => ({ text: s.step, done: s.status === 'completed' })) }, true);

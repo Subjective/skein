@@ -64,6 +64,19 @@ describe('Claude history', () => {
     expect(fold.before.get('u1')).toBe(null);
   });
 
+  it('gives a command its summary, how long it ran and its exit code', () => {
+    const { events } = parseClaudeTranscript([
+      user('u1', null, 'Run it'),
+      asst('a1', 'u1', 'm1', { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'make test', description: 'Run the tests' } }, '2026-11-20T10:00:01Z'),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'b1', content: 'Exit code 2\nmake: *** [test] Error 2', is_error: true }], {}, '2026-11-20T10:00:04.5Z'),
+      asst('a2', 'r1', 'm2', { type: 'tool_use', id: 'b2', name: 'Bash', input: { command: 'ls' } }, '2026-11-20T10:00:05Z'),
+      user('r2', 'a2', [{ type: 'tool_result', tool_use_id: 'b2', content: 'a.ts' }], {}, '2026-11-20T10:00:05.2Z'),
+    ].join('\n'));
+    const [b1, b2] = events.filter(e => e.t === 'tool');
+    expect(b1).toMatchObject({ arg: 'make test', desc: 'Run the tests', status: 'failed', exit: 2, ms: 3500, out: 'make: *** [test] Error 2' });
+    expect(b2).toMatchObject({ arg: 'ls', status: 'done', ms: 200, out: 'a.ts' });
+    expect(b2).not.toHaveProperty('desc');
+  });
   it('hides harness-injected user text', () => {
     expect(userText('<system-reminder>x</system-reminder>')).toBeNull();
     expect(userText('<local-command-stdout>hi</local-command-stdout>')).toBeNull();
@@ -322,13 +335,25 @@ describe('Claude driver', () => {
     await until(() => got.length === 3);
     expect(got[2]).toBe('two');
     expect(h.thread('t1')).toMatchObject({ queue: [], queuePaused: false });
+    // one being edited is held: when it is the head the queue waits for it, then goes on once the edit ends
+    await d.send({ text: 'held', queue: true });
+    const held = h.thread('t1').queue![0].id;
+    await d.holdQueued(held);
+    await end();
+    await new Promise(r => setTimeout(r, 30));
+    expect(got).toHaveLength(3);
+    expect(texts()).toEqual(['held']);
+    await d.editQueued(held, 'held, edited');
+    await d.holdQueued(null);
+    await until(() => got.length === 4);
+    expect(got[3]).toBe('held, edited');
     // steer: sent now, not queued
     await d.send({ text: 'five', queue: true });
     await d.steerQueued(h.thread('t1').queue![0].id);
     expect(texts()).toEqual([]);
     expect(h.view().filter(e => e.t === 'user').at(-1)).toMatchObject({ text: 'five' });
     await end(); await end();
-    await until(() => got.length === 4 && h.thread('t1').status === 'idle');
+    await until(() => got.length === 5 && h.thread('t1').status === 'idle');
     await d.release();
   });
 
@@ -375,6 +400,98 @@ describe('Claude driver', () => {
     await until(() => h.thread('t1').status === 'idle');
     expect(starts).toBe(2);
     await d.release();
+  });
+
+  it('edit and resend while a reply streams: the stopped reply goes with the message, and nothing of it comes back', async () => {
+    const said = (m: SDKUserMessage) => (m.message.content as { type: string; text?: string }[]).at(-1)?.text;
+    const sdk: ReturnType<typeof fakeSdk> = fakeSdk(async function* (m) {
+      if (said(m) === 'first') {
+        yield { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } }, parent_tool_use_id: null } as never;
+        yield { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, parent_tool_use_id: null } as never;
+        yield { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Half a repl' } }, parent_tool_use_id: null } as never;
+        await until(() => sdk.interrupted);
+        // stopped: Claude Code still hands over the message it had, then ends the turn
+        yield { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [{ type: 'text', text: 'Half a repl' }] }, parent_tool_use_id: null } as never;
+        yield { type: 'result', subtype: 'error_during_execution', duration_ms: 3000, is_error: true, errors: ['Request was aborted.'] } as never;
+        return;
+      }
+      yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'Whole reply' }] }, parent_tool_use_id: null } as never;
+      yield result();
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '77777777-7777-7777-7777-777777777777' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: 'first' });
+    await until(() => h.view().some(e => e.id === 'm1:0'));
+    const first = h.view()[0].id;
+    // the chat cuts back to before the message at once (ChatView resend), then the driver stops the turn
+    const cut = { id: first, after: h.events.length };
+    await d.send({ text: 'second', rewind: first });
+    await until(() => h.view().some(e => e.id === 'm2:0') && h.thread('t1').status === 'idle');
+    expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining([first, 'm1:0']));
+    expect(h.view(cut).map(e => (e.t === 'user' || e.t === 'text' ? e.text : e.t))).toEqual(['second', 'Whole reply', 'worked']);
+    await d.release();
+  });
+
+  it('retry after a crash mid-reply: the failed run and its error go, and the message runs again once', async () => {
+    let starts = 0;
+    const query: QueryFn = p => {
+      const first = ++starts === 1;
+      async function* run(): AsyncGenerator<SDKMessage> {
+        for await (const _m of p.prompt) {
+          if (first) {
+            yield { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } }, parent_tool_use_id: null } as never;
+            yield { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, parent_tool_use_id: null } as never;
+            yield { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Half' } }, parent_tool_use_id: null } as never;
+            await tick(80);
+            throw new Error('Claude Code process exited with code 1');
+          }
+          yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'Whole' }] }, parent_tool_use_id: null } as never;
+          yield result();
+        }
+      }
+      return Object.assign(run(), { interrupt: async () => {}, close: () => {}, setModel: async () => {}, setPermissionMode: async () => {}, applyFlagSettings: async () => {}, getContextUsage: async () => null }) as unknown as Query;
+    };
+    const h = fakeHost([{ id: 't1', sessionId: '88888888-8888-8888-8888-888888888888' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => query);
+    await d.send({ text: 'hi' });
+    await until(() => h.view().some(e => e.t === 'error'));
+    expect(h.view().map(e => e.t)).toEqual(['user', 'text', 'error']);
+    await d.send({ text: '', retry: true });
+    await until(() => h.view().some(e => e.id === 'm2:0') && h.thread('t1').status === 'idle');
+    expect(h.view().map(e => (e.t === 'user' || e.t === 'text' ? e.text : e.t))).toEqual(['hi', 'Whole', 'worked']);
+    await d.release();
+  });
+
+  it('edit a message read from the transcript: it and all after it go, the turn shown live since too', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'skein-rewind-'));
+    const sid = '99999999-9999-9999-9999-999999999999';
+    mkdirSync(join(home, '.claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'projects', '-p', sid + '.jsonl'), [
+      user('h1', null, 'old question'), asst('ha1', 'h1', 'hm1', { type: 'text', text: 'old answer' }),
+      user('h2', 'ha1', 'later question'), asst('ha2', 'h2', 'hm2', { type: 'text', text: 'later answer' }),
+    ].join('\n'));
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CFG: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const sdk = fakeSdk(async function* () {
+        yield { type: 'assistant', uuid: 'n1', message: { id: 'nm1', content: [{ type: 'text', text: 'new answer' }] }, parent_tool_use_id: null } as never;
+        yield result();
+      });
+      const h = fakeHost([{ id: 't1', sessionId: sid }]);
+      const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+      await d.send({ text: 'new question' });
+      await until(() => h.thread('t1').status === 'idle' && h.view().some(e => e.id === 'nm1:0'));
+      const live = h.view().map(e => e.id);
+      await d.send({ text: 'later, reworded', rewind: 'h2' });
+      expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining(['h2', 'hm2:0', ...live]));
+      expect(h.drops.at(-1)!.ids).not.toContain('h1');
+      // the session resumes from just before that message
+      expect(sdk.calls.at(-1)).toMatchObject({ resumeSessionAt: 'ha1' });
+      await d.release();
+    } finally {
+      for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('forks a side chat from the parent session at the chosen event', async () => {
@@ -523,5 +640,82 @@ describe('Claude subagents', () => {
     // the same ids history gives, so the popup merges the two without doubles
     expect(sub.events?.map(e => [e.t, e.id])).toEqual([['user', 'p-tuA'], ['tool', 'tuB'], ['text', 'sm2:0']]);
     await expect(d.send({ text: 'hi', sub: 'tuA' })).rejects.toThrow(/Follow-ups aren't available/);
+  });
+});
+
+// Shapes from Claude Code 2026-11 (SDK 0.3.329): a Bash call with run_in_background returns at once with
+// toolUseResult.backgroundTaskId; task_started / task_notification bracket the process, and the transcript keeps a
+// <task-notification> naming the tool call and how it ended.
+describe('Claude background processes', () => {
+  const bash = { type: 'tool_use', id: 'tuS', name: 'Bash', input: { command: 'pnpm dev', run_in_background: true } };
+  const launched = { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b12' };
+  const note = (status: string, summary: string) => `<task-notification>\n<task-id>b12</task-id>\n<tool-use-id>tuS</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`;
+
+  it('history: the row runs until its notification, which says how it ended (and is not shown itself)', () => {
+    const rows = [
+      user('u1', null, 'Start the dev server'),
+      asst('a1', 'u1', 'm1', bash),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'tuS', content: 'Command running in background with ID: b12' }], { toolUseResult: launched }),
+    ];
+    expect(parseClaudeTranscript(rows.join('\n')).events.find(e => e.id === 'tuS')).toMatchObject({ t: 'tool', status: 'running', bg: 'b12' });
+    const ended = [...rows, user('n1', 'r1', note('failed', 'Background command "pnpm dev" failed with exit code 1'))].join('\n');
+    const { events } = parseClaudeTranscript(ended);
+    expect(events.find(e => e.id === 'tuS')).toMatchObject({ status: 'failed', bg: 'b12', meta: 'exit 1' });
+    expect(events.filter(e => e.t === 'user')).toHaveLength(1);
+  });
+
+  it('live: lists it, reads its output, stops it; Stop spares it; a turn Claude starts by itself shows as one', async () => {
+    let wake!: () => void;
+    const later = new Promise<void>(r => (wake = r));
+    const sdk = fakeSdk(async function* (_m, _o, n) {
+      if (n > 0) { yield result(); return; }
+      yield { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [bash] }, parent_tool_use_id: null } as never;
+      yield { type: 'system', subtype: 'task_started', task_id: 'b12', tool_use_id: 'tuS', description: 'pnpm dev', task_type: 'local_bash', is_backgrounded: true } as never;
+      yield { type: 'user', uuid: 'r1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tuS', content: 'Command running in background with ID: b12' }] }, tool_use_result: launched, parent_tool_use_id: null } as never;
+      // a foreground test run that ctrl-b sends to the background
+      yield { type: 'system', subtype: 'task_started', task_id: 'b13', tool_use_id: 'tuT', description: 'pnpm test', task_type: 'local_bash', is_backgrounded: false } as never;
+      yield { type: 'system', subtype: 'task_updated', task_id: 'b13', patch: { is_backgrounded: true } } as never;
+      // housekeeping isn't listed
+      yield { type: 'system', subtype: 'task_started', task_id: 'w1', description: 'watch', task_type: 'monitor', is_backgrounded: true, ambient: true } as never;
+      yield result();
+      await later;
+      // it ended after the turn: Claude Code tells the model in a turn of its own
+      yield { type: 'system', subtype: 'task_notification', task_id: 'b12', tool_use_id: 'tuS', status: 'completed', output_file: '', summary: 'Background command "pnpm dev" completed (exit code 0)', usage: { total_tokens: 0, tool_uses: 0, duration_ms: 4000 } } as never;
+      yield { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: 'The server stopped.' }] }, parent_tool_use_id: null } as never;
+      yield result(2000);
+    });
+    const stopped: string[] = [];
+    const query: QueryFn = p => Object.assign(sdk.query(p), {
+      stopTask: async (id: string) => { stopped.push(id); },
+      getTaskOutput: async () => ({ output: '\x1b[32mready\x1b[0m in 300ms\n', total_bytes: 20_000, truncated: true }),
+    });
+    const h = fakeHost([{ id: 't1', sessionId: 's', dir: process.cwd() }]);
+    const d = new ClaudeDriver('t1', h.host, async () => query);
+    await d.send({ text: 'Start the dev server' });
+    await until(() => h.thread('t1').status === 'idle' && (h.thread('t1').tasks?.length ?? 0) === 2);
+    expect(sdk.calls[0].perTaskStopAffordance).toBe(true);
+    expect(h.thread('t1').tasks).toMatchObject([
+      { id: 'b12', kind: 'shell', label: 'pnpm dev', status: 'running', from: 'tuS' },
+      { id: 'b13', kind: 'shell', label: 'pnpm test', status: 'running', from: 'tuT' },
+    ]);
+    expect(h.view().find(e => e.id === 'tuS')).toMatchObject({ status: 'running', bg: 'b12' });
+    expect(await d.taskOutput('b12')).toEqual({ text: 'ready in 300ms\n', truncated: true });
+    await d.stopTask('b13');
+    expect(stopped).toEqual(['b13']);
+
+    const runs = h.statuses.filter(s => s === 'running').length;
+    wake();
+    await until(() => h.view().some(e => e.t === 'text' && e.text === 'The server stopped.') && h.thread('t1').status === 'idle');
+    expect(h.statuses.filter(s => s === 'running').length).toBe(runs + 1);
+    expect(h.thread('t1').tasks?.[0]).toMatchObject({ id: 'b12', status: 'done', exit: 0 });
+    expect(h.view().find(e => e.id === 'tuS')).toMatchObject({ status: 'done', meta: '4s' });
+    expect(h.view().filter(e => e.t === 'worked')).toHaveLength(2);
+
+    // an ended one can be dismissed; a running one can't; your next message clears the ended ones
+    await d.dismissTask('b13'); await d.dismissTask('b12');
+    expect(h.thread('t1').tasks?.map(t => t.id)).toEqual(['b13']);
+    // the process going away takes its background processes with it
+    await d.release();
+    expect(h.thread('t1').tasks).toMatchObject([{ id: 'b13', status: 'stopped' }]);
   });
 });

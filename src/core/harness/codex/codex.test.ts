@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { which } from '../../shell';
-import { fakeHost, until } from '../test/fakes';
+import { fakeHost, tick, until } from '../test/fakes';
 import { CodexDriver, CodexServers, launchAppServer, type Launch } from './driver';
 import { codexHistory, turnEvents } from './history';
 import { commandStep, INIT_PROMPT, itemEvents, unwrap } from './items';
@@ -70,7 +70,9 @@ describe('Codex history', () => {
 
   it('maps live items, skipping injected context', () => {
     expect(itemEvents({ type: 'userMessage', id: 'x', clientId: null, content: [{ type: 'text', text: '<environment_context>…', text_elements: [] }] } as never)).toEqual([]);
-    expect(itemEvents({ type: 'commandExecution', id: 'c', command: 'false', status: 'completed', exitCode: 1, durationMs: 20 } as never)[0]).toMatchObject({ status: 'failed', meta: 'exit 1 · 20ms' });
+    expect(itemEvents({ type: 'commandExecution', id: 'c', command: 'false', status: 'completed', exitCode: 1, durationMs: 20 } as never)[0]).toMatchObject({ status: 'failed', meta: 'exit 1 · 20ms', exit: 1, ms: 20 });
+    // a read keeps its time on its row, not in a command's box
+    expect(itemEvents({ type: 'commandExecution', id: 'r', command: 'cat a.ts', status: 'completed', exitCode: 0, durationMs: 5, commandActions: [{ type: 'read', command: 'cat a.ts', name: 'a.ts', path: 'a.ts' }] } as never)[0]).not.toHaveProperty('ms');
   });
 });
 
@@ -178,6 +180,35 @@ describe('Codex driver', () => {
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { expectedTurnId: 'turn-1' } });
   });
 
+  it('edit and resend while a reply streams: the stopped turn ends first, then it goes from the chat with the message', async () => {
+    let srv!: ReturnType<typeof fakeServer>;
+    srv = fakeServer(method => {
+      if (method === 'turn/start') return { turn: { id: srv.got.filter(g => g.method === 'turn/start').length === 1 ? 'turn-1' : 'turn-2' } };
+      // the stop lands a moment later: the rest of the reply, then the turn ends interrupted
+      if (method === 'turn/interrupt') setTimeout(() => {
+        srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'agentMessage', id: 'a1', text: 'Half a repl' } });
+        srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'interrupted', error: null, durationMs: 3000 } });
+      }, 20);
+      return {};
+    });
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'first' });
+    const first = srv.got.find(g => g.method === 'turn/start')!.params.clientUserMessageId as string;
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'userMessage', id: 'u1', clientId: first, content: [] } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: { type: 'agentMessage', id: 'a1', text: '' } });
+    srv.notify('item/agentMessage/delta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'a1', delta: 'Half a' });
+    await until(() => h.view().some(e => e.id === 'a1'));
+    const cut = { id: first, after: h.events.length };
+    await d.send({ text: 'second', rewind: first });
+    const order = srv.got.map(g => g.method).filter(m => /^turn\/(interrupt|start)$|^thread\/revert$/.test(m));
+    expect(order).toEqual(['turn/start', 'turn/interrupt', 'thread/revert', 'turn/start']);
+    expect(srv.got.find(g => g.method === 'thread/revert')?.params).toEqual({ threadId: 'cx-1', beforeTurnId: 'turn-1' });
+    expect(h.drops.at(-1)!.ids).toEqual(expect.arrayContaining([first, 'a1', 'i-turn-1', 'w-turn-1']));
+    // the chat cut back at once; what the stopped turn sent after that went too
+    expect(h.view(cut).map(e => e.t === 'user' || e.t === 'text' ? e.text : e.t)).toEqual(['second']);
+  });
+
   it("queues on Codex's own queue, mirrors it, steers one in, and pauses after a stop", async () => {
     // a server keeping a queue the way the app-server does (thread/queue/*), announcing each change
     let q: { id: string; input: unknown[]; clientUserMessageId: string }[] = [], n = 0;
@@ -219,6 +250,57 @@ describe('Codex driver', () => {
     await until(() => h.thread('t1').queuePaused === false);
     await d.dropQueued(b);
     await until(() => h.thread('t1').queue?.length === 0);
+  });
+
+  it('holds a queued message while it is edited: once it is the head it and the rest leave Codex\'s queue, then go back in order', async () => {
+    let q: { id: string; input: { type: string; text: string }[]; clientUserMessageId: string }[] = [], n = 0;
+    const srv: ReturnType<typeof fakeServer> = fakeServer((method, p) => {
+      const P = p as { input?: { type: string; text: string }[]; clientUserMessageId?: string; queuedSubmissionId?: string; queuedSubmissionIds?: string[] };
+      const changed = () => queueMicrotask(() => srv.notify('thread/queue/changed', { threadId: 'cx-1' }));
+      if (method === 'turn/start') return { turn: { id: 'turn-1' } };
+      if (method === 'thread/queue/list') return { data: q, nextCursor: null };
+      if (method === 'thread/queue/add') { const s = { id: 'q' + ++n, input: P.input!, clientUserMessageId: P.clientUserMessageId! }; q.push(s); changed(); return { queuedSubmission: s }; }
+      if (method === 'thread/queue/delete') { q = q.filter(x => x.id !== P.queuedSubmissionId); changed(); return { deleted: true }; }
+      if (method === 'thread/queue/update') { q = q.map(x => (x.id === P.queuedSubmissionId ? { ...x, input: P.input! } : x)); changed(); return {}; }
+      if (method === 'thread/queue/reorder') { q = P.queuedSubmissionIds!.map(i => q.find(x => x.id === i)!); changed(); return {}; }
+      return {};
+    });
+    const texts = () => h.thread('t1').queue?.map(x => x.text);
+    const server = () => q.map(x => x.input[0].text);
+    // a turn ends the way the app-server ends one: its queue's head starts as the next turn by itself
+    let turns = 1;
+    const endTurn = async () => {
+      srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-' + turns, status: 'completed', error: null, durationMs: 10 } });
+      const head = q.shift(); if (!head) return;
+      srv.notify('thread/queue/changed', { threadId: 'cx-1' });
+      srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-' + ++turns } });
+      return head.input[0].text;
+    };
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'first' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    for (const t of ['a', 'b', 'c']) await d.send({ text: t, queue: true });
+    await until(() => texts()?.length === 3);
+    const b = h.thread('t1').queue![1].id;
+    // held behind a: nothing moves yet
+    await d.holdQueued(b);
+    expect(server()).toEqual(['a', 'b', 'c']);
+    // a starts; b is the head now, so b and c come out of Codex's queue (still shown, in place)
+    expect(await endTurn()).toBe('a');
+    await until(() => q.length === 0);
+    await until(() => texts()?.join() === 'b,c');
+    // one queued meanwhile waits behind them; the edit lands on the held copy
+    await d.send({ text: 'd', queue: true });
+    await d.editQueued(b, 'b, edited');
+    await until(() => texts()?.join() === 'b, edited,c,d');
+    expect(q).toEqual([]);
+    // the turn ends with b still held: nothing starts
+    expect(await endTurn()).toBeUndefined();
+    // the edit ends: they go back in order
+    await d.holdQueued(null);
+    expect(server()).toEqual(['b, edited', 'c', 'd']);
+    await until(() => texts()?.join() === 'b, edited,c,d');
   });
 
   it('continues a stopped turn: a turn with no input and a Continued note, live and in history', async () => {
@@ -438,5 +520,49 @@ describe('Codex slash commands', () => {
     expect(srv.got.length).toBe(n);
     expect(h.view().length).toBe(before);
     expect(h.thread('t1').status).toBe('idle');
+  });
+});
+
+// Codex 0.172's unified exec: a command runs in a terminal of its own (processId), and one still running when its
+// turn ends goes on as a background terminal (its TUI's /ps), stopped with thread/backgroundTerminals/terminate.
+describe('Codex background terminals', () => {
+  const cmd = (id: string, status: string, x: object = {}) => ({ type: 'commandExecution', id, command: "/bin/bash -lc 'pnpm dev'", cwd: '/p', processId: 'p-' + id, source: 'unifiedExecStartup', status, commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null, ...x });
+  const run = async () => {
+    const srv = fakeServer(method => (method === 'turn/start' ? { turn: { id: 'turn-1' } } : {}));
+    const h = fakeHost([{ id: 't1', harness: 'codex', sessionId: 'cx-1' }]);
+    const d = new CodexDriver('t1', h.host, new CodexServers(srv.launch));
+    await d.send({ text: 'start the dev server and the tests' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c1', 'inProgress') });
+    srv.notify('item/commandExecution/outputDelta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'c1', delta: 'ready on :5173\n' });
+    // one that ends inside its turn is an ordinary command
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c2', 'inProgress', { command: 'ls' }) });
+    srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c2', 'completed', { command: 'ls', exitCode: 0 }) });
+    srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'completed', error: null, durationMs: 50 } });
+    await until(() => h.thread('t1').status === 'idle' && !!h.thread('t1').tasks);
+    return { srv, h, d };
+  };
+
+  it('lists a command still running when its turn ends, keeps reading its output, and stops it', async () => {
+    const { srv, h, d } = await run();
+    expect(h.thread('t1').tasks).toMatchObject([{ id: 'p-c1', kind: 'shell', label: 'pnpm dev', status: 'running', from: 'c1' }]);
+    expect(h.view().find(e => e.id === 'c1')).toMatchObject({ status: 'running', bg: 'p-c1' });
+    srv.notify('item/commandExecution/outputDelta', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'c1', delta: 'hmr update\n' });
+    await tick(20);
+    expect((await d.taskOutput('p-c1')).text).toBe('ready on :5173\nhmr update\n');
+    await d.stopTask('p-c1');
+    expect(srv.got.at(-1)).toMatchObject({ method: 'thread/backgroundTerminals/terminate', params: { threadId: 'cx-1', processId: 'p-c1' } });
+    expect(h.thread('t1').tasks).toMatchObject([{ status: 'stopped' }]);
+    // your next message clears it
+    await d.send({ text: 'thanks' });
+    expect(h.thread('t1').tasks).toBeUndefined();
+  });
+
+  it('ends it when its item completes after the turn, with the exit code on the row and in the tray', async () => {
+    const { srv, h } = await run();
+    srv.notify('item/completed', { threadId: 'cx-1', turnId: 'turn-1', item: cmd('c1', 'failed', { exitCode: 2, durationMs: 9000 }) });
+    await until(() => h.thread('t1').tasks?.[0].status === 'failed');
+    expect(h.thread('t1').tasks?.[0]).toMatchObject({ exit: 2 });
+    expect(h.view().find(e => e.id === 'c1')).toMatchObject({ status: 'failed', bg: 'p-c1', meta: 'exit 2 · 9.0s' });
   });
 });

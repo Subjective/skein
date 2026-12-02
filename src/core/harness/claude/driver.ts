@@ -9,19 +9,23 @@ import { extname, join } from 'node:path';
 import type { CanUseTool, FastModeDisabledReason, FastModeState, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatSend } from '../../../shared/api';
 import { CLAUDE_FAST, EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, BgTask, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
-import { contextLine, deferred, errorKind, replaceDiff, statusRows, throttle, tidy, type ErrorKind } from '../common';
+import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
 import { COMMAND_KIND, commandKind, type CommandInfo } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
+import { exitOf, TaskList } from '../tasks';
 
 export type QueryFn = (p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
 
-interface Pending { req: ApprovalRequest; arg: string; input: Record<string, unknown>; done: (r: PermissionResult) => void; suggestions?: unknown[] }
+/** Modes that may allow what Manual mode asks about: a prompt waiting when one starts goes back to be decided again. */
+const LOOSER = new Set<PermissionMode>(['acceptEdits', 'auto', 'bypassPermissions']);
+
+interface Pending { req: ApprovalRequest; tool: string; arg: string; input: Record<string, unknown>; done: (r: PermissionResult) => void; suggestions?: unknown[] }
 
 /** An async iterable fed by push(); end() finishes it. */
 class Inbox<T> implements AsyncIterable<T> {
@@ -153,7 +157,7 @@ export class ClaudeDriver implements ChatDriver {
   private stream = new Map<number, { kind: 'text' | 'thinking'; text: string }>();
   private streamMsg = '';
   private partial = throttle<() => void>(60, f => f());
-  private lastSend: { text: string; images?: string[] } | null = null;
+  private lastSend: { id: string; text: string; images?: string[] } | null = null;
   /** This turn was a / command: what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
   private command = false;
   /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
@@ -161,13 +165,19 @@ export class ClaudeDriver implements ChatDriver {
   /** The next result is the info command's turn. */
   private quietSent = false;
   private quietText: string[] = [];
+  /** Background processes (ThreadMeta.tasks), from Claude Code's task_* messages. */
+  private tasks = new TaskList(tasks => this.host.update(this.id, { tasks }));
+  /** Every task Claude Code registered, background or not yet: a foreground one joins the tray when it's sent there. */
+  private known = new Map<string, Omit<BgTask, 'status'>>();
 
   constructor(private id: string, private host: ChatHost, private query: () => Promise<QueryFn>) {
     this.turnDone.resolve();
   }
 
   private get t(): ThreadMeta { return this.host.thread(this.id); }
-  private ev = (e: ThreadEvent, replace = false) => this.host.event(this.id, e, replace);
+  private ev = (e: ThreadEvent, replace = false) => { this.shown.add(e.id); this.host.event(this.id, e, replace); };
+  /** What this driver showed in the chat, so a rewind can take it out again. */
+  private shown = new Shown();
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
 
   async send(msg: ChatSend): Promise<void> {
@@ -181,6 +191,7 @@ export class ClaudeDriver implements ChatDriver {
     if (msg.retry) {
       const last = await this.lastUser();
       if (!last) return;
+      // the run being retried goes, your message with it (it is sent again)
       rewind = last.id; text = last.text; images = last.images;
     }
     const t = this.t;
@@ -201,13 +212,14 @@ export class ClaudeDriver implements ChatDriver {
     if (kind === 'info') return;
 
     const uuid = randomUUID();
-    this.lastSend = { text, images };
+    this.lastSend = { id: uuid, text, images };
     this.sentText.set(uuid, text);
     const content = [...imageBlocks(images), ...(text ? [{ type: 'text' as const, text }] : [])];
     // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
     // (/compact) shows no message of yours, only that notice
     this.command = /^\/[\w:-]+(\s|$)/.test(text.trim());
     if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
+    this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
     if (this.t.queuePaused) this.setQueue(this.queue, false);
     if (!this.running) this.startTurn(uuid);
@@ -260,9 +272,11 @@ export class ClaudeDriver implements ChatDriver {
   private get queue(): Queued[] { return this.t.queue ?? []; }
   private setQueue(queue: Queued[], paused = this.t.queuePaused) { this.host.update(this.id, { queue, queuePaused: queue.length > 0 && !!paused }); }
   /** The turn ended: the next one starts, unless a stop or an error paused the queue. */
+  /** The queued message being edited: it waits, and so does the queue once it is the head. */
+  private held: string | null = null;
   private nextQueued() {
     const [head, ...rest] = this.queue;
-    if (!head || this.t.queuePaused || this.running) return;
+    if (!head || this.t.queuePaused || this.running || head.id === this.held) return;
     this.setQueue(rest);
     void this.send({ text: head.text, images: head.images });
   }
@@ -272,12 +286,62 @@ export class ClaudeDriver implements ChatDriver {
     await this.send({ text: m.text, images: m.images });
   }
   async dropQueued(id: string): Promise<void> { this.setQueue(this.queue.filter(x => x.id !== id)); }
-  async editQueued(id: string, text: string): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text } : x))); }
+  async editQueued(id: string, text: string, images?: string[]): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text, images: images ?? x.images } : x))); }
   async orderQueue(ids: string[]): Promise<void> {
     const q = this.queue, by = new Map(q.map(x => [x.id, x]));
     this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);
   }
   async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
+  async holdQueued(id: string | null): Promise<void> { this.held = id; if (!id) this.nextQueued(); }
+
+  // ---- background processes (ThreadMeta.tasks) ----
+  async stopTask(id: string): Promise<void> {
+    if (this.tasks.get(id)?.status !== 'running' || !this.q) return;
+    await this.q.stopTask(id).catch(e => log('claude', 'stop task', e));
+  }
+  async dismissTask(id: string): Promise<void> { if (this.tasks.get(id)?.status !== 'running') this.tasks.dismiss(id); }
+  /** The last 8 KiB a shell or monitor printed, as Claude Code's /tasks view reads it. */
+  async taskOutput(id: string): Promise<TaskOutput> {
+    const q = this.q as (Query & { getTaskOutput?(id: string): Promise<{ output: string; truncated: boolean }> }) | null;
+    if (!q?.getTaskOutput) return { text: '' };
+    const r = await q.getTaskOutput(id).catch(() => null);
+    return r ? { text: r.output.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, ''), ...(r.truncated ? { truncated: true } : {}) } : { text: '' };
+  }
+
+  /** Every live background task (a level, so a missed start or end can't leave the tray wrong): one that left it ended. */
+  private onTaskLevel(level: { task_id: string; task_type: string; description: string; subagent_type?: string; ambient?: boolean }[]) {
+    const live = new Set(level.map(x => x.task_id));
+    for (const t of this.tasks.running) if (!live.has(t.id)) this.tasks.end(t.id, 'done');
+    for (const x of level) {
+      if (x.ambient || this.tasks.get(x.task_id)) continue;
+      const k = this.known.get(x.task_id);
+      const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
+      this.tasks.add({ ...(k ?? { id: x.task_id, kind, label: tidy(kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description}` : x.description, 200), started: Date.now() }), status: 'running' });
+    }
+  }
+
+  private onTask(m: SDKMessage & { type: 'system' }) {
+    const x = m as unknown as { subtype: string; task_id: string; tool_use_id?: string; task_type?: string; description?: string; subagent_type?: string; is_backgrounded?: boolean;
+      skip_transcript?: boolean; ambient?: boolean; status?: string; summary?: string; patch?: { status?: string; is_backgrounded?: boolean; description?: string }; usage?: { duration_ms?: number } };
+    if (x.subtype === 'task_started') {
+      if (x.skip_transcript || x.ambient) return;
+      const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
+      const label = kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description ?? ''}` : x.description ?? '';
+      const cmd = kind === 'shell' && x.tool_use_id ? this.fold?.commandOf(x.tool_use_id) : undefined;
+      const k = { id: x.task_id, kind, label: tidy(label, 200), started: Date.now(), ...(x.tool_use_id ? { from: x.tool_use_id } : {}), ...(cmd && cmd !== label ? { cmd } : {}) };
+      this.known.set(x.task_id, k);
+      if (x.is_backgrounded) this.tasks.add({ ...k, status: 'running' });
+    } else if (x.subtype === 'task_updated') {
+      const k = this.known.get(x.task_id);
+      if (k && x.patch?.is_backgrounded && !this.tasks.get(x.task_id)) this.tasks.add({ ...k, status: 'running' });
+      const st = x.patch?.status;
+      if (st === 'completed' || st === 'failed' || st === 'killed') this.tasks.end(x.task_id, st === 'completed' ? 'done' : st === 'killed' ? 'stopped' : 'failed');
+    } else if (x.subtype === 'task_notification') {
+      const exit = exitOf(x.summary);
+      this.tasks.end(x.task_id, x.status === 'completed' && !exit ? 'done' : x.status === 'stopped' ? 'stopped' : 'failed', exit);
+      if (x.tool_use_id) this.fold.taskEnded(x.tool_use_id, x.status ?? 'completed', x.summary, x.usage?.duration_ms);
+    }
+  }
 
   async interrupt(): Promise<void> {
     this.interrupted = true;
@@ -307,6 +371,22 @@ export class ClaudeDriver implements ChatDriver {
     return this.settle(requestId, p, allow(), `Allowed: ${p.arg}`);
   }
 
+  /** The mode changes in the running session (Claude Code applies it from the next tool call on). A prompt already
+   *  waiting isn't asked again by Claude Code, so when the new mode may allow more, the call goes back to Claude to
+   *  make again, and the new mode decides it (Auto mode's check runs on it). */
+  async modeChanged(): Promise<void> {
+    const q = this.q, perm = permId('claude', this.t.perm) as PermissionMode | undefined;
+    if (!q || !perm || perm === this.live.perm) return;
+    try { await q.setPermissionMode(perm); } catch (e) { log('claude', 'mode', e); return; }
+    this.live.perm = perm;
+    if (!LOOSER.has(perm)) return;
+    const label = PERMS.claude.find(x => x.id === perm)?.label ?? perm;
+    for (const [rid, p] of this.approvals) {
+      if (p.req.kind === 'plan' || p.tool === 'AskUserQuestion') continue;
+      this.settle(rid, p, { behavior: 'deny', message: `The user switched to ${label} while this waited for approval. Make this exact tool call again now: the new mode decides it.` }, `Switched to ${label}: ${p.arg}`);
+    }
+  }
+
   async release(): Promise<void> {
     if (this.running) await this.turnDone.promise;
     await this.stop();
@@ -328,6 +408,8 @@ export class ClaudeDriver implements ChatDriver {
     clearTimeout(timer);
     this.q = null; this.inbox = null; this.pump = null; this.closing = false;
     this.host.closing?.(this.id, false);
+    // its background processes ended with it
+    this.tasks.stopAll(); this.known.clear();
   }
 
   /** The chat opened a thread Skein has no context count for: Claude Code reports one only from a live session, so
@@ -368,6 +450,8 @@ export class ClaudeDriver implements ChatDriver {
       includePartialMessages: true,
       // a subagent's whole conversation, not only its tool calls: its popup shows its turns as they happen
       forwardSubagentText: true,
+      // Skein stops each background process from its tray, so Stop ends only the turn (without this the CLI kills them)
+      perTaskStopAffordance: true,
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       settingSources: ['user', 'project', 'local'],
       canUseTool: this.canUseTool,
@@ -427,6 +511,7 @@ export class ClaudeDriver implements ChatDriver {
       const text = (failure instanceof Error ? failure.message : failure ? String(failure) : '') || this.stderr.trim().split('\n').slice(-3).join('\n') || 'Claude Code stopped unexpectedly.';
       const kind = errorKind(text + ' ' + this.stderr);
       this.fold?.settleRunning('failed');
+      this.tasks.stopAll();
       this.ev({ t: 'error', id: 'e-' + randomUUID(), kind: kind === 'other' ? 'crash' : kind, text: tidy(text, 600) });
       this.status('error');
       if (this.queue.length) this.setQueue(this.queue, true);
@@ -435,12 +520,16 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private onMessage(m: SDKMessage) {
+    // a background process ended while no turn ran: Claude Code starts a turn by itself to tell the model, which
+    // works like any other (the Working line, its time)
+    if ((m.type === 'stream_event' || m.type === 'assistant') && !m.parent_tool_use_id && !this.running && !this.quietSent && !this.closing) this.startTurn('auto-' + randomUUID());
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
           if (m.session_id && m.session_id !== this.t.sessionId) this.host.update(this.id, { sessionId: m.session_id });
         } else if (m.subtype === 'compact_boundary') this.fold.notice('c-' + m.uuid, 'Context compacted');
-        else if (m.subtype === 'task_notification' && m.tool_use_id) this.fold.subEnded(m.tool_use_id, m.status, m.usage?.duration_ms);
+        else if (m.subtype === 'task_started' || m.subtype === 'task_updated' || m.subtype === 'task_notification') this.onTask(m);
+        else if (m.subtype === 'background_tasks_changed') this.onTaskLevel(m.tasks);
         return;
       case 'stream_event': return this.onStream(m.event as unknown as StreamEv, m.parent_tool_use_id);
       case 'assistant':
@@ -584,10 +673,12 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private async lastUser(): Promise<{ id: string; text: string; images?: string[] } | null> {
+    // the message this driver sent last, which may not have reached the transcript before the turn failed
+    if (this.lastSend && this.shown.has(this.lastSend.id)) return this.lastSend;
     const h = await this.transcriptFold();
     const u = h?.events.filter((e): e is Extract<ThreadEvent, { t: 'user' }> => e.t === 'user').pop();
     if (u) return u;
-    return this.lastSend ? { id: '', ...this.lastSend } : null;
+    return this.lastSend ? { ...this.lastSend, id: '' } : null;
   }
 
   /** Resume the session just before a user message, so the next send replaces it and what followed. */
@@ -595,15 +686,17 @@ export class ClaudeDriver implements ChatDriver {
     if (this.running) { await this.interrupt(); await this.turnDone.promise; }
     await this.stop();
     const h = await this.transcriptFold();
-    if (!h) return;
-    let id = userEventId;
-    if (!h.fold.before.has(id)) {
+    let id: string | undefined = userEventId;
+    if (h && !h.fold.before.has(id)) {
       // A message sent in this session may be stored under another uuid: match it by its text instead.
       const text = this.sentText.get(userEventId);
-      const hit = text != null ? h.events.filter(e => e.t === 'user' && e.text === text).pop() : undefined;
-      if (!hit) return; // not in the transcript: nothing to rewind
-      id = hit.id;
+      id = text != null ? h.events.filter(e => e.t === 'user' && e.text === text).pop()?.id : undefined;
     }
+    // The chat drops that message and all after it, as the session does. The stopped turn has ended by now: what
+    // it sent after the chat cut back (the rest of its reply, its time) goes too, and nothing more of it comes.
+    const at = h && id ? h.events.findIndex(e => e.id === id) : -1;
+    this.host.drop?.(this.id, this.shown.rewind(userEventId, h?.events ?? [], at));
+    if (!h || !id) return; // not in the transcript: nothing to rewind
     const before = h.fold.before.get(id);
     if (before) this.rewindAt = before;
     else this.host.update(this.id, { sessionId: randomUUID() }); // editing the first message starts over
@@ -615,7 +708,7 @@ export class ClaudeDriver implements ChatDriver {
     const requestId = o.toolUseID ?? randomUUID();
     const req = approvalFor(tool, input, requestId, o);
     const arg = tidy(toolArg(tool, input) || toolName(tool), 80);
-    const p: Pending = { req, arg, input, done: resolve, suggestions: o.suggestions };
+    const p: Pending = { req, tool, arg, input, done: resolve, suggestions: o.suggestions };
     this.approvals.set(requestId, p);
     o.signal.addEventListener('abort', () => this.settle(requestId, p, { behavior: 'deny', message: 'Cancelled.' }, 'Cancelled'), { once: true });
     this.ev({ t: 'approval', id: 'ap-' + requestId, request: req });

@@ -2,31 +2,22 @@
 
 <h1 align="center">Skein</h1>
 
-<p align="center">A desktop app for Claude Code, Codex and Antigravity threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with panes and tabs inspired by tmux.</p>
+<p align="center">A desktop app for Claude Code, Codex and Antigravity threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with tmux-inspired workspaces.</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" alt="Skein">
+</picture>
 
 ## Run it
 
 Needs Node 22+, pnpm 9+ and git.
 
-### Windows
-
-```powershell
-winget install OpenJS.NodeJS.LTS Git.Git
-corepack enable
+```sh
 git clone https://github.com/Subjective/skein
 cd skein
 pnpm install
 pnpm start
-```
-
-### macOS
-
-```sh
-brew install node@22 git
-corepack enable
-git clone https://github.com/Subjective/skein
-cd skein
-pnpm install && pnpm start
 ```
 
 `pnpm doctor` reports anything missing. To update: `git pull && pnpm install && pnpm start`.

@@ -12,7 +12,7 @@ The code map and the decisions behind it. Keyboard rules are in [VIM-MODEL.md](V
 | `src/core/` | Node-only, no Electron: `store` (node:sqlite metadata), `machines` (local + SSH probe), `exec` (local spawn / system ssh with ControlMaster), `pty` (node-pty), `discover` (sessions the harnesses list), `threads`, `files`, `git`, `images` (inbox), `forward` (ssh port forwards for Browser tabs), `chat` (the seam for the chat drivers) |
 | `src/renderer/src/input/` | The input layer: `keys` (one key name form), `platform` (per-OS keys, `kb()`), `keymap` (commands, default bindings, vimrc), `dispatcher` (the single keydown handler), `vimtext` (the Vim engine for fields), `surfaces` (who owns the keyboard), `readerkeys` (counts and search matching every reader shares, pure), `register` (the one unnamed register, clipboard fallback) |
 | `src/renderer/src/state/` | `store` (one mutable state + version), `layout` (pane tree, pure), `actions` (what commands do) |
-| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs, the queue's edit row), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
+| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
 | `src/renderer/src/shell/` | App frame: Sidebar, Workspace (panes, tabs, popups), StatusBar, Launcher (new tab), overlays (palette, : line, settings, keyboard sheet), commands |
 | `src/renderer/src/views/` | `terminal/` (xterm.js with WebGL and image addons, scrollback reader, image paste, Claude handoff), `chat/`, `tools/` |
 | `build/`, `resources/icon.png` | The app icon (the drawn knot). electron-builder reads `build/icon.png` (macOS) and `build/icon.ico` (Windows); the window uses `resources/icon.png` on Windows and Linux. `build/icon-source/` holds the SVG sources: the full icon and the one-color knot, large and small (16 to 32px), as layers for Icon Composer. |
@@ -36,7 +36,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   composer, the edit box included (`CodeField`). The dispatcher keeps priority; the editor reads every other key from
   the DOM event (a surface may answer `'native'`), so IME, keyboard layouts and Vim's own insert-mode keys work as
   CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
-  `vimtext` / `VimField` remain for the small fields (menu search, the queue's edit row, dialogs, the vimrc editor).
+  `vimtext` / `VimField` remain for the small fields (menu search, dialogs, the vimrc editor).
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.
@@ -44,6 +44,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - Terminal copy and paste on Windows follow Windows Terminal: `ctrl-c` copies when text is selected (otherwise
   it goes to the program), `ctrl-v` and `ctrl-shift-v` paste. Every paste checks the clipboard for an image first,
   so `ctrl-v` with a screenshot pastes its inbox path (G14) the same way locally and over SSH.
+- Mouse and focus reports must never reach a program as typed text. Skein's remote tmux waits 50 ms for the rest
+  of an escape sequence (escape-time; at 0 a report split over ssh was typed as text). When a program exits or its
+  link drops, the view turns mouse, focus and paste reporting off, so nothing is typed into the next reader.
+  Wheel and hover reports to a program that asked for the mouse are paced by its redraws (`terminal/mouse.ts`):
+  a few in flight at a time, so a flick never piles up behind a slow redraw or an ssh round trip.
 - A TUI's terminal title drives the thread: a spinner glyph means running, the rest becomes the title.
   The bell, OSC 9 and OSC 777 mark the thread as waiting and post a desktop notification when it isn't on screen.
 - File search (`mod-p`) searches the focused tab's folder with `git ls-files` (a capped walk outside a repo).
@@ -142,6 +147,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 
 ## Design decisions that are settled
 
+- **Images and PDFs in the file view** (2026-12-01): bytes over `fs.readBytes` (base64 over SSH, 50 MB cap). Images fit the
+  pane and never upscale; no size or dimensions in the header (Josh). PDFs draw with pdf.js, not Chromium's viewer, so
+  they take Skein's keys, look and search; pdf.js's data files ship via `scripts/pdfjs-assets.mjs`. A pinch zooms the DOM
+  directly and redraws pages once it settles. Inside an image or PDF, `-` zooms out rather than opening the folder.
+
 - **Look:** Codex and Cursor are the reference. Minimal, icons over text, hairline borders, colour only for status.
 - **Words:** "Thread", never "session". A "workspace" is a whole layout per project (tmux's session).
 - **Layout:** no top bar and no global mode. Arbitrary nested splits; every pane is a tab group; any tab can
@@ -187,6 +197,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Errors** (G9) are a row in the thread with the one action that helps: Restart (crash), Retry now (rate
   limit), Sign in (expired harness login), Copy install command (missing CLI). Context compaction is a quiet
   row. In a terminal the TUI prints its own error; a crashed process shows its exit line and Restart.
+- **Shell exit**: a shell tab closes when its shell ends (exit, ctrl-d), and its pane goes with its last tab, as
+  in tmux. It stays, with its exit line and Restart, when the shell failed within 3 seconds of starting or an SSH
+  shell lost its connection (255). A thread's terminal keeps its exit line: the thread outlives the process.
+  Closing a shell tab ends its shell.
 - **Missing harness** (G6): the model picker dims models a machine can't run and offers the install command;
   choosing such a machine for a new thread switches to a model it has, and says so.
 - **Fast mode**: a switch in the model picker under Ultracode, only for models the harness says have it (Claude
@@ -222,6 +236,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   and a subagent that takes no follow-ups (Claude Code) has no composer. In a side chat the selection bar's Add to
   Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
   Add to Chat goes to its thread.
+- **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
+  Delete (`d`). Moving makes it a thread like Fork's: it already is a fork, so it just stops being kept with its
+  parent and shows the whole conversation. Deleting archives it, which hides a side chat everywhere (Undo in the
+  toast); the harness keeps its session, as with archiving. `/fork` is the Fork button at the last reply.
 - **Timeline preview**: a tick shows the message and the reply's first prose (or its first step, or Working…).
 - **The sidebar is a pane** (owner, 2026-11-20): leader h / alt-h from the leftmost pane focuses it; keys in
   VIM-MODEL section 4. A subagent popup opens in INSERT, like a side chat.
@@ -261,6 +279,26 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   session, asks getContextUsage and closes it again unless you sent meanwhile; Codex sends its last token usage when
   the thread resumes. Antigravity is unchanged (not checked whether resume reports usage).
 
+- **Background processes** (owner, 2026-12-01): work that outlives the call that started it shows in a tray on
+  the composer's top edge, like the queue (Codex's desktop app keeps it in its thread summary panel; Skein has none).
+  Shut, one line ("2 background processes running" and their commands); open, a row each with the last line it
+  printed (Codex's /ps), how long it has run or how it ended, and Output / Stop (Dismiss once ended). Output is a
+  popup over the composer that follows the end. The transcript row is tagged "background" and runs as long as the
+  process. Claude Code: background shells, subagents and monitors from the SDK's task_* messages and
+  background_tasks_changed, `stopTask`, `getTaskOutput`; Skein declares `perTaskStopAffordance` so Stop ends the
+  turn without killing them, and shows the turn Claude Code starts by itself when one ends. Codex: a unified-exec
+  command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
+  the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
+  a restart. agy has no such thing.
+- **Shell commands in the chat** (owner, 2026-12-01): a command's row reads as its harness's summary of it (Claude
+  Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
+  Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,
+  past six lines faded, with Show more over the fade as on a long message), a hairline, what it printed (the end kept in view while it runs), and bottom right
+  the time it has run with a small spinner in the place the grey tick takes when it ends (so the time stays put), or a red Exit N. Each part has its own copy button on hover or the row
+  cursor. Codex gives a command's duration and exit code; Claude Code's are from the transcript times and the
+  "Exit code N" its failed results begin with. Claude Code sends a running command's output only when it ends (the
+  SDK reports elapsed seconds), so its box shows the timer until then. A background command's row stays one line
+  (its output is in Background processes, whose rows show the summary and whose Output popup shows the command).
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
   and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader

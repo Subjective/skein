@@ -35,8 +35,30 @@
 .tool.turn > summary { user-select: none; }
 .tool.turn > summary .v { color: inherit; }
 .tool.turn > summary:hover .v { color: var(--fg); }
-.tool.edited .ef { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.tool.edited .ef + .ef::before { content: ','; margin: 0 2px 0 -6px; color: var(--fg-3); }
+/* The files a turn edited (Codex's card): totals and View changes on top, a row per file, Show N more files under them.
+   Each line is a reader row: the cursor fills a file row edge to edge, and rings View changes on the header. */
+.edited { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.edited > * { flex: none; }
+.ec-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 7px 0 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); color: var(--fg-3); white-space: nowrap; }
+.ec-head svg.i { width: 14px; height: 14px; flex: none; }
+.ec-head .v { color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.ec-head .ec-view { margin-left: auto; background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.ec-head .ec-view:hover { background: var(--hover); }
+.ec-head.rowcur { background: var(--bg-2); box-shadow: none; border-radius: 0; color: var(--fg-3); }
+.ec-file { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 12px; transition: background var(--ease); }
+.ec-file:hover, .ec-file.rowcur { background: var(--hover); box-shadow: none; border-radius: 0; }
+.ec-file.rowcur { background: var(--active); }
+.ec-file code.flink { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: var(--fg); }
+.ec-file code.flink:hover { text-decoration: none; }
+.ec-file code.flink::after { content: ''; position: absolute; inset: 0; }   /* the whole row opens the file */
+.ec-dir { color: var(--fg-3); }
+.ec-file .nums { flex: none; }
+.ec-more { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--line); color: var(--fg-2); font-size: 13px; text-align: left; transition: color var(--ease); }
+.ec-more:hover { color: var(--fg); }
+.ec-more.rowcur { background: var(--active); box-shadow: none; border-radius: 0; color: var(--fg); }
+.ec-more svg.i { width: 13px; height: 13px; transition: transform var(--ease); }
+.ec-more[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .ec-file, .ec-more, .ec-more svg.i { transition: none; } }
 /* a fold slides open and shut as its arrow turns */
 .thread { interpolate-size: allow-keywords; }
 /* the slide clips only up and down, and an open fold lets the cursor's ring on its first and last rows show */
@@ -54,13 +76,13 @@
 
 /* Timeline ticks, as in Cursor (Josh, 2026-11-20): a little thicker, and the pointer lengthens and darkens the ticks
    around it, most at the one under it (--w is 1 there and falls off over about three ticks each side). */
-.ticks button i { height: 1.5px; width: calc(7px + 12px * var(--w, 0)); background: color-mix(in srgb, var(--fg) calc(var(--c, 0) * 100%), var(--fg-4)); transition: width 120ms ease-out, background-color 120ms ease-out; }
-.ticks button.on i { background: var(--fg); }
+.tk-bars rect { width: calc(7px + 12px * var(--w, 0)); fill: color-mix(in srgb, var(--fg) calc(var(--c, 0) * 100%), var(--fg-4)); shape-rendering: crispEdges; transition: width 120ms ease-out, fill 120ms ease-out; }
+.tk-bars rect.on { fill: var(--fg); }
 /* the turn changed files: a small green dot after its tick (it rides the tick's end as it lengthens) */
-.ticks button.changed::after { content: ''; flex: none; width: 3px; height: 3px; margin-left: 3px; border-radius: 50%; background: var(--green); }
+.ticks button.changed::after { content: ''; flex: none; width: 3px; height: 3px; margin-left: calc(10px + 12px * var(--w, 0)); transition: margin-left 120ms ease-out; border-radius: 50%; background: var(--green); }
 .ticks { cursor: default; }
 body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: none; }
-@media (prefers-reduced-motion: reduce) { .ticks button i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tk-bars rect, .ticks button.changed::after { transition: none; } }
 
 /* esc esc: the first esc arms stop, the button says so (the scale / opacity in comes from ui/motion) */
 .send.armed .esc { font: 600 9.5px/1 var(--sans); letter-spacing: .02em; }
@@ -69,3 +91,35 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .seltb { padding: 0 3px; }
 .seltb .btn { padding: 0 8px; margin: 0; }
 .seltb i { margin: 0 3px; }
+
+/* A shell command (Transcript Command): the row is its summary; open, a box with the whole command, a hairline,
+   what it printed, and how it ended bottom right. Copy buttons show on hover and on the reader's cursor. */
+.cx .cx-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cx[open] > summary .cx-shut { display: none; }   /* the box says how it ended */
+.cx-box { position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
+.cx-cmd { position: relative; padding: 8px 40px 8px 12px; color: var(--fg); }
+.cx-cmd > code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: none; padding: 0; border-radius: 0; }
+.cx-cmd.shut > code { max-height: calc(1.6em * 6); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); }
+.cx-cmd.shut { padding-bottom: 28px; }
+.cx-ps { color: var(--fg-4); user-select: none; }
+.cx-more { display: flex; margin: 2px 0 -4px; font-family: var(--sans); }
+.cx-cmd.shut > .cx-more { position: absolute; left: 12px; bottom: 4px; margin: 0; }   /* on the fade: the box keeps its height */
+.cx-cmd.shut > code { cursor: pointer; }
+.cx-ob { position: relative; border-top: 1px solid var(--line); }
+.cx-out { margin: 0; padding: 8px 12px; max-height: calc(1.6em * 10 + 16px); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cx-box > :nth-last-child(2) { padding-bottom: 24px; }   /* room for how it ended, under the last part */
+.cx-box > .cx-ob:nth-last-child(2) { padding-bottom: 0; }
+.cx-box > .cx-ob:nth-last-child(2) > .cx-out { padding-bottom: 24px; }
+.cx-cmd > .ib, .cx-ob > .ib { position: absolute; top: 5px; right: 6px; opacity: 0; background: var(--bg-2); transition: opacity var(--ease); }
+.cx-cmd:hover > .ib, .cx-ob:hover > .ib, .cx > summary.rowcur ~ * .ib, .cx-box .ib:focus-visible { opacity: 1; }
+.cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 4px; font: 11.500px var(--sans); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
+.cx-end.c-del { color: var(--red); }
+.cx-end svg.i, .cx-end .spin { width: 12px; height: 12px; flex: none; }
+.sh-cmd { font-weight: 500; } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
+@media (prefers-reduced-motion: reduce) { .cx-cmd > .ib, .cx-ob > .ib { transition: none; } }
+
+/* a running turn's header ("Working for 12s") or, before any step, its status line ("Thinking for 3s"): a light sweeps across */
+.tool.turn > summary .v.shine, .live .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 2.4s linear infinite; font-variant-numeric: tabular-nums; }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .tool.turn > summary .v.shine, .live .shine { animation: none; background: none; color: inherit; } }
+.live .shine .dim { font-size: inherit; }

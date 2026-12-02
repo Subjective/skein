@@ -25,6 +25,12 @@ export function log(thread: string): Log {
   return l;
 }
 
+/** Read the thread's history again (a side chat made a thread: it shows the turns it carried over too). */
+export function reload(thread: string) {
+  const l = logs.get(thread);
+  if (l && !l.loading) { l.loaded = false; log(thread); }
+}
+
 /** A history snapshot plus the events pushed while it loaded. Pushes win: they carry the ids later updates use.
  *  A harness may name the same message differently in its transcript (Codex numbers its rollout lines, the live
  *  prompt carries a client id), so a snapshot message with the same kind and text as a push is that push, once. */
@@ -93,8 +99,9 @@ export interface Quote { id: string; text: string; src: string; start?: number; 
 export interface Draft { text: string; images: string[]; quotes: Quote[] }
 export const blank = (): Draft => ({ text: '', images: [], quotes: [] });
 
-/** A tab's composer draft, and the box that edits one of its messages (G8). */
-export interface TabChat { draft: Draft; edit?: { event: string; draft: Draft } }
+/** A tab's composer draft, the box that edits one of its messages (G8), and a queued message being edited in the
+ *  composer (`saved`: what the composer held before, back when that edit ends). */
+export interface TabChat { draft: Draft; edit?: { event: string; draft: Draft }; queued?: { id: string; saved: Draft } }
 const tabs = new Map<string, TabChat>();
 export function tabChat(tabId: string): TabChat {
   let t = tabs.get(tabId);
@@ -125,13 +132,56 @@ export const TOK = /⁣[^⁣]*⁣/g;
 /** A chip's lead: an em space and a thin space, which hold the chat icon the composer draws over them (as Cursor's). */
 export const QI = '\u2003\u2009';
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-export const tokenOf = (q: Quote) => `${TK}${QI}“${clip(q.text, 40)}”${TK}`;
+export const tokenOf = (q: Quote) => `${TK}${QI}“${clip(q.text.replace(/\s+/g, ' '), 40)}”${TK}`;
 /** A draft saved before chips had their icon: give each of its quotes the icon's space, so it still sends. */
 export function withIcons(t: string) { return t.replace(/⁣“([^⁣]*)⁣/g, (_, x: string) => `${TK}${QI}“${x}${TK}`); }
-/** The text the harness receives: each chip becomes its whole quote (a chip with no quote, its own words). */
+/** A quote as Markdown: a block quote on lines of its own. */
+const asMd = (s: string) => s.trim().split('\n').map(l => (l.trim() ? `> ${l}` : '>')).join('\n');
+/** The text the harness receives: each chip becomes its whole quote as a Markdown block quote, so the sent message
+ *  shows it as a quote and editing it gives the chip back (`incoming`); a chip with no quote, its own words. */
 export function outgoing(d: Draft): string {
   const pool = [...d.quotes];
-  return d.text.replace(TOK, m => { const i = pool.findIndex(q => tokenOf(q) === m); return i >= 0 ? `“${pool.splice(i, 1)[0].text}”` : m.replace(new RegExp(TK, 'g'), ''); }).trim();
+  let out = '', last = 0, lead = false;
+  for (const m of d.text.matchAll(TOK)) {
+    let words = d.text.slice(last, m.index);
+    if (lead) words = words.replace(/^\s+/, '');
+    const i = pool.findIndex(q => tokenOf(q) === m[0]);
+    if (i < 0) { out += words + m[0].replace(new RegExp(TK, 'g'), ''); lead = false; }
+    else { out = (out + words).replace(/\s+$/, ''); out += (out ? '\n\n' : '') + asMd(pool.splice(i, 1)[0].text) + '\n\n'; lead = true; }
+    last = m.index + m[0].length;
+  }
+  const rest = d.text.slice(last);
+  return (out + (lead ? rest.replace(/^\s+/, '') : rest)).trim();
+}
+/** Where each sent quote came from, by its words, for the session: the harness keeps only the Markdown, so without
+ *  this a quote edited back into a chip would no longer point at (or light up) its source. */
+const sentFrom = new Map<string, Pick<Quote, 'src' | 'start' | 'len'>>();
+/** Remember the sources of a draft's quotes as it is sent. */
+export function rememberQuotes(d: Draft) {
+  for (const q of d.quotes) if (q.src) sentFrom.set(q.text.trim(), { src: q.src, start: q.start, len: q.len });
+}
+/** A sent message back in the edit box: each Markdown block quote (outside code fences) is a chip again, pointing at
+ *  its source when it was sent from this session. `at` maps an offset in the message to one in the draft (inside a
+ *  quote: just after its chip). */
+export function incoming(msg: string): { text: string; quotes: Quote[]; at: (n: number) => number } {
+  const lines = msg.split('\n'), quotes: Quote[] = [], marks: { a: number; z: number; b: number; e: number }[] = [];
+  let text = '', pos = 0, fence = false;
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].startsWith('```')) fence = !fence;
+    if (fence || !lines[i].startsWith('>')) { text += lines[i] + (i < lines.length - 1 ? '\n' : ''); pos += lines[i].length + 1; i++; continue; }
+    const a = pos, b = text.length, body: string[] = [];
+    while (i < lines.length && lines[i].startsWith('>')) { body.push(lines[i].replace(/^>\s?/, '')); pos += lines[i].length + 1; i++; }
+    const words = body.join('\n').trim();
+    const q: Quote = { id: `sent${quotes.length}`, text: words, src: '', ...sentFrom.get(words) };
+    quotes.push(q);
+    text += tokenOf(q) + (i < lines.length ? '\n' : '');
+    marks.push({ a, z: pos, b, e: text.length });
+  }
+  const at = (n: number) => {
+    const m = marks.filter(x => x.a <= n).pop();
+    return !m ? n : n < m.z ? m.b + tokenOf(quotes[marks.indexOf(m)]).length : m.e + n - m.z;
+  };
+  return { text, quotes, at };
 }
 /** Quotes whose chip was deleted, by chip, so undo (u) brings back the quote and not just its words. */
 const gone = new Map<string, Quote>();

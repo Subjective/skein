@@ -10,7 +10,8 @@ import { bundledCommands } from '@shared/commands';
 import { bundledOptions } from '@shared/models';
 
 const listeners = new Set<(e: SkeinEvent) => void>();
-const emit = (e: SkeinEvent) => setTimeout(() => listeners.forEach(f => f(e)), 0);
+// a push is a copy, as IPC's is: the UI never shares an object the stand-in goes on changing (tests/ui queue Undo)
+const emit = (e: SkeinEvent) => { const c = structuredClone(e); setTimeout(() => listeners.forEach(f => f(c)), 0); };
 const now = Date.now(), min = 60_000;
 const machines: Machine[] = [
   { id: 'local', name: 'This PC', os: 'Windows', link: 'up', has: ['claude', 'codex', 'agy'], home: 'C:\\Users\\you' },
@@ -30,6 +31,33 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
+// what the background processes print (fakeChat's "background"): chat.taskOutput
+const devLog = `> skein@0.1.0 dev /Users/you/projects/skein
+> electron-vite dev
+
+vite v6.3.5 building SSR bundle for development...
+✓ 41 modules transformed.
+out/main/index.js  212.48 kB
+built in 1.21s.
+
+build the electron main process successfully
+
+-----
+
+dev server running for the electron renderer process at:
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+
+start electron app...
+[main] restored 8 threads, 3 panes
+11:42:07 [vite] hmr update /src/views/chat/ChatView.tsx
+11:42:31 [vite] hmr update /src/views/chat/Transcript.tsx`;
+const tails: Record<string, string> = {
+  bg1: devLog,
+  bg2: ' ✓ sessions/store.test.ts (12 tests) 41ms\n ✓ sessions/lock.test.ts (9 tests) 18ms\n\n Test Files  2 passed (2)\n      Tests  21 passed (21)\n\n Waiting for file changes...',
+  bg4: 'vite v6.3.5 building for production...\n✓ 412 modules transformed.\nbuilt in 4.12s',
+};
 Object.assign(threads[0], { model: 'opus', effort: 'medium', perm: 'acceptEdits', ctx: 38, ctxTokens: { used: 76_400, max: 200_000, compactAt: 167_000, parts: [
   // Claude Code's breakdown (getContextUsage categories), adding up to `used`
   { id: 'system_prompt', name: 'System prompt', tokens: 3_100 }, { id: 'system_tools', name: 'System tools', tokens: 14_700 }, { id: 'mcp', name: 'MCP', tokens: 3_100 },
@@ -105,14 +133,15 @@ export const fakeApi: SkeinBridge = {
   },
   fs: {
     list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),
-    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : ''), write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
+    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), copyFile: async (m, p) => { (window as unknown as { __copiedFile?: string }).__copiedFile = m + ':' + p; }, write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
     find: async (_m, dir) => (fakeFs.owns(dir) ? fakeFs.files() : ['README.md', 'package.json', 'src/main/index.ts', 'src/core/pty.ts', 'src/core/files.ts', 'src/renderer/src/shell/App.tsx', 'src/renderer/src/shell/overlays.tsx', 'docs/VIM-MODEL.md']),
   },
   threads: {
-    list: async () => threads, discover: async () => [],
+    list: async () => structuredClone(threads), discover: async () => [],
     create: async spec => {
-      // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it
-      const dir = spec.worktree ? `~/.skein/worktrees/${spec.dir.split('/').pop()}/a1b2c3` : spec.dir;
+      // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it (outside a
+      // repository the thread starts in the folder)
+      const dir = spec.worktree && fakeFs.owns(spec.dir) ? `~/.skein/worktrees/${spec.dir.split('/').pop()}/a1b2c3` : spec.dir;
       const t = T('n' + Date.now(), spec.harness, spec.machine, dir, spec.side ? 'New side chat' : 'New thread', 0, { parent: spec.parent, side: spec.side, model: spec.model, effort: spec.effort, perm: spec.perm });
       threads.unshift(t); chat.fork(spec, t); return t;
     },
@@ -143,7 +172,10 @@ export const fakeApi: SkeinBridge = {
       if (t?.harness === 'claude') for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
       return chat.send(id, msg);
     },
-    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, info: chat.info,
+    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, holdQueued: chat.queue.hold, info: chat.info,
+    taskOutput: async (_id, task) => ({ text: tails[task] ?? '' }),
+    stopTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.map(x => (x.id === task ? { ...x, status: 'stopped' as const, ended: Date.now() } : x)) }); },
+    dismissTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.filter(x => x.id !== task) }); },
   },
   pty: {
     spawn: async spec => {
@@ -154,6 +186,9 @@ export const fakeApi: SkeinBridge = {
       return id;
     },
     write: (id, d) => {
+      // a shell ends on `exit [code]`, or ctrl-d on an empty line
+      const quit = ran.has(id) && ((d === '\x04' && !lines.get(id)) || (d === '\r' && /^\s*exit(\s+\d+)?\s*$/.test(lines.get(id) || '')));
+      if (quit) { const code = Number(/\d+/.exec(lines.get(id) || '')?.[0] || 0); lines.delete(id); ran.delete(id); emit({ type: 'pty.data', id, data: '\r\n' }); emit({ type: 'pty.exit', id, code }); return; }
       if (d === '\r' && ran.has(id)) ran.get(id)!.cmd = lines.get(id) || '';
       if (d === '\r') { emit({ type: 'pty.data', id, data: '\r\n' + (lines.get(id) ? 'mock: ' + lines.get(id) + '\r\n' : '') + '> ' }); lines.set(id, ''); return; }
       if (d === '\x7f') { lines.set(id, (lines.get(id) || '').slice(0, -1)); emit({ type: 'pty.data', id, data: '\b \b' }); return; }

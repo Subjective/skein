@@ -13,6 +13,7 @@ import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '
 import type { ChatDriver, ChatHost } from '../../chat';
 import type { Rpc } from '../codex/rpc';
 import { errorKind, tidy } from '../common';
+import { log } from '../../log';
 import type { AgyServers, ConfigOption, ContentBlock, Opened, PermissionRequest, Update } from './acp';
 import { AgyFold, callEvents, shortPath } from './fold';
 import { agyOptions } from './options';
@@ -123,9 +124,11 @@ export class AgyDriver implements ChatDriver {
   // ---- the queue (ThreadMeta.queue): Skein's, as agy keeps none ----
   private get queue(): Queued[] { return this.t.queue ?? []; }
   private setQueue(queue: Queued[], paused = this.t.queuePaused) { this.host.update(this.id, { queue, queuePaused: queue.length > 0 && !!paused }); }
+  /** The queued message being edited: it waits, and so does the queue once it is the head. */
+  private held: string | null = null;
   private nextQueued() {
     const [head, ...rest] = this.queue;
-    if (!head || this.t.queuePaused || this.running) return;
+    if (!head || this.t.queuePaused || this.running || head.id === this.held) return;
     this.setQueue(rest);
     void this.send({ text: head.text, images: head.images });
   }
@@ -136,12 +139,13 @@ export class AgyDriver implements ChatDriver {
     this.nextQueued();
   }
   async dropQueued(id: string): Promise<void> { this.setQueue(this.queue.filter(x => x.id !== id)); }
-  async editQueued(id: string, text: string): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text } : x))); }
+  async editQueued(id: string, text: string, images?: string[]): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text, images: images ?? x.images } : x))); }
   async orderQueue(ids: string[]): Promise<void> {
     const q = this.queue, by = new Map(q.map(x => [x.id, x]));
     this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);
   }
   async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
+  async holdQueued(id: string | null): Promise<void> { this.held = id; if (!id) this.nextQueued(); }
 
   async interrupt(): Promise<void> {
     if (!this.running) return;
@@ -155,6 +159,15 @@ export class AgyDriver implements ChatDriver {
     if (!p) return;
     const opt = p.req.options.find(o => o.id === optionId);
     this.settle(requestId, p, { outcome: { outcome: 'selected', optionId } }, `${opt?.primary ? 'Allowed' : opt?.label ?? 'Answered'}: ${p.arg}`);
+  }
+
+  /** The mode changes in the session now, in a running turn too (ACP session/set_mode). A prompt already waiting
+   *  stays: ACP has no way to send the call back to be decided again. */
+  async modeChanged(): Promise<void> {
+    const mode = permId('agy', this.t.perm), sessionId = this.t.sessionId;
+    if (!mode || mode === this.live.mode || !this.rpc?.alive || !this.loaded || !sessionId) return;
+    try { await this.rpc.request('session/set_mode', { sessionId, modeId: mode }); this.live.mode = mode; }
+    catch (e) { log('agy', 'mode', e); }
   }
 
   /** Create (or resume) the session now, so its id is known before either view uses it. */

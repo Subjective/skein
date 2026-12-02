@@ -1,5 +1,5 @@
 // Folder browsing and file read / write on a machine.
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DirEntry, Machine } from '../shared/types';
@@ -52,11 +52,16 @@ export function encodeText(text: string, enc: TextEncoding): Buffer {
 /** The encoding each file was read in, so a save writes it back the same way. */
 const encodings = new Map<string, TextEncoding>();
 
-/** A file's bytes, as they are (a copy between machines keeps the encoding). */
-export async function readBytes(m: Machine, path: string): Promise<Buffer> {
-  if (!m.ssh) return readFile(expandLocal(path));
-  // base64, so the bytes survive the trip (stdout is read as UTF-8)
-  const r = await run(m, `base64 < ${sqPath(path)}`);
+/** A file's bytes, as they are (a copy between machines keeps the encoding). Over `cap` bytes it refuses, saying the size. */
+export async function readBytes(m: Machine, path: string, cap?: number): Promise<Buffer> {
+  if (!m.ssh) {
+    const p = expandLocal(path);
+    if (cap) { const n = (await stat(p)).size; if (n > cap) throw new Error(`too large: ${n}`); }
+    return readFile(p);
+  }
+  // base64, so the bytes survive the trip (stdout is read as UTF-8); the size check runs on the machine first
+  const q = sqPath(path);
+  const r = await run(m, cap ? `n=$(wc -c < ${q}) || exit 1; if [ "$n" -gt ${cap} ]; then echo "too large: $n" >&2; exit 3; fi; base64 < ${q}` : `base64 < ${q}`);
   if (r.code !== 0) throw new Error(r.stderr.trim());
   return Buffer.from(r.stdout, 'base64');
 }

@@ -122,3 +122,31 @@ const kTokens = (n: number) => (n >= 1e6 ? `${Math.round(n / 1e5) / 10}M` : n >=
 /** "32.1k / 200k tokens (16%)" */
 export const contextLine = (c?: { used: number; max: number }) =>
   c && c.max ? `${kTokens(c.used)} / ${kTokens(c.max)} tokens (${Math.round((c.used / c.max) * 100)}%)` : undefined;
+
+/** The ids of the events a driver showed in the chat, in the order they first came. An edit or a retry takes out a
+ *  message and everything after it, including what the stopped turn sends after the chat cut it back. */
+export class Shown {
+  private ids = new Set<string>();
+  constructor(private max = 5000) {}
+  add(id: string) {
+    if (this.ids.has(id)) return;
+    this.ids.add(id);
+    if (this.ids.size > this.max) this.ids.delete(this.ids.values().next().value!);
+  }
+  has(id: string) { return this.ids.has(id); }
+  private from(id: string): string[] {
+    if (!this.ids.has(id)) return [];
+    const all = [...this.ids];
+    return all.slice(all.indexOf(id));
+  }
+  /** Rewind to before message `id`: the ids the chat loses, which this forgets. That is what was shown here from it on,
+ *  and the record's events from `at` (its index in the harness's record, -1 when it isn't there) on. A message only
+ *  the record has came before everything shown here, but for what the record holds before it. */
+  rewind(id: string, record: ThreadEvent[], at: number): string[] {
+    const kept = new Set(at >= 0 ? record.slice(0, at).map(e => e.id) : []);
+    const live = this.ids.has(id) ? this.from(id) : at >= 0 ? [...this.ids].filter(x => !kept.has(x)) : [];
+    const gone = [...new Set([...live, ...(at >= 0 ? record.slice(at).map(e => e.id) : [])])];
+    for (const x of gone) this.ids.delete(x);
+    return gone;
+  }
+}

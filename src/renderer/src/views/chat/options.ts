@@ -3,7 +3,7 @@
 // until it answers or when it can't be asked. The backend takes ids or labels; we store ids.
 import { useEffect, useState } from 'react';
 import type { Density, Harness } from '@shared/types';
-import { bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
+import { AUTO_PERM, bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
 import { bundledCommands, commandKind, CORE, type HarnessCommand, type HarnessCommands } from '@shared/commands';
 import { api } from '../../api';
 import { bump } from './state';
@@ -66,6 +66,11 @@ export const permLabel = (h: Harness, v?: string) => PERMS[h].find(p => p.id ===
 /** The current permission id (the harness's default when the thread sets none). */
 export const permOf = (h: Harness, v?: string) => permId(h, v) ?? unsetPerm(h);
 export { effortId, permId };
+/** The mode a new thread starts in: the harness's auto mode where it offers one on the machine (Claude Code's Auto
+ *  mode needs a model that supports it; Codex's Approve for me needs policy to allow it), else none set. A new
+ *  thread doesn't take the mode last picked elsewhere: Plan or Bypass permissions are choices for one task. */
+export const newPerm = (h: Harness, machine?: string) =>
+  (known(h, machine).perms.some(p => p.id === AUTO_PERM[h]) ? AUTO_PERM[h] : undefined);
 
 /** The permission menu: the modes the harness offers on the machine (Claude: the SDK's permission modes, Auto mode
  *  where a model has it; Codex: its approval presets that managed policy allows), less the ones its own picker
@@ -84,7 +89,7 @@ export interface Slash { cmd: string; hint: string; display: string; icon: strin
 const ICONS: Record<string, string> = { clear: 'compose', new: 'plus', compact: 'layers', model: 'agent', effort: 'sliders', plan: 'tree', resume: 'clock',
   review: 'check', 'code-review': 'check', 'security-review': 'lock', init: 'file', mcp: 'plug', permissions: 'shield', approvals: 'shield',
   status: 'host', usage: 'host', context: 'brain', diff: 'diff', mention: 'clip', rename: 'pencil', loop: 'retry', 'reload-plugins': 'retry',
-  'reload-skills': 'retry', debug: 'alert', doctor: 'alert', config: 'wrench', color: 'sun', side: 'chat', sidechats: 'chat', subagents: 'agent', 'list-agents': 'agent' };
+  'reload-skills': 'retry', debug: 'alert', doctor: 'alert', config: 'wrench', color: 'sun', fork: 'branch', side: 'chat', sidechats: 'chat', subagents: 'agent', 'list-agents': 'agent' };
 const displayOf = (name: string) => ({ mcp: 'MCP', side: 'Side chat', sidechats: 'Side chats' } as Record<string, string>)[name] || (name[0].toUpperCase() + name.slice(1)).replace(/-/g, ' ');
 const slash = ([cmd, hint]: [string, string]): Slash => {
   const name = cmd.slice(1);
@@ -149,7 +154,9 @@ export function useHarnessCommands(h: Harness, machine = 'local', dir = '~'): Sl
 export const slashHit = (c: Slash, q: string) => c.cmd.slice(1).startsWith(q.replace(/^[/$]/, ''));
 
 /** A thread's own (not side chats or subagents): after the harness's commands. */
-export const THREAD_SLASH: Slash[] = ([['/side', 'New side chat about the quote or the last reply'], ['/sidechats', 'Open or start a side chat'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
+export const THREAD_SLASH: Slash[] = ([['/fork', 'Fork into a new thread'], ['/side', 'New side chat'], ['/sidechats', 'Manage side chats'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
+/** Ours that fork the thread (a new thread, a side chat): only where the harness can fork (shell/meta canBranch). */
+export const branches = (cmd: string) => cmd === '/fork' || cmd.startsWith('/side');
 /** Commands Skein acts on itself instead of sending them, where the harness only answers them in its terminal UI
  *  (or not at all): the composer's pickers, and the view's actions (a new thread, Changes, the thread search,
  *  side chats), and the info commands' popup (/status, /context: shared/commands COMMAND_KIND). The harness answers

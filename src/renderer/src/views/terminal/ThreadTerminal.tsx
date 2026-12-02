@@ -74,7 +74,7 @@ export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
   return (
     <div className="term-wrap">
       <div className="term-host" ref={host} />
-      <LinkNote machine={machine(th.machine)} variant="term" />
+      <LinkNote machine={machine(th.machine)} />
       <UploadCard tabId={t.id} focused={focused} />
       {exited && (
         <KbRow tabId={t.id} focused={focused} className="t-exit">

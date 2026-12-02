@@ -110,6 +110,19 @@ test('status bar: a tab with no thread has no move button, and leader m says why
   assert.match(await p.locator('.toast').innerText(), /Only a thread can move/);
 });
 
+test('status bar: the machine stays put as focus moves between panes and modes', async p => {
+  await openThread(p, 'Add timestamps to chat rows');
+  const at = async () => (await p.locator('#status .sb-loc svg').boundingBox()).x;
+  const x0 = await at();
+  const seen = new Set();
+  for (const step of ['Escape', 'Control+Space t', 'Control+Space v', 'Escape', 'Control+Space h', 'v', 'Escape V', 'Escape i']) {
+    await keys(p, step); await settle(p, 300);
+    seen.add(await mode(p));
+    assert.equal(await at(), x0, `after ${step} (${await mode(p)})`);
+  }
+  assert.ok(seen.has('TERMINAL') && seen.has('NORMAL'), `went through a terminal and NORMAL (${[...seen]})`);
+});
+
 test('status bar: hover, open and focus states in light and dark', async p => {
   await openThread(p, 'Add timestamps to chat rows');
   const bg = l => l.evaluate(el => getComputedStyle(el).backgroundColor);
@@ -181,6 +194,20 @@ test('new thread: New worktree (also by leader g) starts the thread in a new wor
   assert.equal(dir, '~/.skein/worktrees/skein/a1b2c3');
 });
 
+test('new thread: outside a repository the thread starts in the folder, whatever the worktree chip said', async p => {
+  await launcherIn(p, 'skein');
+  await chip(p).click(); await settle(p, 300);
+  await menu(p).locator('.mi', { hasText: 'New worktree' }).click(); await settle(p, 300);
+  await launcherIn(p, 'dotfiles');
+  assert.equal(await chip(p).count(), 0);
+  await p.locator('.pane.focus .newp .cm-content').click();
+  await p.keyboard.type('no repo here');
+  await keys(p, 'Enter'); await settle(p, 600);
+  const dir = await p.evaluate(() => window.__skein.S.threads[0].dir);
+  assert.match(dir, /dotfiles$/);
+  assert.equal(await p.locator('.toast', { hasText: /Couldn.t start/ }).count(), 0);
+});
+
 test('new thread: the worktree row toggles off again', async p => {
   await launcherIn(p, 'skein');
   for (const on of [true, false]) {
@@ -188,4 +215,20 @@ test('new thread: the worktree row toggles off again', async p => {
     await menu(p).locator('.mi', { hasText: 'New worktree' }).click(); await settle(p, 300);
     assert.equal(await chip(p).evaluate(el => el.classList.contains('on')), on);
   }
+});
+
+test('status bar: an SSH machine that is not connected shows a dot there, not a line above the composer', async p => {
+  const chip = p.locator('#status .sb-link');
+  await openThread(p, 'Add timestamps to chat rows');
+  assert.equal(await chip.count(), 0, 'no chip while the machine is up');
+  await openThread(p, 'Bump lockfile to fix CI');
+  assert.equal(await p.locator('.compw .link-note').count(), 0, 'nothing above the composer');
+  assert.equal(await chip.innerText(), '', 'just the dot');
+  assert.equal(await chip.locator('.dot.red').count(), 1);
+  assert.equal(await chip.getAttribute('title'), 'build-07 is not connected: Connection timed out · Click to connect');
+  await chip.click();
+  await settle(p, 100);
+  assert.match(await chip.getAttribute('title'), /^Connecting to build-07/);
+  await settle(p, 500);
+  assert.match(await chip.getAttribute('title'), /^build-07 is not connected/);
 });
