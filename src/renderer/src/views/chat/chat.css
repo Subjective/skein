@@ -154,6 +154,6 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 
 /* a running turn's header ("Working for 12s"), before any step its status line ("Thinking for 3s"), and a notice of
    something still happening ("Compacting context"): a light sweeps across */
-.tool.turn > summary .v.shine, .live .shine, .note-row .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 2.4s linear infinite; font-variant-numeric: tabular-nums; }
+.tool.turn > summary .v.shine, .live .shine, .note-row .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine var(--shine) linear infinite; font-variant-numeric: tabular-nums; }
 @keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .tool.turn > summary .v.shine, .live .shine, .note-row .shine { animation: none; background: none; color: inherit; } }
