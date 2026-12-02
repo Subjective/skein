@@ -34,7 +34,7 @@ const tool = (name: string, arg: string, x: ToolX = {}): ThreadEvent => ({ t: 't
 export const histories: Record<string, ThreadEvent[]> = {
   t1: [
     user('Sessions sometimes restore with a stale `lastActive`. Find the race and fix it.'),
-    { t: 'thinking', id: id(), text: 'The restore path and the store write can interleave. Check the order of the lock and the read.' },
+    { t: 'thinking', id: id(), text: 'The restore path and the store write can interleave. Check the order of the lock and the read.\n\n' },   // Claude's thinking ends in blank lines
     text('The restore path reads `lastActive` before the store has flushed, so a restore that lands mid-write sees the old value.'),
     tool('Read', 'sessions/restore.ts', { meta: '84 lines' }),
     tool('Grep', 'lastActive', { meta: '6 matches' }),
@@ -155,11 +155,11 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
   const background = (thread: string) => {
     const t = th(thread), now = Date.now();
     push(thread, { t: 'tool', id: 'bgrow0', name: 'Bash', arg: 'pnpm build', status: 'done', bg: 'bg4', meta: '1m 12s' });
-    push(thread, { t: 'tool', id: 'bgrow1', name: 'Bash', arg: 'pnpm dev', status: 'running', bg: 'bg1' });
+    push(thread, { t: 'tool', id: 'bgrow1', name: 'Bash', arg: 'pnpm dev', desc: 'Start the dev server', status: 'running', bg: 'bg1' });
     push(thread, { t: 'sub', id: 'bgsub', name: 'Test runner', task: 'Run the sessions suite and report failures', status: 'running', dur: '42s', events: [
       tool('Bash', 'pnpm test sessions', { out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts' })] });
     t.tasks = [
-      { id: 'bg1', kind: 'shell', label: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1' },
+      { id: 'bg1', kind: 'shell', label: 'Start the dev server', cmd: 'pnpm dev', status: 'running', started: now - 252_000, from: 'bgrow1' },
       { id: 'bg2', kind: 'shell', label: 'pnpm vitest --watch sessions', status: 'running', started: now - 96_000 },
       { id: 'bg3', kind: 'agent', label: 'Test runner: Run the sessions suite and report failures', status: 'running', started: now - 42_000, from: 'bgsub' },
       { id: 'bg4', kind: 'shell', label: 'pnpm build', status: 'done', started: now - 410_000, ended: now - 338_000, from: 'bgrow0' },

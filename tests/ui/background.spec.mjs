@@ -31,7 +31,7 @@ await test('the closed tray says how many run and names them; a thread with none
   assert.equal(await tray(p).count(), 0);
   await openChat(p);
   assert.equal(await tray(p).locator('.bgn').innerText(), '3 background processes running');
-  assert.match(await tray(p).locator('.bgnames').innerText(), /^pnpm dev, pnpm vitest --watch sessions, Test runner/);
+  assert.match(await tray(p).locator('.bgnames').innerText(), /^Start the dev server, pnpm vitest --watch sessions, Test runner/);
   assert.equal(await rows(p).count(), 0);
 });
 
@@ -40,7 +40,9 @@ await test('open: a row each with its last line and time; an ended one says so; 
   await tray(p).locator('.bghead').click();
   await rows(p).first().waitFor();
   assert.equal(await rows(p).count(), 4);
-  assert.equal(await rows(p).nth(0).locator('.bglabel').innerText(), 'pnpm dev');
+  assert.equal(await rows(p).nth(0).locator('.bglabel').innerText(), 'Start the dev server');
+  assert.equal(await rows(p).nth(0).locator('.bglabel').evaluate(e => e.tagName), 'SPAN', 'a summary is words, not code');
+  assert.equal(await rows(p).nth(1).locator('.bglabel').evaluate(e => e.tagName), 'CODE', 'a bare command is code');
   await p.waitForFunction(() => document.querySelector('.pane.focus .bgrow .bgline')?.textContent.includes('hmr update'));
   assert.equal(await rows(p).nth(1).locator('.bgline').innerText(), 'Waiting for file changes...');
   assert.match(await rows(p).nth(0).locator('.bgmeta').innerText(), /^4m \d+s$/);
@@ -75,7 +77,8 @@ await test('Output opens the end of what it printed over the composer; esc close
   await rows(p).nth(0).hover(); await rows(p).nth(0).getByRole('button', { name: /^Output/ }).click();
   const pop = p.locator('#task-output');
   await pop.waitFor();
-  assert.equal(await pop.locator('.to-cmd').innerText(), 'pnpm dev');
+  assert.equal(await pop.locator('.to-cmd').innerText(), 'Start the dev server');
+  assert.equal(await pop.locator('.to-line').innerText(), '$ pnpm dev', 'the command over what it printed');
   assert.match(await pop.locator('.to-meta').innerText(), /^Running · 4m/);
   await p.waitForFunction(() => document.querySelector('#task-output .to-out')?.textContent.includes('restored 8 threads'));
   // kept at the end
@@ -86,17 +89,26 @@ await test('Output opens the end of what it printed over the composer; esc close
   assert.equal(await pop.count(), 0);
 });
 
-await test('a background command in the transcript is tagged, and runs while its process does', async p => {
+await test('a background command in the transcript is tagged, runs while its process does, and opens like any command', async p => {
   await openChat(p);
   // the finished turn is shut under "Worked for": open it and its runs
-  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details').forEach(d => { d.open = true; }));
-  const dev = p.locator('.pane.focus .sum', { has: p.locator('code', { hasText: /^pnpm dev$/ }) }).first();
+  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
+  const dev = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
   await dev.waitFor();
-  assert.ok(await dev.locator('.bgtag').isVisible());
-  assert.equal(await dev.locator('.spin').count(), 1);
-  const build = p.locator('.pane.focus .sum', { has: p.locator('code', { hasText: /^pnpm build$/ }) }).first();
-  assert.equal(await build.locator('.spin').count(), 0);
-  assert.match(await build.locator('.meta').innerText(), /background\s+1m 12s/);
+  assert.ok(await dev.locator(':scope > summary .bgtag').isVisible());
+  assert.equal(await dev.locator(':scope > summary .spin').count(), 1);
+  // open, the box has the command and what the process has printed so far, and how long it has run
+  await dev.locator(':scope > summary').click(); await p.waitForTimeout(350);   // the box unfolds
+  assert.equal(await dev.locator('.cx-cmd code').innerText(), '$ pnpm dev');
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus details.cx .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
+  assert.match(await dev.locator('.cx-end').innerText(), /^4m \d+s$/);
+  const build = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary code', { hasText: /^pnpm build$/ }) }).first();
+  assert.equal(await build.locator(':scope > summary .spin').count(), 0);
+  assert.ok(await build.locator(':scope > summary .bgtag').isVisible());
+  await build.locator(':scope > summary').click(); await p.waitForTimeout(350);
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus details.cx .cx-out')].some(o => o.textContent.includes('built in 4.12s')));
+  assert.equal((await build.locator('.cx-end').innerText()).trim(), '1m 12s');
+  assert.equal(await build.locator('.cx-end svg.i').count(), 1, 'and the tick');
 });
 
 await test('keys: k from the composer lands on the tray; enter opens it, j / k move, o shows output, x stops, h back', async p => {
