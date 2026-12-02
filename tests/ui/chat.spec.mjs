@@ -740,7 +740,7 @@ await test('/side starts a side chat at once; /sidechats still lists them', asyn
   await openChat(p, 'Add timestamps to chat rows');
   const before = await p.evaluate(() => window.__skein.S.threads.filter(t => t.side).length);
   await composer(p).pressSequentially('/side');
-  await p.locator('.menu .mi', { hasText: 'Open a side chat' }).waitFor();
+  await p.locator('.menu .mi', { hasText: 'Manage side chats' }).waitFor();
   await p.locator('.menu .mi', { hasText: 'New side chat' }).click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
@@ -2808,15 +2808,15 @@ await test('reader: a cursor on the running turn\'s timer stays drawn as the tim
 // ---- links in a reply: a click puts the reader's cursor on the link and follows it; enter / g x do from the keys ----
 async function linksReply(p) {
   await openChat(p, 'Add timestamps to chat rows');
-  // a second call adds a second reply: wait for that one, not the first (the old one already matches)
-  const had = await p.locator('.pane.focus .m-asst a.clink', { hasText: 'an odd one' }).count();
+  const odd = p.locator('.pane.focus .m-asst a.clink', { hasText: 'an odd one' });
+  const before = await odd.count();
   await composer(p).fill('Show me the links');
   await composer(p).press('Enter');
-  await p.waitForFunction(n => [...document.querySelectorAll('.pane.focus .m-asst a.clink')].filter(a => a.textContent.includes('an odd one')).length > n, had);
+  await p.waitForFunction(n => [...document.querySelectorAll('.pane.focus .m-asst a.clink')].filter(a => a.textContent.includes('an odd one')).length > n, before);
   await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await p.evaluate(() => { window.__external = []; window.__opened = []; });
 }
-/** The link in the newest reply (linksReply may have run twice). */
+/** The link in the newest reply (a test may ask for the links reply twice). */
 const link = (p, text) => p.locator('.pane.focus .m-asst a.clink', { hasText: text }).last();
 /** The text of the link the reader's cursor is on, or null. */
 const cursorLink = p => p.evaluate(() => { const n = [...(CSS.highlights.get('vcur') || [])][0]?.startContainer; const el = n && (n.nodeType === 1 ? n : n.parentElement); return el?.closest('.clink')?.textContent ?? null; });
