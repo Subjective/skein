@@ -41,10 +41,10 @@ await test('send: message, streamed reply, worked row; empty send is disabled', 
   assert.equal(await composer(p).inputValue(), '');
   await p.locator('.pane.focus .live').waitFor();
   await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
 });
 
-await test('send: the Working line counts from the send, not from when the chat opened or the last turn began', async p => {
+await test('send: the Thinking line counts from the send, not from when the chat opened or the last turn began', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await settle(p, 3500);   // the chat has been open a while: the old timer started here, so it showed 3s at once
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
@@ -60,7 +60,7 @@ await test('turn: a running turn\'s header counts how long it has worked', async
   await h.waitFor();
   assert.match(await h.textContent(), /^Working for \d+s$/);
   assert.equal(await h.evaluate(e => e.classList.contains('shine')), true, 'shimmers');
-  assert.equal(await p.locator('.pane.focus .live .dim').count(), 0, 'the bottom line leaves the time to the header');
+  assert.equal(await p.locator('.pane.focus .live').count(), 0, 'no status line below: the header says it');
 });
 
 await test('/ menu: lists commands, filters, picks one in place', async p => {
@@ -241,15 +241,15 @@ await test('reader: j and k near the edge of the screen go one line at a time, n
   for (let i = 0; i < 40; i++) { await p.keyboard.press('k'); const c = await cursorAt(p); assert.ok(c?.on, `k ${i + 1}: the cursor is on screen`); seen.add(c.msg); }
   for (let n = 70; n >= 59; n--) assert.ok(seen.has(`Backlog item ${n}: what is left?`), `k reached your message ${n}`);
 });
-await test('reader: a cursor on a running turn\'s Working line stays drawn when the turn\'s work replaces it', async p => {
+await test('reader: a cursor on a running turn\'s Thinking line stays drawn when the turn\'s work replaces it', async p => {
   await openChat(p, 'Profile slow orders query');
-  // "slowly" holds the Working line for 4s, not 500ms, so a loaded runner can still put the cursor on it
+  // "slowly" holds the Thinking line for 4s, not 500ms, so a loaded runner can still put the cursor on it
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
   // a click, not k from the composer: k goes back to where the reader was left while that is on screen
-  await p.locator('.pane.focus .live span', { hasText: 'Working' }).click(); await settle(p, 50);
+  await p.locator('.pane.focus .live .shine').click(); await settle(p, 50);
   assert.equal(await mode(p), 'NORMAL');
-  assert.equal(await p.evaluate(() => [...CSS.highlights.get('vcur')][0].startContainer.parentElement.closest('.live') != null), true, 'on the Working line');
-  // the work (a Read row, then the streamed reply) takes the Working line's place
+  assert.equal(await p.evaluate(() => [...CSS.highlights.get('vcur')][0].startContainer.parentElement.closest('.live') != null), true, 'on the Thinking line');
+  // the work (a Read row, then the streamed reply) takes the Thinking line's place
   await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 }); await settle(p, 200);
   const c = await cursorAt(p);
   assert.ok(c?.on, `the cursor is still drawn on screen (${JSON.stringify(c)})`);
@@ -435,7 +435,7 @@ await test('a long message: the reader moving below its fold opens it, so the cu
 
 await test('a long message: k from Show more goes to its last line above the fade and leaves it shut', async p => {
   await sendLong(p);
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await settle(p, 300);
   const u = () => p.evaluate(() => {
     const m = [...document.querySelectorAll('.pane.focus .m-user')].pop(), clip = m.querySelector('.m-clip').getBoundingClientRect();
@@ -516,7 +516,7 @@ await test('edit from the reader and a double-click: the cursor lands on the sam
   await composer(p).press('Enter');
   const mine = p.locator('.pane.focus .m-user', { hasText: 'Intro line' });
   await mine.waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await composer(p).press('Escape');
   await p.keyboard.press('['); await p.keyboard.press('['); await settle(p);
   await p.keyboard.press('j'); await p.keyboard.press('0'); await settle(p);
@@ -1003,7 +1003,7 @@ await test('images: j from Show less of a tall message goes on to the reply belo
   await p.locator('.pane.focus .atts .att img').waitFor();
   await composer(p).press('Enter');
   await p.locator('.pane.focus .m-user .m-more').last().waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await settle(p, 400);
   // where the cursor is: a row of your last message, or below it (the reply), or in it
   const cur = () => p.evaluate(() => {
@@ -2780,7 +2780,7 @@ await test('reader: ctrl-d / ctrl-u cross a picture taller than the window and a
     await p.locator('.pane.focus .comp input[type=file]').setInputFiles({ name: 'tall.png', mimeType: 'image/png', buffer: await pngOf(260, h) });
     await p.locator('.pane.focus .atts .att img').waitFor();
     await composer(p).fill(LONG); await composer(p).press('Enter');
-    await settle(p, 700); await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));   // the reply has ended
+    await settle(p, 700); await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));   // the reply has ended
   }
   await p.locator('.pane.focus .m-user .m-more').nth(1).click();   // one long message open, all of it
   await settle(p, 400);
@@ -2791,12 +2791,13 @@ await test('reader: ctrl-d / ctrl-u cross a picture taller than the window and a
 }, { viewport: { width: 1280, height: 400 } });
 
 await test('reader: a cursor on the running turn\'s timer stays drawn as the timer ticks', async p => {
-  await openChat(p, 'Refactor queue worker');
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');   // holds the Thinking line for 4s
   await p.locator('.pane.focus .live .dim').click(); await settle(p);
   assert.equal(await mode(p), 'NORMAL');
   const cur = () => p.evaluate(() => { const h = CSS.highlights.get('vcur')?.values().next().value; return h ? { text: h.startContainer.data, on: !h.collapsed && h.startContainer.parentElement.matches('.live .dim') } : null; });
   const seen = new Set();
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 10; i++) {
     const c = await cur();
     assert.ok(c?.on, `the cursor is drawn on the timer (${JSON.stringify(c)})`);
     seen.add(c.text); await settle(p, 200);
@@ -2810,7 +2811,7 @@ async function linksReply(p) {
   await composer(p).fill('Show me the links');
   await composer(p).press('Enter');
   await p.locator('.pane.focus .m-asst a.clink', { hasText: 'an odd one' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await p.evaluate(() => { window.__external = []; window.__opened = []; });
 }
 const link = (p, text) => p.locator('.pane.focus .m-asst a.clink', { hasText: text });
