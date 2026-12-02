@@ -10,7 +10,7 @@ import { ctxOf, turnAsks, viewState, type Ctx, type TurnPin } from './repo';
 export interface FileNav { hist: { path: string; line: number }[]; hi: number; goto?: { line: number; col?: number }; anchor?: string }
 export const fileNav = (t: Tab) => viewState<FileNav>(t.id + ':nav', () => ({ hist: [{ path: t.path || '', line: 1 }], hi: 0 }));
 
-/** The open Changes, Files or Browser tab for a folder (one per folder), other than `not`. */
+/** The open Changes or Files tab for a folder (one per folder), other than `not`. */
 export function toolTab(kind: 'changes' | 'files' | 'browser', machine: string, dir: string, not?: string) {
   return allTabs(ws()).find(x => x.tab.kind === kind && x.tab.id !== not && ctxOf(x.tab).dir === dir && ctxOf(x.tab).machine === machine);
 }
@@ -21,10 +21,11 @@ export function goTo(hit: { tab: Tab; pane: { id: string } | null }): Tab {
   return hit.tab;
 }
 
-/** Changes, Files or a Browser beside the current tab: an open one for the same folder is reused. */
+/** Changes, Files or a Browser beside the current tab: an open Changes or Files for the same folder is reused. */
 export function openTool(kind: 'changes' | 'files' | 'browser', from: Tab = A.currentTab()): Tab {
   const c = ctxOf(from);
-  const hit = toolTab(kind, c.machine, c.dir);
+  // Changes and Files are one per folder; a browser is one more page, like a shell
+  const hit = kind !== 'browser' && toolTab(kind, c.machine, c.dir);
   if (hit) return goTo(hit);
   const t = mkTab(kind, { machine: c.machine, dir: c.dir, thread: from.thread });
   A.openBeside(t, { from });

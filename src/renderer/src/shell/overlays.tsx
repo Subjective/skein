@@ -159,8 +159,8 @@ type Fold = 'side' | 'sub';
 const FOLD = 4;
 /** The pane's dropdown, also mod-shift-a. Tabs: the pane's tab bar (overflow too) and popups other than the thread's
  *  side chats and subagents, which are listed in their own groups unless docked here.
- *  On a thread (or a tab tied to one): its Side chats and Subagents, closed or popped up (running first; past FOLD the rest fold into a "N more" row), and Open: the tools not in this pane's tabs (Changes, Files and Browser are one per
- *  folder, so one open in another pane is jumped to; Shell always adds one). Typing searches the folded rows, the
+ *  On a thread (or a tab tied to one): its Side chats and Subagents, closed or popped up (running first; past FOLD the rest fold into a "N more" row), and Open: Changes and Files while not in this pane's tabs (one per folder, so one open
+ *  in another pane is jumped to); Browser and Shell always add one. Typing searches the folded rows, the
  *  other panes' tabs and what you can do to the pane (split, zoom, close); with no thread pane actions are listed. */
 export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   const w = ws(), g = A.focusedPane(w), cur = A.currentTab(w);
@@ -192,8 +192,9 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   }));
   const inHere = (k: string) => here.some(x => x.tab.kind === k && x.tab.machine === s?.machine && x.tab.dir === s?.dir);
   const tools: MenuItem<Run>[] = !s ? [] : [
-    ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files'], ['browser', 'globe', 'Browser']] as const).filter(([k]) => !inHere(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => { openTool(k, cur); } })),
-    { label: 'Shell', icon: <Icon name="terminal" />, data: () => { update(x => { A.addTab(g, mkTab('shell', { machine: s.machine, dir: s.dir })); x.tick++; }); A.save(); } },
+    ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files']] as const).filter(([k]) => !inHere(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => { openTool(k, cur); } })),
+    { label: 'Browser', icon: <Icon name="globe" />, data: () => { openTool('browser', cur); } },
+    { label: 'Shell', icon: <Icon name="terminal" />, data: () => { update(x => { A.addTab(g, mkTab('shell', { machine: s.machine, dir: s.dir, thread: s.id })); x.tick++; }); A.save(); } },
   ];
   const pane: MenuItem<Run>[] = [
     { label: 'Split right', icon: <Icon name="splitR" />, data: () => run('vsplit') },

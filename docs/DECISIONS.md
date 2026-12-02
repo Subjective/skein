@@ -306,11 +306,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   here is listed there. The thread's other side chats and subagents keep their own groups: a popup marked with the
   popup icon, a closed one unmarked, the current one checked, a running one with its status; running first, past 4
   folded into "N more" (enter or l). Picking any row goes to it (a popup comes to the front with the keys). Open:
-  Changes, Files, Browser (listed while not in this pane) and Shell. Typing also finds folded rows, other panes' tabs
+  Changes and Files (listed while not in this pane), Browser and Shell (each pick adds one). Typing also finds folded rows, other panes' tabs
   and pane actions; with no thread pane actions are listed.
 - **Duplicate tabs** (owner, 2026-12-01): Changes and Files are one per folder from every entry point (the new-tab
-  page too: it goes to the open one). Shells can repeat: a shell is named by the title its terminal reports (the
-  running command), and like-named shells are numbered (zsh, zsh 2). Same-named files show their folder, dimmed.
+  page too: it goes to the open one). Browsers and shells can repeat: a browser is named by its page, a shell by the
+  title its terminal reports (the running command), and like-named shells are numbered (zsh, zsh 2). Same-named
+  files show their folder, dimmed. A shell opened from a thread keeps the thread, as tool tabs do.
 
 ## What the owner consistently asks for
 

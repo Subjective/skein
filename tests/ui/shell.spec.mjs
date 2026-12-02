@@ -399,6 +399,18 @@ test('pane search: popped-up side chats and subagents keep their groups with the
   assert.equal(rows.filter(r => r.startsWith('Why not a mutex here?')).length, 1);
 });
 
+test('pane search: a shell opened from the thread keeps it; its dropdown shows the thread', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  await p.locator('.pane.focus .chat').first().waitFor();
+  await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  await p.locator('.menu .mi', { hasText: /^Shell$/ }).click(); await settle(p, 300);
+  await p.locator('.pane.focus .term-host').waitFor();
+  await keys(p, `${mod}+Shift+a`);
+  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
+  assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
+  assert.equal(await p.locator('.menu .mi.sel', { hasText: /zsh|bash|PowerShell/ }).count(), 1, 'the shell is the current tab');
+});
+
 test('duplicate tabs: a second shell is numbered; the new-tab page goes to the folder\'s open Changes', async p => {
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
@@ -416,6 +428,9 @@ test('duplicate tabs: a second shell is numbered; the new-tab page goes to the f
   assert.equal(await p.locator('.tab', { hasText: 'Changes' }).count(), 1, 'one Changes');
   assert.equal(await p.locator('.tab', { hasText: 'Changes' }).evaluate(e => e.closest('.pane').classList.contains('focus')), true, 'and it is in front');
   assert.equal(await p.locator('.newp').count(), 0, 'the new tab closed');
+  // a browser is one more page, like a shell: Browser stays under Open and each pick adds one
+  for (let n = 0; n < 2; n++) { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').first().waitFor(); await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Explore' }).waitFor(); await p.locator('.menu .mi', { hasText: /^Browser$/ }).click(); await settle(p, 300); }
+  assert.equal(await p.locator('.tab .i-globe').count(), 2, 'two browser tabs');
 });
 
 test('machines popover: machines with marks, picking one opens a new thread there', async p => {
