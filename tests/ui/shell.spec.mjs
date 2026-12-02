@@ -173,6 +173,38 @@ test('sidebar: leader h focuses it, j moves, esc returns to the panes', async p 
   assert.equal(await p.evaluate(() => window.__skein.S.sideFocus), false);
 });
 
+// Josh, 2026-12-02: in a long sidebar G and gg moved the cursor but not the list. G lands on the Archived heading
+// and gg on New thread (above the scrolling list); neither scrolled, and one g already jumped to the top.
+test('sidebar: G and gg go to the last and first row and scroll the list to them', async p => {
+  await p.setViewportSize({ width: 1100, height: 420 });
+  await p.evaluate(() => window.__skein.api.threads.update('t4', { archived: true }));
+  await p.waitForFunction(() => window.__skein.S.threads.find(t => t.id === 't4').archived); await settle(p, 200);
+  const st = () => p.evaluate(() => {
+    const l = document.querySelector('#side .s-list'), c = l.querySelector('.cur')?.getBoundingClientRect(), r = l.getBoundingClientRect();
+    return { cur: window.__skein.S.sideCursor, top: l.scrollTop, max: l.scrollHeight - l.clientHeight, seen: !!c && c.top >= r.top - 1 && c.bottom <= r.bottom + 1 };
+  });
+  assert.ok((await st()).max > 40, 'the sample list overflows a short window');
+  await ldr(p, 'h');
+  await keys(p, 'G'); await settle(p, 150);
+  let s = await st();
+  assert.equal(s.cur, 'fold:h:archived', 'G: the last row');
+  assert.ok(s.seen && s.top >= s.max - 1, `G scrolls to the end (${s.top} of ${s.max})`);
+  await keys(p, 'k k'); await settle(p, 100);
+  const before = (await st()).cur;
+  await keys(p, 'g'); await settle(p, 100);
+  assert.equal((await st()).cur, before, 'one g waits for the second');
+  await keys(p, 'g'); await settle(p, 150);
+  s = await st();
+  assert.equal(s.cur, 'new', 'gg: New thread');
+  assert.equal(s.top, 0, 'gg scrolls the list back to the top');
+  await keys(p, 'G'); await settle(p, 100);
+  await keys(p, 'g j'); await settle(p, 100);
+  assert.equal((await st()).cur, 'fold:h:archived', 'g then another key forgets the g (j stops at the end)');
+  await keys(p, 'l'); await settle(p, 400); await keys(p, 'G'); await settle(p, 150);   // Archived opened: G goes to its last thread
+  s = await st();
+  assert.ok(s.cur === 't4' && s.seen && s.top >= s.max - 1, `G reaches the archived thread at the end (${s.cur})`);
+});
+
 test('sidebar: enter on a thread opens it', async p => {
   await ldr(p, 'h');
   for (let i = 0; i < 12; i++) {
@@ -763,14 +795,14 @@ test('sidebar NORMAL: k from the top heading reaches New thread, enter opens one
   const top = seen[seen.length - 1];
   assert.match(top.cls, /\bnav\b/, 'the cursor reached New thread');
   // the same cursor on New thread, a heading, a folder and a thread: the same outline, radius and height
-  await keys(p, 'g'); const kinds = [await cur()];
+  await keys(p, 'g g'); const kinds = [await cur()];
   for (let i = 0; i < 4; i++) { await keys(p, 'j'); kinds.push(await cur()); }
   const types = new Set(kinds.map(k => k.cls.split(' ')[0]));
   assert.ok(types.size >= 3, `several row types (${[...types]})`);
   assert.equal(new Set(kinds.map(k => k.shadow)).size, 1, 'one outline');
   assert.equal(new Set(kinds.map(k => k.radius)).size, 1, 'one radius');
   assert.ok(Math.max(...kinds.map(k => k.h)) - Math.min(...kinds.map(k => k.h)) <= 2, `one height (${kinds.map(k => k.h)})`);
-  await keys(p, 'g');
+  await keys(p, 'g g');
   const before = await tabsIn(p);
   await keys(p, 'Enter'); await settle(p, 300);
   assert.equal((await tabsIn(p)).reduce((a, b) => a + b, 0), before.reduce((a, b) => a + b, 0) + 1, 'enter on New thread opens a new-thread tab');
