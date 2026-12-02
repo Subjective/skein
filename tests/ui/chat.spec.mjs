@@ -102,6 +102,13 @@ await test('turn: a running turn\'s header counts how long it has worked', async
   assert.equal(await p.locator('.pane.focus .keep.on .live').count(), 0, 'no status line below: the header says it');
 });
 
+await test('turn: a reply that waited on its subagents counts the wait (its first stretch to its last)', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const h = p.locator('.pane.focus .keep.on .reply').first().locator('.tool.turn > summary .v');
+  await h.waitFor();
+  assert.equal(await h.textContent(), 'Worked for 2m 10s', 'not the first stretch\'s 25s');
+});
+
 await test('/ menu: lists commands, filters, picks one in place', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).pressSequentially('/co');

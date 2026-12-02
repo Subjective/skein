@@ -603,7 +603,7 @@ export class ClaudeDriver implements ChatDriver {
           const text = r.errors?.join('\n') || r.subtype.replace(/_/g, ' ');
           if (!this.interrupted && !/interrupt|aborted/i.test(text)) this.ev({ t: 'error', id: 'e-' + randomUUID(), kind: errorKind(text), text: tidy(text, 600) });
         } else if (r.is_error && r.result) this.ev({ t: 'error', id: 'e-' + randomUUID(), kind: errorKind(r.result), text: tidy(r.result, 600) });
-        if (r.duration_ms >= 1000) this.fold.worked('w-' + this.turnId, r.duration_ms);
+        if (r.duration_ms >= 1000) this.fold.worked('w-' + this.turnId, r.duration_ms, Date.now());
         this.fastNotice(m as { fast_mode_state?: FastModeState; fast_mode_disabled_reason?: FastModeDisabledReason });
         const window = Math.max(0, ...Object.values((r as { modelUsage?: Record<string, { contextWindow?: number }> }).modelUsage ?? {}).map(x => x.contextWindow ?? 0));
         const ctx = window && this.contextUsed ? { ctx: Math.min(100, Math.round((this.contextUsed / window) * 100)), ctxTokens: { used: this.contextUsed, max: window } } : {};

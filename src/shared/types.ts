@@ -137,7 +137,10 @@ export type ThreadEvent =
   /** `title`: a block, the whole text under a titled line (/recap), not one line */
   | { t: 'notice'; id: string; text: string; icon?: 'sliders' | 'clock'; live?: boolean; title?: string }
   | { t: 'interrupted'; id: string }
-  | { t: 'worked'; id: string; ms: number };
+  /** How long a stretch of the agent's work took. `end`: when it ended (epoch ms). A reply can hold several: Claude
+   *  Code (or Codex) starts a turn of its own when a background subagent or command ends, and the reply's time runs
+   *  from the first one's start to the last one's end (see workedMs). */
+  | { t: 'worked'; id: string; ms: number; end?: number };
 
 export interface ApprovalRequest {
   requestId: string;

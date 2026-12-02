@@ -47,7 +47,7 @@ export function turnEvents(turns: Turn[]): CodexHistory {
     }
     if (turn.status === 'failed' && turn.error) put(turnError('e-' + turn.id, turn.error), turn.id);
     if (turn.status === 'interrupted') put({ t: 'interrupted', id: 'i-' + turn.id }, turn.id);
-    if (turn.status !== 'inProgress' && (turn.durationMs ?? 0) >= 1000) put({ t: 'worked', id: 'w-' + turn.id, ms: turn.durationMs! }, turn.id);
+    if (turn.status !== 'inProgress' && (turn.durationMs ?? 0) >= 1000) put({ t: 'worked', id: 'w-' + turn.id, ms: turn.durationMs!, ...(turn.completedAt ? { end: turn.completedAt * 1000 } : {}) }, turn.id);
   }
   return { events, turnOf };
 }
