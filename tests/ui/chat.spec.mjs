@@ -522,7 +522,8 @@ await test('edit from the reader: i, a and cw on your message type into it in IN
     await p.keyboard.type(typed);
     assert.ok((await box.inputValue()).startsWith(want), `${ks}: ${JSON.stringify((await box.inputValue()).slice(0, 20))}`);
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
-    await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit'));
+    // the reader takes the keys back a frame after the box closes
+    await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit') && document.querySelector('.pane.focus [data-read].rd'));
   }
 });
 
