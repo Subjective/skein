@@ -752,7 +752,7 @@ await test('file: editing in the preview stays rendered; the cursor\'s line show
   assert.ok(!(await F(p).locator('.md-h1').innerText()).includes('#'));
   await keys(p, 'k k');
   assert.ok((await F(p).locator('.md-h1').innerText()).startsWith('# '), 'the heading line shows its #');
-  assert.equal(await F(p).locator('.md-h1').evaluate(e => getComputedStyle(e).fontSize), '21px', 'still heading-sized');
+  assert.equal(await F(p).locator('.md-h1').evaluate(e => getComputedStyle(e).fontSize), '20px', 'still heading-sized, as a chat reply\'s h1');
   assert.ok(!(await line('Ship the')).includes('**'));
   // typed Markdown renders as it is typed, and the file keeps every mark
   await keys(p, 'G o');
@@ -786,6 +786,94 @@ await test('file: editing in the preview stays rendered; the cursor\'s line show
   // u undoes it, as any edit
   await keys(p, 'u');
   assert.equal((await ed(p)).text, before);
+});
+
+await test('file: a code block in the preview is coloured in its language, under a header with its name and Copy code', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  const head = F(p).locator('.cm-line.md-fhead', { hasText: 'Python' });
+  await head.waitFor();
+  assert.deepEqual(await F(p).locator('.cm-line.md-fhead').allInnerTexts(), ['TypeScript', 'Python'], 'the fences are headers, not ```python');
+  // the code in Python's colours (the --sx-* tokens), not one string colour
+  const sxK = await p.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--sx-k)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  await p.waitForFunction(c => [...document.querySelectorAll('.pane.focus .file-v .cm-line.md-fence span')].some(e => e.textContent === 'def' && getComputedStyle(e).color === c), sxK);
+  // the closing fence is the block's bottom edge only
+  assert.equal(await F(p).locator('.cm-line.md-fend').count(), 2);
+  assert.ok(await F(p).locator('.cm-line.md-fend').first().evaluate(e => e.getBoundingClientRect().height) <= 10);
+  // Copy code copies the code alone, and the editor keeps its mode
+  await head.hover();
+  await head.getByRole('button', { name: 'Copy code' }).click();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), PY);
+  await p.locator('.toast', { hasText: 'Copied code' }).waitFor();
+  assert.equal(await mode(p), 'NORMAL');
+  // on the cursor's line, the fence shows as written
+  const at = (await ed(p)).text.split('\n').indexOf('```python') + 1;
+  await keys(p, `${String(at).split('').join(' ')} G`);
+  await F(p).locator('.cm-line', { hasText: '```python' }).waitFor();
+  assert.equal(await F(p).locator('.cm-line.md-fhead').count(), 1);
+});
+const PY = ['def restore(store, ids: list[str]) -> int:', '    """Reopen saved threads; returns how many came back."""', '    n = 0', '    for i in ids:  # oldest first', '        if store.load(i) is not None:', '            n += 1', '    return n'].join('\n');
+
+await test('file: lists in the preview sit indented, as in a chat reply; a task\'s box stands where its bullet would', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  const left = l => l.evaluate(e => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft));
+  const text = await left(F(p).locator('.cm-line', { hasText: 'Ship the' }).first());
+  const item = F(p).locator('.cm-line.md-li', { hasText: 'Try it on Windows' });
+  assert.ok(await left(item) > text + 4, 'the list is indented from the text');
+  assert.equal(await left(F(p).locator('.cm-line.md-li', { hasText: 'Rendered headings' })), await left(item), 'numbered lists too');
+  assert.equal((await item.innerText()).trim(), 'Try it on Windows', 'no bullet or - [ ] before the box');
+  assert.equal(await F(p).locator('.md-bullet').count(), 0);
+});
+
+await test('file: a click anywhere in the preview puts the cursor on that line, below a drawn table too', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  await F(p).locator('.md-tbl').waitFor();
+  // the lines after the table, in order: the file's lines from the one after it to the end
+  const first = (await ed(p)).text.split('\n').indexOf('| UI    |   263 |') + 2;
+  const n = await F(p).locator('.cm-content > .md-tblw ~ .cm-line').count();
+  for (let i = 0; i < n; i++) {
+    for (const at of ['middle', 'bottom']) {
+      await keys(p, 'g g');
+      const l = F(p).locator('.cm-content > .md-tblw ~ .cm-line').nth(i);
+      await l.scrollIntoViewIfNeeded();
+      const box = await l.boundingBox();
+      await p.mouse.click(box.x + 80, at === 'middle' ? box.y + box.height / 2 : box.y + box.height - 1.5);
+      assert.equal((await ed(p)).line, first + i, `line ${first + i}, clicked at its ${at}`);
+    }
+  }
+  // a heading, a list item and a code line, each where it is clicked
+  await keys(p, 'G');
+  await F(p).locator('.md-h2', { hasText: 'Checklist' }).click();
+  assert.equal((await ed(p)).line, 5);
+  await F(p).locator('.cm-line', { hasText: 'Try it on Windows' }).click();
+  assert.equal((await ed(p)).line, 8);
+  await F(p).locator('.cm-line', { hasText: 'return n' }).click();
+  assert.equal((await ed(p)).line, (await ed(p)).text.split('\n').indexOf('    return n') + 1);
+  assert.equal(await mode(p), 'NORMAL');
+});
+
+await test('file: j and k in the preview move a line at a time through tables, code blocks and blank lines', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  await keys(p, 'g g');
+  const n = (await ed(p)).text.split('\n').length;
+  const down = [(await ed(p)).line];
+  for (let i = 1; i < n; i++) { await p.keyboard.press('j'); down.push((await ed(p)).line); }
+  assert.deepEqual(down, Array.from({ length: n }, (_, i) => i + 1), 'every line, the table\'s and the fences\' too');
+  const up = [];
+  for (let i = 1; i < n; i++) { await p.keyboard.press('k'); up.push((await ed(p)).line); }
+  assert.deepEqual(up, Array.from({ length: n - 1 }, (_, i) => n - 1 - i));
+  // a count moves that many lines; in the table, its source shows
+  await keys(p, '1 4 j');
+  assert.equal((await ed(p)).line, 15);
+  await F(p).locator('.cm-line.md-table').first().waitFor();
 });
 
 // docs/GUIDE.md links, in order: the readme, its build steps, the types, the theme, the sessions folder, later on,

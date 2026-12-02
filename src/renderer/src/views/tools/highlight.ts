@@ -55,6 +55,9 @@ const FENCE: Record<string, Lang> = { shell: BY_EXT.sh, console: BY_EXT.sh, powe
 for (const [ext, l] of Object.entries(BY_EXT)) { FENCE[ext] ??= l; FENCE[l.name.toLowerCase()] ??= l; }
 export const langOfFence = (info: string): Lang | null => FENCE[info.trim().split(/[\s{]/)[0].toLowerCase()] ?? null;
 
+/** The label over a code block (chat replies, the Markdown preview): the language's name, or the info string's first word. */
+export const fenceLabel = (info: string) => langOfFence(info)?.name ?? info.trim().split(/\s/)[0];
+
 export type Tok = [cls: string, text: string];
 /** Carried from one line to the next: inside a block comment, or a template string. */
 export type HlState = '' | 'block' | 'tpl';

@@ -4,9 +4,9 @@
 /* Replies' Markdown (markdown.tsx): a heading scale with room above each heading, a line between paragraphs, half
    of one between list items (Cursor, Codex) */
 .prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { margin: 1.3em 0 .45em; font-weight: 600; line-height: 1.35; }
-.prose h1 { font-size: 20px; letter-spacing: -.01em; }
-.prose h2 { font-size: 17px; }
-.prose h3 { font-size: 15px; }
+.prose h1 { font-size: var(--prose-h1); letter-spacing: -.01em; }
+.prose h2 { font-size: var(--prose-h2); }
+.prose h3 { font-size: var(--prose-h3); }
 .prose h4, .prose h5, .prose h6 { font-size: 14px; }
 .prose ul, .prose ol { margin: 0 0 .75em; padding-left: 1.5em; }
 .prose li + li { margin-top: .3em; }
