@@ -279,15 +279,14 @@ export class ClaudeDriver implements ChatDriver {
       const u = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET ? await ask(q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })) : undefined;
       if (u) return usageInfo(u);
     }
-    // Claude Code's own answer, as text: /recap (a summary the model writes, so it takes longer), or an SDK without
-    // the structured /usage
+    // Claude Code's own answer, as text: an SDK without the structured /usage
     // one at a time, and after the turn that runs (a message sent into a turn would steer it)
     while (this.running || this.quiet) await (this.quiet?.promise.catch(() => {}) ?? this.turnDone.promise);
     const quiet = this.quiet = deferred<string>();
-    const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), name === 'recap' ? 90_000 : 20_000);
+    const timer = setTimeout(() => quiet.reject(new Error("Claude Code didn't answer")), 20_000);
     this.quietSent = true; this.quietText = [];
     this.inbox!.push({ type: 'user', message: { role: 'user', content: '/' + name }, parent_tool_use_id: null } as SDKUserMessage);
-    try { return { title: name === 'recap' ? 'Recap' : 'Usage', text: await quiet.promise }; }
+    try { return { title: 'Usage', text: await quiet.promise }; }
     finally { clearTimeout(timer); if (this.quiet === quiet) this.quiet = null; }
   }
 

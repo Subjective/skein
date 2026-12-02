@@ -274,7 +274,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   (`review/start`, the uncommitted changes or the words after it), /init (a prompt to write AGENTS.md, shown as
   /init).
 - **Command answers** (owner, 2026-11-30): a command's answer never looks like a model reply. Info commands
-  (/status, /mcp; Claude's /context, /usage, /recap) open a popup over the composer, like the context popup, and leave
+  (/status, /mcp; Claude's /context, /usage) open a popup over the composer, like the context popup, and leave
   nothing in the transcript (Claude's history drops them too). Each is drawn from the harness's numbers, not its
   text: /context is the context ring's popup, a bar split by what fills it with a legend (like Cursor's); /usage
   shows cost and time as rows and plan limits as bars (SDK usage call, else Claude Code's text); /mcp is a list of
