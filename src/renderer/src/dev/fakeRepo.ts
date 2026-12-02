@@ -61,7 +61,7 @@ const c1 = T({
   'package.json': '{\n  "name": "skein",\n  "version": "0.1.0",\n  "private": true\n}\n',
   'sessions/store.ts': store,
   'sessions/types.ts': 'export interface Session {\n  id: string;\n  title: string;\n}\n',
-  'docs/screenshot.png': BIN, 'docs/store-design.pdf': BIN, 'docs/long.pdf': BIN, 'docs/scan.pdf': BIN, 'docs/broken.pdf': 'not really a PDF\n', 'resources/icon.png': BIN,
+  'docs/screenshot.png': BIN, 'docs/store-design.pdf': BIN, 'docs/long.pdf': BIN, 'docs/scan.pdf': BIN, 'docs/broken.pdf': 'not really a PDF\n', 'resources/icon.png': BIN, 'resources/font.woff2': BIN,
   'resources/mark.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">\n  <circle cx="32" cy="32" r="26" fill="none" stroke="#4aa3ff" stroke-width="5"/>\n  <path d="M18 34c6-10 22-10 28 0M22 26c4 8 16 8 20 0" fill="none" stroke="#e2a53c" stroke-width="4" stroke-linecap="round"/>\n</svg>\n',
   'ui/theme.css': ':root {\n  --bg: #212121;\n  --fg: #ececec;\n}\n\nbody {\n  margin: 0;\n}\n',
   'docs/notes.txt': 'Notes\n',
