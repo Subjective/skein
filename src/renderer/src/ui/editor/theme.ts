@@ -45,30 +45,48 @@ export const skeinTheme = EditorView.theme({
   '&.md-live .cm-activeLine:not(.md-fence):not(.md-table)': { backgroundColor: 'transparent' },
   '.md-h': { fontWeight: '600' },
   // spacing as the reader had it: a heading's gap above it, a blank line a paragraph's gap (.6em), not a line's
-  '.md-h1': { fontSize: '21px', lineHeight: '1.5', paddingTop: '.15em !important' },
-  '.md-h2': { fontSize: '16px', paddingTop: '.55em !important' },
-  '.md-h3, .md-h4, .md-h5, .md-h6': { fontSize: '14px', paddingTop: '.3em !important' },
+  // the heading scale of a chat reply (--prose-h*)
+  '.md-h1': { fontSize: 'var(--prose-h1)', letterSpacing: '-.01em', lineHeight: '1.5', paddingTop: '.15em !important' },
+  '.md-h2': { fontSize: 'var(--prose-h2)', paddingTop: '.55em !important' },
+  '.md-h3': { fontSize: 'var(--prose-h3)', paddingTop: '.4em !important' },
+  '.md-h4, .md-h5, .md-h6': { fontSize: '14px', paddingTop: '.3em !important' },
   '.md-blank': { lineHeight: '9px', fontSize: '9px' },
   '.md-strong': { fontWeight: '600' },
   '.md-em': { fontStyle: 'italic' },
-  '.md-s': { textDecoration: 'line-through' },
-  '.md-code': { font: 'var(--mono-w) 12.5px var(--mono)', background: 'var(--code)', borderRadius: '5px', padding: '1.5px 3px' },
-  '.md-link': { color: 'var(--blue)' },
+  '.md-s, .md-s *': { textDecoration: 'line-through', color: 'var(--fg-3)' },
+  // inline code and links as in a chat reply (.prose code, .prose a): the text's colour on a chip, the link colour
+  '.md-code, .md-code *': { color: 'var(--fg)' },
+  '.md-code': { font: 'var(--mono-w) 12.5px var(--mono)', background: 'var(--code)', borderRadius: '5px', padding: '1.5px 5px' },
+  '.md-link, .md-link *': { color: 'var(--link)' },
   '.md-dim': { color: 'var(--fg-4)' },
+  // a list's marker where a chat reply's sits, its text 1.5em in from the text's edge (.prose ul: padding-left 1.5em)
+  '&.md-live .cm-line.md-li': { paddingLeft: 'calc(22px + .6em)' },
   '.md-bullet': { display: 'inline-block', width: '.9em', color: 'var(--fg-3)' },
   '.md-check': { display: 'inline-block', width: '13px', height: '13px', margin: '0 2px -2px 0', border: '1.5px solid var(--fg-4)', borderRadius: '4px', boxSizing: 'border-box', cursor: 'pointer', verticalAlign: 'baseline' },
   '.md-check.on': { background: 'var(--blue)', borderColor: 'var(--blue)', boxShadow: 'inset 0 0 0 2px var(--bg)' },
   '.md-quote': { marginLeft: '22px', borderLeft: '2px solid var(--line-2)', paddingLeft: '10px !important', color: 'var(--fg-2)' },
   '.md-rule': { display: 'inline-block', width: '100%', borderTop: '1px solid var(--line)', verticalAlign: 'middle' },
-  // raw where rendering cannot be edited sanely: tables and fenced code, in a code block
-  '.md-fence, .md-table': { font: 'var(--mono-w) 12px/1.6 var(--mono)', backgroundColor: 'var(--code) !important', margin: '0 8px', padding: '0 14px !important' },
-  '.md-fence.md-first, .md-table.md-first': { borderTopLeftRadius: '10px', borderTopRightRadius: '10px', paddingTop: '8px !important' },
-  '.md-fence.md-last, .md-table.md-last': { borderBottomLeftRadius: '10px', borderBottomRightRadius: '10px', paddingBottom: '8px !important' },
-  // a table, drawn: hairlines and a header row, as in a chat reply
-  '.md-tbl': { margin: '2px 8px 6px', border: '1px solid var(--line)', borderRadius: '8px', overflowX: 'auto', cursor: 'text' },
-  '.md-tbl table': { borderCollapse: 'collapse', font: '13px/1.5 var(--sans)', minWidth: '100%' },
-  '.md-tbl th, .md-tbl td': { padding: '6px 13px', borderBottom: '1px solid var(--line)', textAlign: 'left', verticalAlign: 'top' },
-  '.md-tbl th': { fontWeight: '600', background: 'var(--bg-2)', whiteSpace: 'nowrap' },
+  // code, and a table's source while the cursor is in it: a chat reply's code block (.cblk), its box on the text's
+  // left edge and the code inset in it
+  '.md-fence, .md-table': { font: 'var(--mono-w) 12px/1.6 var(--mono)', backgroundColor: 'var(--bg-2) !important', margin: '0 22px', padding: '0 12px !important' },
+  '.md-fence.md-first, .md-table.md-first': { borderTopLeftRadius: '10px', borderTopRightRadius: '10px', paddingTop: '10px !important' },
+  '.md-fence.md-last, .md-table.md-last': { borderBottomLeftRadius: '10px', borderBottomRightRadius: '10px', paddingBottom: '10px !important' },
+  // the opening fence as the block's header: the language and Copy code; with no language, the button over the code
+  '.md-fence.md-fhead': { paddingTop: '0 !important', paddingRight: '4px !important', height: '32px', font: '12px/32px var(--sans)', color: 'var(--fg-3)', userSelect: 'none' },
+  '.md-cb-head': { display: 'inline-flex', alignItems: 'center', width: '100%', height: '32px', verticalAlign: 'top' },
+  '.md-cb-head .ib': { marginLeft: 'auto' },
+  '.md-fence.md-fhead.bare': { height: '10px', lineHeight: '10px', position: 'relative' },
+  '.md-fhead.bare .md-cb-head': { position: 'absolute', top: '2px', right: '4px', height: 'auto' },
+  '.md-fhead.bare .ib': { opacity: '0', transition: 'opacity var(--ease)' },
+  '.md-fhead.bare:hover .ib, .md-fhead.bare:has(+ .md-fence:hover) .ib, .md-fhead .ib:focus-visible': { opacity: '1' },
+  // the closing fence: only the block's bottom edge
+  '.md-fence.md-fend': { height: '10px', lineHeight: '0', paddingBottom: '0 !important' },
+  // a table, drawn: a grid of hairlines in a rounded box, as in a chat reply (Cursor)
+  '.md-tblw': { padding: '2px 22px 6px' },
+  '.md-tbl': { border: '1px solid var(--line)', borderRadius: '8px', overflowX: 'auto', cursor: 'text' },
+  '.md-tbl table': { borderCollapse: 'collapse', font: '13.5px/1.5 var(--sans)', minWidth: '100%' },
+  '.md-tbl th, .md-tbl td': { padding: '8px 12px', borderBottom: '1px solid var(--line)', textAlign: 'left', verticalAlign: 'top' },
+  '.md-tbl th': { fontWeight: '600', whiteSpace: 'nowrap' },
   '.md-tbl tbody tr:last-child td': { borderBottom: '0' },
   '.md-tbl td + td, .md-tbl th + th': { borderLeft: '1px solid var(--line)' },
   // V-LINE in the preview: the text column only, the same left edge as the text, quotes and code

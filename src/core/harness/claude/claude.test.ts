@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Machine, ThreadEvent } from '../../../shared/types';
 import { approvalFor, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
 import { userText } from './fold';
-import { claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
+import { claudeContextUsed, claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
 
 const J = (o: object) => JSON.stringify(o);
 const asst = (uuid: string, parent: string, msgId: string, block: object, ts = '2026-11-20T10:00:05Z') =>
@@ -634,6 +634,63 @@ describe('Claude subagents', () => {
       { t: 'user', id: 'c3', text: '/add-dir' }, { t: 'notice', id: 'lc-c4', text: 'Added /p/docs' },
       { t: 'user', id: 'c5', text: '/help' }, { t: 'text', id: 'lc-c6', text: 'Commands:\n/clear' },
     ]);
+  });
+
+  // what Claude Code 2.1.334's own terminal writes (entrypoint 'cli'): some commands as user entries after a caveat,
+  // others as system local_command entries, with the terminal's colours in what they print
+  it('history: commands typed in the terminal stay there; a model or effort change leaves one settings line', () => {
+    let n = 0;
+    const at = (o: Record<string, unknown>) => ({ uuid: 'k' + ++n, parentUuid: n > 1 ? 'k' + (n - 1) : null, entrypoint: 'cli', ...o });
+    const caveat = () => at({ type: 'user', isMeta: true, message: { role: 'user', content: '<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>' } });
+    const typed = (name: string, args = '') => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`;
+    const stdout = (text: string) => `<local-command-stdout>${text}</local-command-stdout>`;
+    const userCmd = (name: string, args: string, out: string) => [caveat(), at({ type: 'user', message: { role: 'user', content: typed(name, args) } }), at({ type: 'user', message: { role: 'user', content: stdout(out) } })];
+    const sysCmd = (name: string, out: string) => [at({ type: 'system', subtype: 'local_command', content: typed(name) }), at({ type: 'system', subtype: 'local_command', content: stdout(out) })];
+    const rows = [
+      at({ type: 'user', message: { role: 'user', content: 'Trim my profile.' } }),
+      ...sysCmd('context', '\x1b[1mContext usage\x1b[22m\n\x1b[37m⛁ ⛁ ⛁ \x1b[39m  Opus 5.5'),
+      at({ type: 'user', isMeta: true, message: { role: 'user', content: '## Context Usage\n\n**Tokens:** 45.8k / 500k' } }),
+      ...userCmd('model', 'sonnet', 'Set model to `Sonnet 5.5` and saved as your default for new sessions'),
+      ...userCmd('effort', 'high', 'Set effort level to high (saved as your default for new sessions): Comprehensive implementation'),
+      ...sysCmd('memory', 'Closed memory'),
+      ...sysCmd('model', 'Kept model as `Sonnet 5.5`'),
+      ...userCmd('agents', '', 'The /agents wizard has been removed.\n\nAsk Claude to create or update subagents for you'),
+      ...userCmd('effort', 'max', 'Set effort level to max'),
+      at({ type: 'user', message: { role: 'user', content: '<bash-input>echo hi</bash-input>' } }),
+      at({ type: 'user', message: { role: 'user', content: '<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>' } }),
+      at({ type: 'user', message: { role: 'user', content: '<command-message>hello</command-message>\n<command-name>/hello</command-name>' } }),
+      at({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'Say just the word hi.' }] } }),
+    ];
+    expect(parseClaudeTranscript(rows).events.map(e => { const { at: _, ...r } = e as ThreadEvent & { at?: number }; return r; })).toEqual([
+      { t: 'user', id: 'k1', text: 'Trim my profile.' },
+      // one line, rewritten until something else shows (the commands in between show nothing)
+      { t: 'notice', id: 'set-lc-k7', text: 'Model: Sonnet 5.5 · Effort: Max', icon: 'sliders' },
+      { t: 'user', id: 'k21', text: '!echo hi' },
+      { t: 'user', id: 'k23', text: '/hello' },
+    ]);
+  });
+
+  it('context used from the transcript: the last reply that read anything, or what a compaction after it left', () => {
+    const a = (uuid: string, parentUuid: string | null, usage: Record<string, number>, model = 'claude-opus-5-5') =>
+      ({ type: 'assistant', uuid, parentUuid, message: { id: 'm' + uuid, model, role: 'assistant', content: [{ type: 'text', text: 'x' }], usage } });
+    const u = (uuid: string, parentUuid: string | null) => ({ type: 'user', uuid, parentUuid, message: { role: 'user', content: 'hi' } });
+    const turn = [u('u1', null), a('a1', 'u1', { input_tokens: 5, cache_read_input_tokens: 30000, cache_creation_input_tokens: 1200 })];
+    const text = (rows: object[]) => rows.map(r => JSON.stringify(r)).join('\n') + '\n';
+    expect(claudeContextUsed(text(turn))).toBe(31205);
+    // Claude Code's own answer (/model in the terminal) reads nothing: the reply before it counts
+    expect(claudeContextUsed(text([...turn, a('a2', 'a1', { input_tokens: 0, output_tokens: 0 }, '<synthetic>')]))).toBe(31205);
+    const boundary = { type: 'system', subtype: 'compact_boundary', uuid: 'c1', parentUuid: null, logicalParentUuid: 'a1', compactMetadata: { preTokens: 31205, postTokens: 9467 } };
+    expect(claudeContextUsed(text([...turn, boundary]))).toBe(9467);
+    expect(claudeContextUsed(text([u('u9', null)]))).toBeNull();
+  });
+
+  it("history: a local command sent from the chat (the SDK's entries) still reads back as before", () => {
+    const rows = [
+      { type: 'user', uuid: 'a1', parentUuid: null, isMeta: true, entrypoint: 'sdk-ts', message: { role: 'user', content: '<local-command-caveat>Caveat</local-command-caveat>' } },
+      { type: 'user', uuid: 'a2', parentUuid: 'a1', entrypoint: 'sdk-ts', message: { role: 'user', content: '<command-name>/add-dir</command-name>\n<command-message>add-dir</command-message>\n<command-args>/p/docs</command-args>' } },
+      { type: 'system', subtype: 'local_command', uuid: 'a3', parentUuid: 'a2', entrypoint: 'sdk-ts', content: '<local-command-stdout>Added \x1b[1m/p/docs\x1b[22m</local-command-stdout>' },
+    ];
+    expect(parseClaudeTranscript(rows).events).toEqual([{ t: 'user', id: 'a2', text: '/add-dir /p/docs' }, { t: 'notice', id: 'lc-a3', text: 'Added /p/docs' }]);
   });
 
   it("history: a subagent's own transcript folds into its turns, its prompt under the id the live stream gives it", () => {

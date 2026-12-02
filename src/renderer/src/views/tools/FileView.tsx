@@ -286,7 +286,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     key: k => {
       if (nativeTarget() && (k === 'enter' || k === 'space')) return false;
       if (k === '-') { folder(); return true; }
-      return k.length === 1;
+      return false;   // the app's NORMAL layer gets the rest (H L ...): a file that won't open is no dead end
     },
   });
 

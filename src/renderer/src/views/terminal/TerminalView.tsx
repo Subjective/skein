@@ -24,7 +24,7 @@ import { LinkNote } from '../../ui/LinkNote';
 import { discardUpload, pasteClipboard, pasteImage, uploadCause, uploads } from './paste';
 import { OS } from '../../input/platform';
 import { Button, cx, Icon } from '../../ui/primitives';
-import { isReading, readerKey } from './scrollback';
+import { isReading, leave, readerKey, scrollback } from './scrollback';
 import { mouseGate, type MouseGate } from './mouse';
 import { closesOnExit } from './exit';
 
@@ -183,6 +183,11 @@ export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, on
       key: (k, e) => (isReading(tab.id) ? readerKey(tab.id, k, e) : false),
     };
     const un = registerTab(tab.id, surface);
+    // H / L carry the mode you came from (VIM-MODEL rule 15): from NORMAL a terminal opens on its scrollback, so the
+    // next H / L steps on instead of typing into the program; from typing (ctrl-pageup / down) it takes the keys
+    const step = A.steppedInsert();
+    if (step === false && S.settings.vim && !isReading(tab.id)) scrollback(tab.id);
+    else if (step === true && isReading(tab.id)) leave(tab.id);
     if (!isReading(tab.id)) t.term.focus();
     update(s => { s.tick++; });
     return () => { un(); t.term.blur(); };

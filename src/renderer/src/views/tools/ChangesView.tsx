@@ -325,6 +325,8 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const nextFile = (d: number) => { let i = v.cur + d; while (rows[i] && rows[i].k !== 'file') i += d; if (rows[i]) go(i); else if (d < 0) go(0); };
   const { own } = useSurface(t.id, focused, {
     mode: (): Mode => (v.vmode === 'V' ? 'V-LINE' : v.vmode === 'v' ? 'VISUAL' : 'NORMAL'),
+    // the tree's search box keeps the keys only while you type in it: coming back after enter is the diff
+    fieldOwns: () => document.activeElement === tq.current?.el(),
     key: k => {
       keyed();
       // a mouse selection: y copies it, esc lets it go; any other key lets it go and does what it does

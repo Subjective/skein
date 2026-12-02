@@ -4,9 +4,9 @@
 /* Replies' Markdown (markdown.tsx): a heading scale with room above each heading, a line between paragraphs, half
    of one between list items (Cursor, Codex) */
 .prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { margin: 1.3em 0 .45em; font-weight: 600; line-height: 1.35; }
-.prose h1 { font-size: 20px; letter-spacing: -.01em; }
-.prose h2 { font-size: 17px; }
-.prose h3 { font-size: 15px; }
+.prose h1 { font-size: var(--prose-h1); letter-spacing: -.01em; }
+.prose h2 { font-size: var(--prose-h2); }
+.prose h3 { font-size: var(--prose-h3); }
 .prose h4, .prose h5, .prose h6 { font-size: 14px; }
 .prose ul, .prose ol { margin: 0 0 .75em; padding-left: 1.5em; }
 .prose li + li { margin-top: .3em; }
@@ -154,6 +154,6 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 
 /* a running turn's header ("Working for 12s"), before any step its status line ("Thinking for 3s"), and a notice of
    something still happening ("Compacting context"): a light sweeps across */
-.tool.turn > summary .v.shine, .live .shine, .note-row .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 2.4s linear infinite; font-variant-numeric: tabular-nums; }
+.tool.turn > summary .v.shine, .live .shine, .note-row .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine var(--shine) linear infinite; font-variant-numeric: tabular-nums; }
 @keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .tool.turn > summary .v.shine, .live .shine, .note-row .shine { animation: none; background: none; color: inherit; } }

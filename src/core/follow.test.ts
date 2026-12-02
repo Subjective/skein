@@ -299,6 +299,41 @@ describe('Follower', () => {
   });
 });
 
+describe('Follows: /clear in a thread\'s terminal', () => {
+  let root: string; const env = { ...process.env };
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'skein-clear-')); process.env.CLAUDE_CONFIG_DIR = join(root, 'claude'); });
+  afterEach(() => { process.env = { ...env }; rmSync(root, { recursive: true, force: true }); });
+
+  it('moves the chat to the new session: the old conversation is dropped and the new one pushed', async () => {
+    const old = '41111111-2222-3333-4444-555555555555', next = '51111111-2222-3333-4444-555555555555', dir = join(root, 'claude', 'projects', '-p');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${old}.jsonl`), user('u1', null, 'before the clear') + '\n' + asst('a1', 'u1', 'm1', { type: 'text', text: 'ok' }, 'end_turn') + '\n');
+    const t: ThreadMeta = { id: 't1', harness: 'claude', sessionId: old, machine: 'local', dir: '/p', title: 'x', createdAt: 0, updatedAt: 0, status: 'idle' };
+    const pushed: string[] = [], dropped: string[] = [], asked: string[] = [];
+    let unknown = 0;
+    const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
+    const fs = new Follows({
+      machine: () => local, thread: () => t, bySession: sid => (sid === t.sessionId ? t : undefined), owner: () => 'pty',
+      event: (_t, e) => pushed.push(e.id), drop: (_t, ids) => dropped.push(...ids), activity: () => {},
+      unknown: () => { unknown++; },
+      moved: async (_h, sid) => { asked.push(sid); if (sid !== next) return undefined; t.sessionId = sid; return t; },
+    }, { watch: false, throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    try {
+      expect((await fs.history('t1'))!.map(e => e.id)).toEqual(['u1', 'm1:0']);
+      const file = join(dir, `${next}.jsonl`);
+      writeFileSync(file, user('u2', null, 'after the clear') + '\n');
+      fs.changed(file);
+      await until(() => pushed.includes('u2'));
+      expect(dropped).toEqual(['u1', 'm1:0']);
+      expect(unknown).toBe(1);   // the conversation it left is found as a thread of its own
+      // the new session is followed from here
+      appendFileSync(file, asst('a2', 'u2', 'm2', { type: 'text', text: 'fresh' }, 'end_turn') + '\n');
+      await until(() => pushed.includes('m2:0'));
+      expect(asked).toEqual([next]);
+    } finally { fs.dispose(); }
+  });
+});
+
 describe('Follows.turnState (the handoff asks whether the terminal is mid-turn)', () => {
   let root: string; const env = { ...process.env };
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'skein-state-')); process.env.CLAUDE_CONFIG_DIR = join(root, 'claude'); });

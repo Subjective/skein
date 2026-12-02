@@ -292,7 +292,7 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
       const el = box.current;
       if (nativeTarget() && (k === 'enter' || k === 'space')) return false;
       if (k === ':') { openCmdline(); return true; }
-      if (!el) return k.length === 1;
+      if (!el) return false;
       if (kind !== 'pdf' && (k === 'y' || k === canon('mod-c'))) { onCopy(); return true; }
       if (kind === 'pdf') {
         if (k === '/' || k === '?' || ((k === 'n' || k === 'N') && search.active)) return search.key(k, 1);
@@ -319,7 +319,7 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
         case 'J': if (m.pages) toPage(Math.min(m.pages.length, m.page + 1)); return true;
         case 'K': if (m.pages) toPage(Math.max(1, m.page - 1)); return true;
       }
-      return k.length === 1;
+      return false;   // the app's NORMAL layer gets the rest (: H L | \ ?); the dispatcher drops what nobody takes
     },
   });
 

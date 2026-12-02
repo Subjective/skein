@@ -3,7 +3,7 @@
 // conversation is the chain from the newest entry back through parentUuid, not the file in order.
 import type { Machine, ThreadEvent } from '../../../shared/types';
 import { harnessFileWith, jsonLines, readHarnessFile } from '../common';
-import { ClaudeFold, collector, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
+import { ClaudeFold, collector, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
 
 type Entry = Record<string, unknown> & { uuid?: string; parentUuid?: string | null; logicalParentUuid?: string | null; type?: string; isSidechain?: boolean; timestamp?: string };
 
@@ -58,10 +58,11 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
       if (!Number.isNaN(at)) turnEnd = at;
     } else if (e.type === 'system') {
       if (e.subtype === 'compact_boundary') fold.notice('c-' + e.uuid, 'Context compacted');
-      // a local command's output: /context's and /usage's were their popup; another's is a notice (fold.said)
+      // a local command (Claude Code answered it, not the model) and what it printed: see fold.said
       else if (!sub && e.subtype === 'local_command') {
-        const out = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(String((e as { content?: unknown }).content ?? ''))?.[1]?.trim();
-        if (out) fold.said('lc-' + e.uuid, out);
+        const raw = String((e as { content?: unknown }).content ?? '');
+        const out = localOutput(raw);
+        if (out != null) fold.said('lc-' + e.uuid, out); else fold.localCommand(raw, typeof e.entrypoint === 'string' ? e.entrypoint : undefined);
       }
       else if (!sub && e.subtype === 'turn_duration' && typeof e.durationMs === 'number' && turnStart != null) { fold.worked('w-' + turnId, e.durationMs); turnStart = null; }
     }
@@ -69,6 +70,25 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
   endTurn();
   for (const e of c.list) if (e.t === 'user' && e.at == null && sent.has(e.id)) e.at = sent.get(e.id);
   return { events: c.list, fold };
+}
+
+/** How full the context window is, from the transcript (the terminal drove the last turns): what the last reply
+ *  read in, or what a compaction after it left. null when neither says. */
+export function claudeContextUsed(text: string): number | null {
+  const chain = currentChain(jsonLines(text) as Entry[]);
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const e = chain[i];
+    if (e.type === 'system' && e.subtype === 'compact_boundary') {
+      const n = (e.compactMetadata as { postTokens?: unknown } | undefined)?.postTokens;
+      return typeof n === 'number' ? n : null;
+    }
+    if (e.type !== 'assistant') continue;
+    const u = (e.message as { usage?: Record<string, unknown> } | undefined)?.usage;
+    const n = (k: string) => (typeof u?.[k] === 'number' ? (u[k] as number) : 0);
+    const used = n('input_tokens') + n('cache_read_input_tokens') + n('cache_creation_input_tokens');
+    if (used) return used;   // Claude Code's own answers (model <synthetic>) read nothing
+  }
+  return null;
 }
 
 /** The transcript of a session on a machine, or null when it does not exist (yet). */

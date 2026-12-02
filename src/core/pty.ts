@@ -171,6 +171,10 @@ export class Ptys {
     if (l.kept && m.persist && l.spec.thread) return Promise.all([gone, run(m, killLine(l.spec.thread, m.persist)).catch(() => undefined)]).then(() => undefined);
     return gone;
   }
+  /** The open terminals that belong to threads: which thread, on which machine, and the local process id. */
+  threads(): { thread: string; machine: string; pid?: number }[] {
+    return [...this.ptys.values()].filter(l => l.spec.thread && !l.closed).map(l => ({ thread: l.spec.thread!, machine: l.spec.machine, pid: l.term?.pid }));
+  }
   /** Is a terminal of this thread open (its program writes the thread's transcript)? */
   hasThread(thread: string) { for (const l of this.ptys.values()) if (l.spec.thread === thread && !l.closed) return true; return false; }
   /** Close every terminal tied to a thread (it is moving, or chat takes it over: `handoff`). */

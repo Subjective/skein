@@ -81,6 +81,36 @@ watchReg(r => {
  *  already has (its : line runs :w, :q and the rest, ui/editor/CodeEditor routes : there). */
 export function setupVim() {
   bridge();
+  if (!linesDefined) { linesDefined = true; Vim.defineMotion('moveByLines', moveByLines as never); }
+}
+
+// ---------- j and k ----------
+// Vim's j/k (moveByLines) asks CodeMirror for the line one line-height down, and goes there instead when that is
+// further than the next line, to step over hidden text. In the Markdown preview that skips lines: a drawn table is
+// one block, and a blank line, a closing fence or a rule is shorter than a line. There j/k go to the next line of the
+// file, as Vim's do (a table under the cursor shows its source). Everywhere else this is Vim's own, unchanged.
+let linesDefined = false;
+type P = { line: number; ch: number };
+type Motions = Record<string, (cm: CM, head: P, a: MotionArgs, v: LineVim) => P>;
+type MotionArgs = { forward: boolean; repeat: number; repeatOffset?: number; toFirstChar?: boolean };
+type LineVim = { lastMotion: unknown; lastHPos: number; lastHSPos: number };
+function moveByLines(this: Motions, cm: CM, head: P, a: MotionArgs, vim: LineVim): P {
+  let ch = head.ch;
+  if ([this.moveByLines, this.moveByDisplayLines, this.moveByScroll, this.moveToColumn, this.moveToEol].includes(vim.lastMotion as never)) ch = vim.lastHPos;
+  else vim.lastHPos = ch;
+  const n = a.repeat + (a.repeatOffset || 0);
+  let line = a.forward ? head.line + n : head.line - n;
+  if (!cm.cm6?.dom.classList.contains('md-live')) {
+    const v = cm.findPosV(head as never, a.forward ? n : -n, 'line', vim.lastHSPos) as P;
+    if (a.forward ? v.line > line : v.line < line) { line = v.line; ch = v.ch; }
+  }
+  if (line < cm.firstLine() && head.line === cm.firstLine()) return this.moveToStartOfLine(cm, head, a, vim);
+  if (line > cm.lastLine() && head.line === cm.lastLine()) return this.moveToEol(cm, head, a, vim);
+  line = Math.max(cm.firstLine(), Math.min(cm.lastLine(), line));
+  if (a.toFirstChar) { ch = /\S/.exec(cm.getLine(line))?.index ?? cm.getLine(line).length; vim.lastHPos = ch; }
+  const pos = { line, ch };
+  vim.lastHSPos = cm.charCoords(pos as never, 'div').left;
+  return pos;
 }
 /** Called before a key reaches an editor: a test or a hot reload can replace Vim's register controller. */
 export const keepBridge = bridge;

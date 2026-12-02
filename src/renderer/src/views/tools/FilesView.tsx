@@ -30,6 +30,8 @@ export function FilesView({ t, focused }: { t: Tab; focused: boolean }) {
   const go = (i: number) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) { st.cur = r.rel; update(); } };
   const { own } = useSurface(t.id, focused, {
     mode: () => 'NORMAL',
+    // the search box keeps the keys only while you type in it: after enter opened a file, coming back is the tree
+    fieldOwns: () => document.activeElement === search.current?.el(),
     key: k => {
       if (nativeTarget() && (k === 'enter' || k === 'space')) return false;
       const r = rows[at];
