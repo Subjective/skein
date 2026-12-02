@@ -233,6 +233,51 @@ describe('Claude driver', () => {
     await d.release();
   });
 
+  it('says "Compacting context" while a compaction runs, then the same line "Context compacted"; a failed one says so', async () => {
+    let gate: () => void = () => {};
+    const sdk = fakeSdk(async function* (m) {
+      const c = m.message.content, text = typeof c === 'string' ? c : (c as { text?: string }[]).map(b => b.text ?? '').join('');
+      yield { type: 'system', subtype: 'status', status: 'compacting', uuid: 's1' } as never;
+      await new Promise<void>(r => { gate = r; });
+      if (text === '/compact') {
+        yield { type: 'system', subtype: 'compact_boundary', uuid: 'cb' } as never;
+        yield { type: 'system', subtype: 'status', status: null, compact_result: 'success', uuid: 's2' } as never;
+      } else yield { type: 'system', subtype: 'status', status: null, compact_result: 'failed', compact_error: 'Not enough messages to compact.', uuid: 's3' } as never;
+      yield result(0);
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: '/compact' });
+    await until(() => h.view().length > 0);
+    expect(h.view()).toEqual([{ t: 'notice', id: expect.any(String), text: 'Compacting context', live: true }]);
+    gate();
+    await until(() => h.thread('t1').status === 'idle');
+    // the running line gives way to the one the transcript keeps (c-<uuid>, as history reads it): one line
+    expect(h.view()).toEqual([{ t: 'notice', id: 'c-cb', text: 'Context compacted' }]);
+    await d.send({ text: 'go on' });
+    await until(() => h.view().some(e => e.t === 'notice' && e.live));
+    gate();
+    await until(() => h.thread('t1').status === 'idle');
+    expect(h.view().map(e => [e.t, 'text' in e ? e.text : '', 'live' in e ? e.live : undefined])).toEqual([
+      ['notice', 'Context compacted', undefined], ['user', 'go on', undefined], ['notice', "Couldn't compact context: Not enough messages to compact.", undefined],
+    ]);
+    await d.release();
+  });
+
+  it('a compaction that never says how it ended (the turn stopped) leaves nothing behind', async () => {
+    const sdk = fakeSdk(async function* () {
+      yield { type: 'system', subtype: 'status', status: 'compacting', uuid: 's1' } as never;
+      yield { type: 'result', subtype: 'error_during_execution', duration_ms: 0, is_error: true, errors: ['aborted'] } as never;
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: '/compact' });
+    await until(() => h.thread('t1').status !== 'running');
+    expect(h.events.some(x => x.e.t === 'notice' && x.e.live)).toBe(true);
+    expect(h.view().filter(e => e.t === 'notice')).toEqual([]);
+    await d.release();
+  });
+
   it('sends Ultracode: at start as a session setting, then with the effort, since an effort alone turns it off', async () => {
     const sdk = fakeSdk(async function* () { yield result(); });
     const h = fakeHost([{ id: 't1', sessionId: '11111111-1111-1111-1111-111111111111' }]);

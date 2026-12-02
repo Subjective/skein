@@ -160,6 +160,8 @@ export class ClaudeDriver implements ChatDriver {
   private lastSend: { id: string; text: string; images?: string[] } | null = null;
   /** This turn was a / command: what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
   private command = false;
+  /** The "Compacting context" notice of a compaction under way (Claude Code's status 'compacting'), until it ends. */
+  private compacting: string | undefined;
   /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
   private quiet: ReturnType<typeof deferred<string>> | null = null;
   /** The next result is the info command's turn. */
@@ -529,7 +531,9 @@ export class ClaudeDriver implements ChatDriver {
       case 'system':
         if (m.subtype === 'init') {
           if (m.session_id && m.session_id !== this.t.sessionId) this.host.update(this.id, { sessionId: m.session_id });
-        } else if (m.subtype === 'compact_boundary') this.fold.notice('c-' + m.uuid, 'Context compacted');
+        } else if (m.subtype === 'status') this.onStatus(m);
+        // the running notice gives way to the one the transcript keeps (its id), in the same place
+        else if (m.subtype === 'compact_boundary') { this.endCompacting(); this.fold.notice('c-' + m.uuid, 'Context compacted'); }
         else if (m.subtype === 'task_started' || m.subtype === 'task_updated' || m.subtype === 'task_notification') this.onTask(m);
         else if (m.subtype === 'background_tasks_changed') this.onTaskLevel(m.tasks);
         return;
@@ -628,6 +632,24 @@ export class ClaudeDriver implements ChatDriver {
   }
   private endTurn() {
     this.running = false; this.turnDone.resolve();
+    this.endCompacting();
+  }
+
+  /** A compaction (/compact, or Claude Code's own when the context fills, in a turn or between them) says it has
+   *  started; its compact_boundary says it is done; a failed one ends with status null and compact_result 'failed'. */
+  private onStatus(m: { status: string | null; compact_result?: 'success' | 'failed'; compact_error?: string }) {
+    if (m.status === 'compacting') {
+      if (!this.compacting) { this.compacting = 'cc-' + randomUUID(); this.fold.notice(this.compacting, 'Compacting context', true); }
+    } else if (this.compacting && m.compact_result === 'failed') {
+      this.fold.notice(this.compacting, m.compact_error ? `Couldn't compact context: ${tidy(m.compact_error, 160)}` : "Couldn't compact context");
+      this.compacting = undefined;
+    }
+  }
+  /** One that never said how it ended (stopped, or the process went) leaves nothing behind. */
+  private endCompacting() {
+    if (!this.compacting) return;
+    this.host.drop?.(this.id, [this.compacting]);
+    this.compacting = undefined;
   }
 
   private fail(kind: ErrorKind, text: string) {

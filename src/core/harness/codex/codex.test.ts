@@ -464,10 +464,24 @@ describe('Codex slash commands', () => {
     expect(calls(srv)).toEqual(['thread/compact/start']);
     expect(h.view()).toEqual([]);
     srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'c-1' } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'c-1', item: { type: 'contextCompaction', id: 'cc' } });
+    await until(() => h.view().length > 0);
+    expect(h.view()).toEqual([{ t: 'notice', id: 'cc', text: 'Compacting context', live: true }]);
     srv.notify('item/completed', { threadId: 'cx-1', turnId: 'c-1', item: { type: 'contextCompaction', id: 'cc' } });
     srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'c-1', status: 'completed', error: null, durationMs: 10 } });
     await until(() => h.thread('t1').status === 'idle');
-    expect(h.view()).toMatchObject([{ t: 'notice', text: 'Context compacted' }]);
+    // the same line, rewritten in place
+    expect(h.view()).toEqual([{ t: 'notice', id: 'cc', text: 'Context compacted' }]);
+  });
+
+  it('drops a "Compacting context" whose compaction never completed (the turn was stopped)', async () => {
+    const { srv, h, d } = setup();
+    await d.send({ text: '/compact' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'c-1' } });
+    srv.notify('item/started', { threadId: 'cx-1', turnId: 'c-1', item: { type: 'contextCompaction', id: 'cc' } });
+    srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'c-1', status: 'interrupted', error: null, durationMs: 10 } });
+    await until(() => h.thread('t1').status === 'idle');
+    expect(h.view().filter(e => e.t === 'notice')).toEqual([]);
   });
 
   it('reviews the uncommitted changes, or what /review is told, showing only the review', async () => {

@@ -132,8 +132,9 @@ export type ThreadEvent =
   | { t: 'image'; id: string; src: string; cap?: string }
   | { t: 'approval'; id: string; request: ApprovalRequest }
   | { t: 'error'; id: string; kind: 'crash' | 'rate' | 'auth' | 'missing' | 'other'; text: string }
-  /** A muted line: compaction, a settings change ('sliders'), an approval answered, moved-from. */
-  | { t: 'notice'; id: string; text: string; icon?: 'sliders' }
+  /** A muted line: compaction, a settings change ('sliders'), an approval answered, moved-from. `live`: what it says
+   *  is still happening ("Compacting context"); the same event says how it ended ("Context compacted"). */
+  | { t: 'notice'; id: string; text: string; icon?: 'sliders'; live?: boolean }
   | { t: 'interrupted'; id: string }
   | { t: 'worked'; id: string; ms: number };
 

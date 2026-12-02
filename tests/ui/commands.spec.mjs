@@ -136,6 +136,29 @@ await test('/compact leaves one notice and no message of yours; a settings chang
   await settle(p);
 });
 
+await test('/compact: one line below the reply that shimmers "Compacting context", then reads "Context compacted" in place', async p => {
+  await openChat(p, 'Add timestamps to chat rows');   // its last reply has a step, so a "Worked" header
+  const acts = p.locator('.pane.focus .reply').last().locator('.m-acts');
+  await composer(p).fill('/compact');
+  await composer(p).press('Escape');
+  await composer(p).press('Enter');
+  const rows = p.locator('.pane.focus .note-row');
+  const running = rows.filter({ hasText: 'Compacting context' });
+  await running.waitFor();
+  assert.equal(await running.locator('.shine').count(), 1, 'the running line shimmers');
+  assert.equal(await rows.count(), 1, 'one line');
+  assert.equal(await p.locator('.pane.focus .live').count(), 0, 'no "Thinking for" line');
+  assert.equal(await p.locator('.pane.focus .reply .tool.turn > summary .v.shine').count(), 0, 'the reply above keeps its "Worked" header');
+  assert.equal(await acts.count(), 1, 'and its actions');
+  const y = (await running.boundingBox()).y;
+  assert.ok(y > (await acts.boundingBox()).y, 'below the reply\'s actions');
+  const done = rows.filter({ hasText: 'Context compacted' });
+  await done.waitFor({ timeout: 4000 });
+  assert.equal(await rows.count(), 1, 'the same one line, now saying how it ended');
+  assert.equal(await done.locator('.shine').count(), 0);
+  assert.equal(Math.round((await done.boundingBox()).y), Math.round(y), 'in the same place');
+});
+
 await test('info commands are not offered where there is no thread to ask (a new thread)', async p => {
   await keys(p, `${process.platform === 'darwin' ? 'Meta' : 'Control'}+n`);
   const c = p.locator('.newp .cm-content');

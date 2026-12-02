@@ -58,7 +58,7 @@ export class ReviewItems {
   hides(id: string) { return this.hidden.has(id); }
 }
 
-export function itemEvents(item: ThreadItem): ThreadEvent[] {
+export function itemEvents(item: ThreadItem, started = false): ThreadEvent[] {
   switch (item.type) {
     case 'userMessage': {
       const text = item.content.filter(c => c.type === 'text').map(c => (c as { text: string }).text).join('\n');
@@ -118,7 +118,8 @@ export function itemEvents(item: ThreadItem): ThreadEvent[] {
       return [{ t: 'sub', id: item.id, name: item.model ? `Agent (${item.model})` : 'Agent', task: taskName(item.agentPath), status: 'running', agent: item.agentThreadId, followUps: true }];
     }
     case 'imageView': return [{ t: 'tool', id: item.id, kind: 'read', name: 'View image', arg: item.path, status: 'done' }];
-    case 'contextCompaction': return [{ t: 'notice', id: item.id, text: 'Context compacted' }];
+    // item/started: under way, the notice shimmers; item/completed rewrites it in place
+    case 'contextCompaction': return [started ? { t: 'notice', id: item.id, text: 'Compacting context', live: true } : { t: 'notice', id: item.id, text: 'Context compacted' }];
     case 'enteredReviewMode': return [{ t: 'notice', id: item.id, text: 'Reviewing' }];
     case 'exitedReviewMode': return item.review.trim() ? [{ t: 'text', id: item.id, text: item.review }] : [];
     default: return [];

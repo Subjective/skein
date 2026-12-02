@@ -276,6 +276,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
   the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's
   actions, not inside it. The kinds are in shared/commands COMMAND_KIND.
+- **Compaction while it runs** (owner, 2026-12-02): a compaction (/compact, or the harness's own when the context
+  fills) shows its notice at once, shimmering "Compacting context" like the Working line, and the same row then
+  reads "Context compacted" (or why it failed). One that never finishes is dropped. A /compact started in Claude's
+  terminal reaches the chat only when done.
 - **Context ring on open** (owner, 2026-11-30): a chat opened with no context count asks the harness at once
   (ChatDriver.open), not after its first turn. Claude Code counts only in a live session, so Skein resumes the
   session, asks getContextUsage and closes it again unless you sent meanwhile; Codex sends its last token usage when
