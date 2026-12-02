@@ -3017,6 +3017,7 @@ await test('command: a running one stays shut, opens like any row, and its box s
   assert.match(await row.locator('.cx-out').innerText(), /test_worker\.py/);
   const t0 = (await row.locator('.cx-end').innerText()).trim();
   assert.match(t0, /^\d+s$/, 'its time, no tick');
+  assert.equal(await row.locator('.cx-end .cx-slot').count(), 1, 'the tick\'s place is kept, so the time won\'t move when it lands');
   assert.equal(await row.locator('.cx-end svg, .cx-end .spin').count(), 0, 'no second spinner: the row\'s is enough');
   await p.waitForFunction(was => [...document.querySelectorAll('.pane.focus details.cx')].pop().querySelector('.cx-end').textContent.trim() !== was, t0, { timeout: 3000 });
 });

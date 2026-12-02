@@ -116,6 +116,6 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .cx-cmd:hover > .ib, .cx-ob:hover > .ib, .cx > summary.rowcur ~ * .ib, .cx-box .ib:focus-visible { opacity: 1; }
 .cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 4px; font: 11.500px var(--sans); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
 .cx-end.c-del { color: var(--red); }
-.cx-end svg.i { width: 12px; height: 12px; }
+.cx-end svg.i, .cx-slot { width: 12px; height: 12px; flex: none; }
 .sh-cmd { font-weight: 500; } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
 @media (prefers-reduced-motion: reduce) { .cx-cmd > .ib, .cx-ob > .ib { transition: none; } }
