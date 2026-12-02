@@ -461,7 +461,7 @@ function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
   return <div className="sc-links">{sides.map(x => <button key={x.id} type="button" className="sc-link" onClick={() => c.onOpenSide?.(x.id)}><Icon name="chat" /><span>{x.title}</span></button>)}</div>;
 }
 
-function Turn({ reply, c, f, live, since, until }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number }): ReactNode[] {
+function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number; start?: number }): ReactNode[] {
   const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
   const evs = reply.filter(e => e.t !== 'worked');
   let last = -1; evs.forEach((e, i) => { if (isStep(e)) last = i; });
@@ -482,7 +482,8 @@ function Turn({ reply, c, f, live, since, until }: { reply: ThreadEvent[]; c: Tr
   const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact';
   const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
   return [
-    <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={<span className="v">{live ? 'Working' : worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
+    <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
+      : <span className="v">{worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
       <div className="fold-b">{nodes}</div>
     </Fold>,
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
@@ -526,7 +527,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   let end = reply.length;
   if (!live) while (end > 0 && reply[end - 1].t === 'notice') end--;
   const after = reply.slice(end);
-  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt });   // a turn waiting on your answer is still open
+  const body = Turn({ reply: reply.slice(0, end), c, f, live: live || waiting, since: user?.at, until: nextAt, start: live ? since : undefined });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (live && !streaming) body.push(<Live key="live" since={since} />);
   const texts = reply.filter((e): e is Ev<'text'> => e.t === 'text');

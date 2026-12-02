@@ -54,6 +54,14 @@ await test('send: the Working line counts from the send, not from when the chat 
   await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 });
 });
 
+await test('turn: a running turn\'s header counts how long it has worked', async p => {
+  await openChat(p, 'Refactor queue worker');
+  const h = p.locator('.pane.focus .tool.turn > summary .v').last();
+  await h.waitFor();
+  assert.match(await h.textContent(), /^Working for \d+s$/);
+  assert.equal(await h.evaluate(e => e.classList.contains('shine')), true, 'shimmers');
+});
+
 await test('/ menu: lists commands, filters, picks one in place', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).pressSequentially('/co');
