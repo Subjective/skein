@@ -224,8 +224,32 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
 
   // ---- scrolling: follow the bottom while you are there ----
   const stick = useRef(true);
-  const onScroll = () => { const s = scroller.current; if (s) stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < 40; };
+  // only you leave the bottom: a scroll right after a key, click, wheel or touch. Layout moves the scroll position
+  // too (a reply's estimated height under content-visibility gives way to its real one), and that must not let go
+  const intent = useRef(0);
+  useEffect(() => {
+    const mark = (e: Event) => {
+      // typing or sending in the composer isn't scrolling; its NORMAL-mode keys (gg, ctrl-u…) can be
+      const k = e as KeyboardEvent, typing = e.type === 'keydown' && !reader.on && !k.ctrlKey && !k.metaKey && (k.key === 'Enter' || k.key === 'Backspace' || (k.key.length === 1 && k.key !== 'g'));
+      if (!(typing && (e.target as Element | null)?.closest?.('.comp')) && !(e.type !== 'keydown' && (e.target as Element | null)?.closest?.('.comp'))) intent.current = performance.now();
+    };
+    const evs = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const;
+    for (const e of evs) window.addEventListener(e, mark, { capture: true, passive: true });
+    return () => { for (const e of evs) window.removeEventListener(e, mark, { capture: true }); };
+  }, []);
+  const onScroll = () => {
+    const s = scroller.current; if (!s) return;
+    if (s.scrollHeight - s.scrollTop - s.clientHeight < 40) stick.current = true;
+    else if (performance.now() - intent.current < 500) stick.current = false;
+  };
   useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit]);
+  // the reply also grows without a new event (the Thinking line, the action row under a finished reply, a fold
+  // opening, a picture loading): keep following it
+  useEffect(() => {
+    const s = scroller.current, col = read.current; if (!s || !col) return;
+    const ro = new ResizeObserver(() => { if (stick.current) s.scrollTop = s.scrollHeight; });
+    ro.observe(col); return () => ro.disconnect();
+  }, []);
 
   // ---- sending ----
   const setDraft = (d: Draft) => { tc.draft = d; bump(); };

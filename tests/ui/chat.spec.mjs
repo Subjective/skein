@@ -44,6 +44,19 @@ await test('send: message, streamed reply, worked row; empty send is disabled', 
   await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
 });
 
+await test('send: the end of the reply stays in view, clear of the fade, with a gap above the composer', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  const clear = () => p.evaluate(() => {
+    const th = document.querySelector('.pane.focus .chat > .thread'), last = th.querySelector('.col').lastElementChild;
+    return { end: th.scrollHeight - th.scrollTop - th.clientHeight < 2, gap: Math.round(th.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom) };
+  });
+  await composer(p).fill('Also show seconds'); await composer(p).press('Enter');
+  await p.locator('.pane.focus .live').waitFor(); await settle(p, 100);
+  let c = await clear(); assert.ok(c.end && c.gap >= 56, `the Thinking line in view (${JSON.stringify(c)})`);
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine')); await settle(p, 400);
+  c = await clear(); assert.ok(c.end && c.gap >= 56, `the reply's last row in view (${JSON.stringify(c)})`);
+}, { viewport: { width: 1280, height: 520 } });
+
 await test('send: the Thinking line counts from the send, not from when the chat opened or the last turn began', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await settle(p, 3500);   // the chat has been open a while: the old timer started here, so it showed 3s at once
