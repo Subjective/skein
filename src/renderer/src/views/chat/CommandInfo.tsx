@@ -35,9 +35,15 @@ function CommandPopup({ thread, cmd, anchor, onClose }: { thread: string; cmd: s
   const ref = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   const [got, setGot] = useState<{ info?: CommandInfo; error?: string }>({});
   useEffect(() => {
-    let live = true;
-    api.chat.info(thread, cmd).then(info => live && setGot({ info }), e => live && setGot({ error: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }));
-    return () => { live = false; };
+    // an answer still settling (MCP servers connecting) is asked for again until it settles, for up to a minute
+    let live = true, timer = 0, tries = 0;
+    const ask = () => api.chat.info(thread, cmd).then(info => {
+      if (!live) return;
+      setGot({ info });
+      if (info.settling && ++tries < 60) timer = window.setTimeout(ask, 1000);
+    }, e => live && setGot(was => (was.info ? was : { error: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })));
+    void ask();
+    return () => { live = false; clearTimeout(timer); };
   }, [thread, cmd]);
 
   // above the composer, as wide as it (up to the popup's own width), its left edge on the composer's; below it when

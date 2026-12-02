@@ -15,7 +15,7 @@ import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
 import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
-import { COMMAND_KIND, commandKind, type CommandInfo } from '../../../shared/commands';
+import { COMMAND_KIND, commandKind, type CommandInfo, type Tone } from '../../../shared/commands';
 import { ClaudeFold, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
 import { exitOf, TaskList } from '../tasks';
@@ -136,6 +136,10 @@ export function usageInfo(u: UsageReply): CommandInfo {
   return { title: 'Usage', rows, ...(limits.length ? { limits } : {}) };
 }
 
+/** An MCP server's state as /mcp shows it (McpServerStatus.status), and its dot. */
+const MCP_STATE: Record<string, string> = { connected: 'connected', pending: 'connecting', failed: 'failed', 'needs-auth': 'needs auth', disabled: 'disabled' };
+const MCP_TONE: Record<string, Tone> = { connected: 'ok', pending: 'wait', failed: 'bad', 'needs-auth': 'warn', disabled: 'off' };
+
 export class ClaudeDriver implements ChatDriver {
   private q: Query | null = null;
   private inbox: Inbox<SDKUserMessage> | null = null;
@@ -238,10 +242,12 @@ export class ClaudeDriver implements ChatDriver {
     const q = this.q!;
     const ask = <T>(p: Promise<T>) => Promise.race([p, new Promise<undefined>(r => setTimeout(() => r(undefined), 10_000))]).catch(() => undefined);
     if (name === 'mcp') {
+      // a status as of now: servers connect in the background after Claude Code starts (which opening the popup on
+      // a fresh thread does), so a 'pending' one is still connecting and the popup asks again (`settling`)
       const list = (await ask(q.mcpServerStatus())) ?? [];
-      return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.',
-        rows: list.map(x => [x.name, [x.status.replace('-', ' '), x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · '),
-          x.status === 'connected' ? 'ok' : x.status === 'failed' ? 'bad' : 'warn']) };
+      return { title: 'MCP servers', empty: 'No MCP servers are set up for this folder.', ...(list.some(x => x.status === 'pending') ? { settling: true } : {}),
+        rows: list.map(x => [x.name, [MCP_STATE[x.status] ?? x.status, x.tools?.length ? `${x.tools.length} tools` : '', x.error ? tidy(x.error, 120) : ''].filter(Boolean).join(' · '),
+          MCP_TONE[x.status]]) };
     }
     if (name === 'status') {
       const t = this.t, a = await ask(q.accountInfo());

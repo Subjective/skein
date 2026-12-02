@@ -993,6 +993,9 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #command-info .ci-rows dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; }
 #command-info .ci-rows dd i { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--fg-4); }
 #command-info .ci-rows dd i.ok { background: var(--green); } #command-info .ci-rows dd i.warn { background: var(--amber); } #command-info .ci-rows dd i.bad { background: var(--red); }
+#command-info .ci-rows dd i.wait { animation: ci-wait 1.2s ease-in-out infinite alternate; }
+@keyframes ci-wait { from { opacity: 1; } to { opacity: .35; } }
+#command-info .ci-rows dd i.off { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-4); }
 #command-info .ci-lim { display: grid; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 #command-info .ci-lim:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 #command-info .ci-lim .lh { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-3); }

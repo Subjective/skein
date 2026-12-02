@@ -171,6 +171,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
   };
   const held = new Map<string, string>();   // thread → the queued message being edited, which waits
+  const mcpAsked = new Set<string>();       // threads whose /mcp was asked once (its servers have connected since)
   const next = (thread: string) => {
     const t = th(thread), [head, ...rest] = t.queue ?? [];
     if (!head || t.queuePaused || t.status === 'running' || held.get(thread) === head.id) return;
@@ -197,7 +198,9 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       const t = th(thread), name = cmd.trim().replace(/^\//, '');
       await new Promise(r => setTimeout(r, 250));
       if (commandKind(t.harness, cmd) !== 'info') throw new Error(`${cmd} isn't an info command`);
-      if (name === 'mcp') return { title: 'MCP servers', rows: [['linear', 'connected · 12 tools', 'ok'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] };
+      // linear is still connecting the first time it's asked (Claude Code connects servers after it starts)
+      if (name === 'mcp') return mcpAsked.has(thread) ? { title: 'MCP servers', rows: [['linear', 'connected · 12 tools', 'ok'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] }
+        : (mcpAsked.add(thread), { title: 'MCP servers', settling: true, rows: [['linear', 'connecting', 'wait'], ['github', 'connected · 41 tools', 'ok'], ['figma', 'needs auth', 'warn'], ['sentry', 'failed · spawn npx ENOENT', 'bad']] });
       if (name === 'usage' || name === 'cost') return { title: 'Usage', rows: [['Cost', '$0.42'], ['API time', '2m 14s'], ['Wall time', '18m 3s'], ['Code changes', '+86 −12 lines'], ['Opus 5.5', '375.2k in · 6.8k out']],
         limits: [{ label: '5-hour limit', pct: 41, resets: Date.now() + 2.5 * 3600_000 }, { label: 'Weekly limit', pct: 73, resets: Date.now() + 3 * 86400_000 }] };
       if (name === 'context') return { title: 'Context' };
