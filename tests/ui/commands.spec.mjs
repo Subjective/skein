@@ -103,11 +103,11 @@ const row = (p, name) => p.locator('#command-info .ci-mcp .mi', { has: p.locator
 await test('/mcp lists each server with a dot for its state, and asks again while one connects', async p => {
   await openMcp(p, 'Tidy PowerShell profile');
   assert.deepEqual(await dots(p), ['wait', 'ok', 'warn', 'bad']);
-  assert.equal(await row(p, 'linear').locator('.mh').innerText(), 'connecting');
+  assert.equal(await row(p, 'linear').locator('.mh').innerText(), 'Connecting…');
   await p.waitForFunction(() => document.querySelector('#command-info .ci-mcp .dot')?.classList.contains('ok'));
   assert.deepEqual(await dots(p), ['ok', 'ok', 'warn', 'bad']);
-  assert.equal(await row(p, 'linear').locator('.mh').innerText(), 'connected · 12 tools');
-  assert.equal(await row(p, 'sentry').locator('.mh').innerText(), 'failed · spawn npx ENOENT');
+  assert.equal(await row(p, 'linear').locator('.mh').innerText(), '12 tools', 'a healthy server shows only its tools (its dot says the rest)');
+  assert.equal(await row(p, 'sentry').locator('.mh').innerText(), 'Failed', 'the error is in its details');
   await keys(p, 'q');
   await p.locator('#command-info').waitFor({ state: 'detached' });
 });
@@ -149,15 +149,16 @@ await test('/mcp: space turns a server off and on, r reconnects it; the row butt
   await openMcp(p, 'Tidy PowerShell profile');
   await keys(p, 'G');
   await p.keyboard.press('Space');
-  await row(p, 'sentry').locator('.mh', { hasText: 'disabled' }).waitFor();
+  await row(p, 'sentry').locator('.mh', { hasText: 'Off' }).waitFor();
+  assert.ok(await row(p, 'sentry').evaluate(r => r.classList.contains('dim')), 'its name dims');
   assert.equal((await dots(p))[3], 'off');
   assert.deepEqual(await row(p, 'sentry').locator('.wact button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label'))), ['Turn on'], 'a disabled server can only be turned on');
   await p.keyboard.press('Space');
-  await row(p, 'sentry').locator('.mh', { hasText: 'connected · 12 tools' }).waitFor();
+  await row(p, 'sentry').locator('.mh', { hasText: '12 tools' }).waitFor();
   await keys(p, 'k');
   await row(p, 'figma').hover();
   await row(p, 'figma').getByRole('button', { name: 'Reconnect' }).click();
-  await row(p, 'figma').locator('.mh', { hasText: 'connected' }).waitFor();
+  await row(p, 'figma').locator('.mh', { hasText: '12 tools' }).waitFor();
   await keys(p, 'q');
 });
 

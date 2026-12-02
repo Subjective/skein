@@ -122,10 +122,10 @@ export interface McpServer {
 export type McpState = 'connected' | 'connecting' | 'idle' | 'failed' | 'needs-auth' | 'disabled';
 export type McpAction = 'reconnect' | 'toggle' | 'login';
 export const MCP_STATE: Record<McpState, { label: string; tone: Tone }> = {
-  connected: { label: 'connected', tone: 'ok' }, connecting: { label: 'connecting', tone: 'wait' }, failed: { label: 'failed', tone: 'bad' },
+  connected: { label: 'Connected', tone: 'ok' }, connecting: { label: 'Connecting…', tone: 'wait' }, failed: { label: 'Failed', tone: 'bad' },
   // Codex starts a server it reloaded with the thread's next message
-  idle: { label: 'starts with the next message', tone: 'idle' },
-  'needs-auth': { label: 'needs sign-in', tone: 'warn' }, disabled: { label: 'disabled', tone: 'off' },
+  idle: { label: 'Starts with the next message', tone: 'idle' },
+  'needs-auth': { label: 'Needs sign-in', tone: 'warn' }, disabled: { label: 'Off', tone: 'off' },
 };
 /** What an MCP action leaves to the app: a sign-in page to open in the browser. */
 export interface McpDone { open?: string }
