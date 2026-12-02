@@ -375,26 +375,28 @@ test('pane search: past four side chats the rest fold into "N more"; enter or l 
   assert.equal((await p.locator('.menu .mi').allInnerTexts()).filter(x => /^Side (one|two|three|four|five)$/.test(x)).length, 5);
 });
 
-test('pane search: an open subagent or side chat stays in its own group, listed once', async p => {
-  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
-  await p.locator('.pane.focus .chat').waitFor();
-  for (const name of ['Explore', 'Why not a mutex here?']) {
-    await keys(p, `${mod}+Shift+a`);
-    await p.locator('.menu', { hasText: 'Explore' }).waitFor();
-    await p.locator('.menu .mi', { hasText: name }).click(); await settle(p, 400);
-  }
-  // both are open now (as popups); from the side chat the list is still the parent thread's
-  await keys(p, `${mod}+Shift+a`);
-  await p.locator('.menu', { hasText: 'Explore' }).waitFor();
-  assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
-  const rows = await p.locator('.menu .mi').allInnerTexts();
-  for (const name of ['Explore', 'Why not a mutex here?']) assert.equal(rows.filter(r => r.startsWith(name)).length, 1, name);
+test('pane search: popped-up side chats and subagents keep their groups with the popup mark; docked ones are tabs', async p => {
+  const home = async () => { await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click(); await p.locator('.pane.focus .chat').first().waitFor(); };
+  const drop = async () => { await keys(p, `${mod}+Shift+a`); await p.locator('.menu', { hasText: 'Review' }).waitFor(); return p.locator('.menu .mi').allInnerTexts(); };
+  await home();
+  for (const name of ['Explore', 'Why not a mutex here?']) { await drop(); await p.locator('.menu .mi', { hasText: name }).click(); await settle(p, 400); }
+  // from the side chat popup: it has the check, Explore the popup mark, Review (closed) nothing
+  let rows = await drop();
   const at = n => rows.findIndex(r => r.startsWith(n));
-  assert.ok(at('Why not a mutex here?') > rows.indexOf('Side chats') && at('Explore') > rows.indexOf('Subagents'), 'not under Tabs');
-  // the side chat is current (the check); Explore is open but not current: "open"; Review is closed: nothing
-  assert.equal((await p.locator('.menu .mi', { hasText: 'Explore' }).locator('.mr').innerText()).trim(), 'open');
-  assert.equal((await p.locator('.menu .mi', { hasText: 'Review' }).locator('.mr').innerText()).trim(), '');
-  assert.equal((await p.locator('.menu .mi:has(.i-check)').innerText()).trim(), 'Why not a mutex here?', 'the side chat is the current tab');
+  assert.ok(at('Why not a mutex here?') > rows.indexOf('Side chats') && at('Explore') > rows.indexOf('Subagents'), 'popups are not tabs');
+  for (const n of ['Explore', 'Why not a mutex here?']) assert.equal(rows.filter(r => r.startsWith(n)).length, 1, n);
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Why not a mutex here?' }).locator('.i-check').count(), 1, 'current');
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Explore' }).locator('.mr .i-popout').count(), 1, 'popup mark');
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Review' }).locator('.mr svg').count(), 0, 'closed: no mark');
+  await keys(p, 'Escape');
+  // docked, the side chat is a tab of this pane: listed under Tabs and no longer under Side chats
+  const pop = p.locator('section.peek', { has: p.locator('.tb .pt', { hasText: 'Why not a mutex here?' }) }).locator('.tb [aria-label="Close"]');
+  await pop.click({ modifiers: ['Alt'] }); await settle(p, 400);
+  await home();
+  rows = await drop();
+  const i = rows.findIndex(r => r.startsWith('Why not a mutex here?'));
+  assert.ok(i > rows.indexOf('Tabs') && (rows.indexOf('Side chats') < 0 || i < rows.indexOf('Side chats')), JSON.stringify(rows));
+  assert.equal(rows.filter(r => r.startsWith('Why not a mutex here?')).length, 1);
 });
 
 test('duplicate tabs: a second shell is numbered; the new-tab page goes to the folder\'s open Changes', async p => {

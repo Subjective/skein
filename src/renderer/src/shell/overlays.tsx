@@ -157,10 +157,9 @@ export function openCmdline(v = '') {
 type Run = () => void;
 type Fold = 'side' | 'sub';
 const FOLD = 4;
-/** The pane's dropdown, also mod-shift-a. Tabs: every tab in this pane (the tab bar, overflow too) and the popups,
- *  but the thread's side chats and subagents, which have groups of their own.
- *  On a thread (or a tab tied to one): its Side chats and Subagents wherever they are, closed, popped up or docked
- *  (running first; past FOLD the rest fold into a "N more" row), and Open: the tools not in this pane's tabs (Changes, Files and Browser are one per
+/** The pane's dropdown, also mod-shift-a. Tabs: the pane's tab bar (overflow too) and popups other than the thread's
+ *  side chats and subagents, which are listed in their own groups unless docked here.
+ *  On a thread (or a tab tied to one): its Side chats and Subagents, closed or popped up (running first; past FOLD the rest fold into a "N more" row), and Open: the tools not in this pane's tabs (Changes, Files and Browser are one per
  *  folder, so one open in another pane is jumped to; Shell always adds one). Typing searches the folded rows, the
  *  other panes' tabs and what you can do to the pane (split, zoom, close); with no thread pane actions are listed. */
 export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
@@ -169,25 +168,27 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   const th = cur.thread ? thread(cur.thread) : undefined;
   const sid = th ? (th.side && th.parent ? th.parent.id : th.id) : undefined, s = sid ? thread(sid) : undefined;
   const mine = (x: Tab) => !!s && ((x.kind === 'sub' && x.thread === s.id) || (x.kind === 'thread' && !!x.thread && thread(x.thread)?.side === true && thread(x.thread)?.parent?.id === s.id));
-  const every = allTabs(w).filter(x => !mine(x.tab)), here = every.filter(x => !x.pane || x.pane.id === g.id), there = every.filter(x => x.pane && x.pane.id !== g.id);
+  const all = allTabs(w), every = all.filter(x => !mine(x.tab) || x.pane?.id === g.id), here = every.filter(x => !x.pane || x.pane.id === g.id), there = every.filter(x => x.pane && x.pane.id !== g.id);
   const row = ({ tab, pane }: { tab: Tab; pane: Pane | null }): MenuItem<Run> => {
     const m = tabMeta(tab), t = tab.kind === 'thread' && tab.thread ? thread(tab.thread) : undefined, on = tab.id === cur.id;
-    return { label: m.title, hint: m.hint, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: !on && t && t.status !== 'idle' ? <ThreadStatus t={t} /> : undefined, on,
+    return { label: m.title, hint: m.hint, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: on ? undefined : t && t.status !== 'idle' ? <ThreadStatus t={t} /> : !pane ? <Icon name="popout" /> : undefined, on,
       data: () => (pane ? A.activate(pane.id, tab.id) : update(x => { w.pf = tab.id; x.tick++; })) };
   };
-  // side chats and subagents are listed in their own groups wherever they are (closed, a popup or docked), so a row
-  // never moves when one opens; picking one goes to it. Current: the check; running: its status; open: "open".
-  const isOpen = new Set(allTabs(w).filter(x => mine(x.tab)).map(x => (x.tab.kind === 'sub' ? 'sub:' + x.tab.sub : x.tab.thread)));
-  const openTag = <span className="age">open</span>;
+  // the thread's side chats and subagents docked in this pane are tabs like any other; the rest keep their own groups:
+  // a popup marked with the popup icon, a closed one unmarked. Picking one goes to it.
+  const key = (t: Tab) => (t.kind === 'sub' ? 'sub:' + t.sub : t.thread);
+  const docked = new Set(here.filter(x => x.pane && mine(x.tab)).map(x => key(x.tab)));
+  const popped = new Set(all.filter(x => !x.pane && mine(x.tab)).map(x => key(x.tab)));
+  const mark = (k: string | undefined) => (k && popped.has(k) ? <Icon name="popout" /> : undefined);
   const busyFirst = <T extends { busy: boolean }>(l: T[]) => l.sort((a, b) => +b.busy - +a.busy);
-  const sides = !s ? [] : busyFirst(S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived).map(c => {
+  const sides = !s ? [] : busyFirst(S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived && !docked.has(x.id)).map(c => {
     const on = cur.kind === 'thread' && cur.thread === c.id;
-    return { label: c.title, icon: <Icon name="chat" />, on, right: on ? undefined : c.status !== 'idle' ? <ThreadStatus t={c} /> : isOpen.has(c.id) ? openTag : undefined, busy: c.status !== 'idle', data: () => openSide(c.id) };
+    return { label: c.title, icon: <Icon name="chat" />, on, right: on ? undefined : c.status !== 'idle' ? <ThreadStatus t={c} /> : mark(c.id), busy: c.status !== 'idle', data: () => openSide(c.id) };
   }));
   const subs = !s ? [] : busyFirst(log(s.id).events.flatMap(e => {
-    if (e.t !== 'sub') return [];
+    if (e.t !== 'sub' || docked.has('sub:' + e.id)) return [];
     const on = cur.kind === 'sub' && cur.sub === e.id;
-    return [{ label: e.name, icon: <Icon name="agent" />, on, right: on ? undefined : e.status === 'running' ? <Spinner /> : isOpen.has('sub:' + e.id) ? openTag : undefined, busy: e.status === 'running', data: () => openSub(s, e.id) }];
+    return [{ label: e.name, icon: <Icon name="agent" />, on, right: on ? undefined : e.status === 'running' ? <Spinner /> : mark('sub:' + e.id), busy: e.status === 'running', data: () => openSub(s, e.id) }];
   }));
   const inHere = (k: string) => here.some(x => x.tab.kind === k && x.tab.machine === s?.machine && x.tab.dir === s?.dir);
   const tools: MenuItem<Run>[] = !s ? [] : [
