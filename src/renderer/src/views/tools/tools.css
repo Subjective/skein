@@ -42,7 +42,9 @@
 .ctree .tf:not(.all):not(.none) { cursor: pointer; }
 .tf .tend { flex: none; display: flex; align-items: center; gap: 7px; }
 .td > .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tf .ib.rv, .td .ib.rv { display: none; flex: none; margin: 0 -3px 0 0; }
+/* the button (20px) centred on the status mark's column (11px, at the row's right padding), on files and folders alike */
+.tf .ib.rv, .td .ib.rv { display: none; flex: none; width: 20px; height: 20px; margin-right: -4.5px; }
+.ctree .td:has(.rv):hover { background: var(--hover); }
 .tf:is(:hover, :focus-within) .ib.rv, .td:is(:hover, :focus-within) .ib.rv { display: inline-grid; }
 .tf:is(:hover, :focus-within):has(.rv) .tend { display: none; }
 .ctree .ib.rv:hover { background: var(--active); }
