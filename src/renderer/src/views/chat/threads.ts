@@ -9,7 +9,7 @@ import { openMenu } from '../../shell/overlays';
 import { Icon, Spinner } from '../../ui/primitives';
 import type { ComposerHandle } from './Composer';
 import type { Reader } from './reader';
-import { bump, offsetsIn, saveDraft, syncQuotes, tabChat, tokenOf, type Quote } from './state';
+import { bump, offsetsIn, reload, saveDraft, syncQuotes, tabChat, tokenOf, type Quote } from './state';
 import { termOf } from '../terminal/TerminalView';
 
 // ---- chat tabs on screen, so quotes can find their composer ----
@@ -74,33 +74,58 @@ export async function forkAt(th: ThreadMeta, at: string) {
   toast('Forked into a new thread', { icon: 'branch' });
 }
 
-/** /sidechats: this thread's side chats in the order they were made, and New side chat. r (or the row's pencil)
- *  renames one. From the composer the menu sits over it at its width; from a selection (Add to Side Chat) it drops
- *  below the selection, 290 wide (the mockup's chooseSide). */
+/** A side chat made a real thread: listed with the threads, showing the whole conversation it forked (as Fork
+ *  does). It is a fork already, so this only stops keeping it with its parent. Its popup becomes a tab. */
+export async function sideToThread(id: string) {
+  const t = await api.threads.update(id, { side: false });
+  update(s => { s.threads = s.threads.map(x => (x.id === id ? t : x)); });
+  reload(id);
+  const pop = ws().pops.find(p => p.tab.kind === 'thread' && p.tab.thread === id);
+  if (pop) A.dock(pop.tab.id); else A.openThread(id, { view: 'chat' });
+  toast('Moved to threads', { icon: 'branch' });
+}
+
+/** Rename a side chat in a menu where its list was: the old name selected, so typing replaces it. */
+function renameSide(id: string, placement: { anchor: DOMRect; place: 'top-start' | 'bottom-start'; width: number | 'anchor' }) {
+  const sc = thread(id); if (!sc) return;
+  openMenu<string>({ ...placement, className: 'composer-menu', search: { prefix: 'Rename', placeholder: 'Side chat name', value: sc.title },
+    items: q => [{ label: q.trim() || sc.title, icon: createElement(Icon, { name: 'chat' }), data: q.trim() }],
+    onPick: (_, q) => { if (q.trim()) void api.threads.update(sc.id, { title: q.trim(), named: true }); } });
+  requestAnimationFrame(() => { const i = document.querySelector<HTMLInputElement>('.menu:last-of-type .m-s input'); i?.select(); });
+}
+
+/** A side chat row's actions, on the right as the workspaces menu's: each with its key, which acts on the row
+ *  under the cursor. */
+const SIDE_ACTS: { key: string; icon: string; label: string; run: (id: string, again: () => void, placement: Parameters<typeof renameSide>[1]) => void }[] = [
+  { key: 'r', icon: 'pencil', label: 'Rename', run: (id, _, at) => renameSide(id, at) },
+  { key: 't', icon: 'branch', label: 'Move to threads', run: id => void sideToThread(id) },
+  // deleting archives it (Undo in the toast); the list opens again without it
+  { key: 'd', icon: 'trash', label: 'Delete', run: (id, again) => { A.archiveThread(id); again(); } },
+];
+
+/** /sidechats: this thread's side chats in the order they were made, and New side chat. Each row's actions (rename,
+ *  move to threads, delete) sit on its right, and its keys act on the row under the cursor. From the composer the
+ *  menu sits over it at its width; from a selection (Add to Side Chat) it drops below the selection, 290 wide (the
+ *  mockup's chooseSide). */
 export function chooseSide(th: ThreadMeta, anchor: DOMRect, at: string | undefined, then: (id: string) => void, title?: string, o: { fromSelection?: boolean } = {}) {
-  const list = S.threads.filter(x => x.side && x.parent?.id === th.id).sort((a, b) => a.createdAt - b.createdAt);
+  const list = S.threads.filter(x => x.side && !x.archived && x.parent?.id === th.id).sort((a, b) => a.createdAt - b.createdAt);
   if (!list.length && title) { void newSide(th, at, title).then(then); return; }
   const placement = o.fromSelection ? { anchor, place: 'bottom-start' as const, width: 290 } : { anchor, place: 'top-start' as const, width: 'anchor' as const };
-  const rename = (id: string) => {
-    const sc = thread(id); if (!sc) return;
-    openMenu<string>({ ...placement, className: 'composer-menu', search: { prefix: 'Rename', placeholder: 'Side chat name', value: sc.title },
-      items: q => [{ label: q.trim() || sc.title, icon: createElement(Icon, { name: 'chat' }), data: q.trim() }],
-      onPick: (_, q) => { if (q.trim()) void api.threads.update(sc.id, { title: q.trim(), named: true }); } });
-    // the old name selected, so typing replaces it
-    requestAnimationFrame(() => { const i = document.querySelector<HTMLInputElement>('.menu:last-of-type .m-s input'); i?.select(); });
-  };
+  const again = () => { if (S.threads.some(x => x.side && !x.archived && x.parent?.id === th.id)) chooseSide(th, anchor, at, then, title, o); };
+  const act = (a: typeof SIDE_ACTS[number], id: string) => { close(); a.run(id, again, placement); };
   const close = openMenu<string>({
     ...placement, className: 'composer-menu', search: { placeholder: 'Search side chats' }, empty: 'No matching side chats',
     items: [{ label: 'New side chat', icon: createElement(Icon, { name: 'plus' }), data: '' }, ...list.map(x => ({
       label: x.title, icon: createElement(Icon, { name: 'chat' }), data: x.id,
-      right: createElement('span', { className: 'wact' }, createElement('button', {
-        type: 'button', title: 'Rename side chat', 'aria-label': 'Rename side chat',
-        onMouseDown: (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); close(); rename(x.id); },
-      }, createElement(Icon, { name: 'pencil' }))),
+      right: createElement('span', { className: 'wact' }, ...SIDE_ACTS.map(a => createElement('button', {
+        key: a.key, type: 'button', title: `${a.label} · ${a.key}`, 'aria-label': a.label,
+        onMouseDown: (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); act(a, x.id); },
+      }, createElement(Icon, { name: a.icon })))),
     }))],
     keys: (k, it) => {
-      if (k !== 'r' || !it?.data) return false;
-      close(); rename(it.data);
+      const a = it?.data ? SIDE_ACTS.find(x => x.key === k) : undefined;
+      if (!a) return false;
+      act(a, it!.data!);
       return true;
     },
     onPick: it => (it.data ? then(it.data) : void newSide(th, at, title).then(then)),

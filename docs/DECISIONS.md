@@ -47,6 +47,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - Mouse and focus reports must never reach a program as typed text. Skein's remote tmux waits 50 ms for the rest
   of an escape sequence (escape-time; at 0 a report split over ssh was typed as text). When a program exits or its
   link drops, the view turns mouse, focus and paste reporting off, so nothing is typed into the next reader.
+  Wheel and hover reports to a program that asked for the mouse are paced by its redraws (`terminal/mouse.ts`):
+  a few in flight at a time, so a flick never piles up behind a slow redraw or an ssh round trip.
 - A TUI's terminal title drives the thread: a spinner glyph means running, the rest becomes the title.
   The bell, OSC 9 and OSC 777 mark the thread as waiting and post a desktop notification when it isn't on screen.
 - File search (`mod-p`) searches the focused tab's folder with `git ls-files` (a capped walk outside a repo).
@@ -195,6 +197,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Errors** (G9) are a row in the thread with the one action that helps: Restart (crash), Retry now (rate
   limit), Sign in (expired harness login), Copy install command (missing CLI). Context compaction is a quiet
   row. In a terminal the TUI prints its own error; a crashed process shows its exit line and Restart.
+- **Shell exit**: a shell tab closes when its shell ends (exit, ctrl-d), and its pane goes with its last tab, as
+  in tmux. It stays, with its exit line and Restart, when the shell failed within 3 seconds of starting or an SSH
+  shell lost its connection (255). A thread's terminal keeps its exit line: the thread outlives the process.
+  Closing a shell tab ends its shell.
 - **Missing harness** (G6): the model picker dims models a machine can't run and offers the install command;
   choosing such a machine for a new thread switches to a model it has, and says so.
 - **Fast mode**: a switch in the model picker under Ultracode, only for models the harness says have it (Claude
@@ -230,6 +236,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   and a subagent that takes no follow-ups (Claude Code) has no composer. In a side chat the selection bar's Add to
   Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
   Add to Chat goes to its thread.
+- **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
+  Delete (`d`). Moving makes it a thread like Fork's: it already is a fork, so it just stops being kept with its
+  parent and shows the whole conversation. Deleting archives it, which hides a side chat everywhere (Undo in the
+  toast); the harness keeps its session, as with archiving. `/fork` is the Fork button at the last reply.
 - **Timeline preview**: a tick shows the message and the reply's first prose (or its first step, or Working…).
 - **The sidebar is a pane** (owner, 2026-11-20): leader h / alt-h from the leftmost pane focuses it; keys in
   VIM-MODEL section 4. A subagent popup opens in INSERT, like a side chat.

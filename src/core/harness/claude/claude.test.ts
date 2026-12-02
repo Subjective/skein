@@ -322,13 +322,25 @@ describe('Claude driver', () => {
     await until(() => got.length === 3);
     expect(got[2]).toBe('two');
     expect(h.thread('t1')).toMatchObject({ queue: [], queuePaused: false });
+    // one being edited is held: when it is the head the queue waits for it, then goes on once the edit ends
+    await d.send({ text: 'held', queue: true });
+    const held = h.thread('t1').queue![0].id;
+    await d.holdQueued(held);
+    await end();
+    await new Promise(r => setTimeout(r, 30));
+    expect(got).toHaveLength(3);
+    expect(texts()).toEqual(['held']);
+    await d.editQueued(held, 'held, edited');
+    await d.holdQueued(null);
+    await until(() => got.length === 4);
+    expect(got[3]).toBe('held, edited');
     // steer: sent now, not queued
     await d.send({ text: 'five', queue: true });
     await d.steerQueued(h.thread('t1').queue![0].id);
     expect(texts()).toEqual([]);
     expect(h.view().filter(e => e.t === 'user').at(-1)).toMatchObject({ text: 'five' });
     await end(); await end();
-    await until(() => got.length === 4 && h.thread('t1').status === 'idle');
+    await until(() => got.length === 5 && h.thread('t1').status === 'idle');
     await d.release();
   });
 

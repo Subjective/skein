@@ -25,6 +25,8 @@ const restoreDiff = `@@ -41,6 +41,7 @@
 let n = 0;
 const id = () => 'e' + ++n;
 const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id: id(), text, images });
+/** A message you send has its time, as the drivers stamp it. */
+const sent = (m: { text: string; images?: string[] }): ThreadEvent => ({ ...user(m.text, m.images), at: Date.now() } as ThreadEvent);
 const text = (s: string): ThreadEvent => ({ t: 'text', id: id(), text: s });
 const tool = (name: string, arg: string, x: { out?: string; meta?: string; status?: 'running' | 'done' | 'failed' } = {}): ThreadEvent => ({ t: 'tool', id: id(), name, arg, status: 'done', ...x });
 
@@ -158,12 +160,13 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     emit({ type: 'thread', thread: { ...t } });
   };
   const turn = (thread: string, m: { text: string; images?: string[] }) => {
-    push(thread, user(m.text, m.images));
+    push(thread, sent(m));
     reply(thread, 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.');
   };
+  const held = new Map<string, string>();   // thread → the queued message being edited, which waits
   const next = (thread: string) => {
     const t = th(thread), [head, ...rest] = t.queue ?? [];
-    if (!head || t.queuePaused || t.status === 'running') return;
+    if (!head || t.queuePaused || t.status === 'running' || held.get(thread) === head.id) return;
     setQueue(thread, rest); turn(thread, head);
   };
   let qn = 0;
@@ -171,12 +174,13 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     steer: async (thread: string, qid: string) => {
       const t = th(thread), m = t.queue?.find(x => x.id === qid); if (!m) return;
       setQueue(thread, t.queue!.filter(x => x !== m));
-      if (t.status === 'running') push(thread, user(m.text, m.images)); else turn(thread, m);
+      if (t.status === 'running') push(thread, sent(m)); else turn(thread, m);
     },
     remove: async (thread: string, qid: string) => setQueue(thread, (th(thread).queue ?? []).filter(x => x.id !== qid)),
     edit: async (thread: string, qid: string, text: string) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text } : x)),
     order: async (thread: string, ids: string[]) => { const q = th(thread).queue ?? []; setQueue(thread, ids.map(i => q.find(x => x.id === i)!).filter(Boolean)); },
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
+    hold: async (thread: string, qid: string | null) => { if (qid) held.set(thread, qid); else { held.delete(thread); next(thread); } },
   };
   return {
     settings,
@@ -198,7 +202,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.rewind) { const list = ev(thread), i = list.findIndex(x => x.id === m.rewind); if (i >= 0) list.splice(i); }
       if (m.sub) {
         const s = ev(thread).find(x => x.t === 'sub' && x.id === m.sub);
-        if (s && s.t === 'sub') { s.events = [...(s.events || []), user(m.text, m.images)]; s.status = 'running'; push(thread, { ...s }, true);
+        if (s && s.t === 'sub') { s.events = [...(s.events || []), sent(m)]; s.status = 'running'; push(thread, { ...s }, true);
           later(thread, 900, () => { s.events = [...(s.events || []), text('Done. Nothing else failed.')]; s.status = 'done'; push(thread, { ...s }, true); }); }
         return;
       }
@@ -209,13 +213,13 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
-      else push(thread, user(m.text, m.images));
+      else push(thread, sent(m));
       // say "background" and the agent starts background processes (tests/ui background)
       if (/\bbackground\b/i.test(m.text)) background(thread);
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
       // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
-      reply(thread, /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x).`
+      reply(thread, /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
         : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
     },
     interrupt: async (thread: string) => {

@@ -5,6 +5,7 @@ import { api } from '../api';
 import { editorTyping } from '../ui/editor/vim';
 import { openFile as openFileTab } from '../views/tools/open';
 import { tabPlace, tabRestore } from '../views/tools/hooks';
+import { disposeTerm } from '../views/terminal/TerminalView';
 import {
   activeTab, allTabs, findPane, leaves, mkPane, mkTab, neighbour, placeFor, removePane, resize as resizeTree, splitAt, swap as swapPanes,
   type Pane, type Popup, type Rect, type Tab, type Workspace,
@@ -47,13 +48,12 @@ export function sideFocus(on: boolean) {
 }
 
 // ---------- tabs and panes ----------
-const ctxOf = (t: Tab): { machine: string; dir: string } => {
+const ctxOf = (t: Tab, w: Workspace = ws()): { machine: string; dir: string } => {
   const th = thread(t.thread);
   if (th) return { machine: th.machine, dir: th.dir };
-  const w = ws();
   return { machine: t.machine || w.machine, dir: t.dir || w.dir };
 };
-export const launcherFor = (from?: Tab) => mkTab('new', from ? ctxOf(from) : { machine: ws().machine, dir: ws().dir });
+export const launcherFor = (from?: Tab, w: Workspace = ws()) => mkTab('new', from ? ctxOf(from, w) : { machine: w.machine, dir: w.dir });
 export const shellFor = (from?: Tab) => mkTab('shell', from ? ctxOf(from) : { machine: ws().machine, dir: ws().dir });
 
 export function addTab(p: Pane, t: Tab) { p.tabs.push(t); p.active = t.id; ws().focus = p.id; }
@@ -80,22 +80,23 @@ export function split(dir: 'row' | 'col', tab?: Tab) {
   save();
 }
 
-export function closePane(p: Pane) {
-  const w = ws();
+export function closePane(p: Pane, w: Workspace = ws()) {
   const r = removePane(w.tree, p.id);
-  if (!r) { const n = mkPane(launcherFor(activeTab(p))); w.tree = n; w.focus = n.id; }
+  if (!r) { const n = mkPane(launcherFor(activeTab(p), w)); w.tree = n; w.focus = n.id; }
   else { w.tree = r.root; w.focus = r.focus; }
   if (leaves(w.tree).length === 1) w.zoom = false;
 }
 
 export function closeTab(tabId?: string) {
+  const closing: { tab?: Tab } = {};
   update(s => {
     const w = ws();
     const pop = w.pops.find(p => p.tab.id === (tabId || w.pf));
-    if (pop && (!tabId || tabId === pop.tab.id)) { closePopup(pop.tab.id); return; }
+    if (pop && (!tabId || tabId === pop.tab.id)) { closing.tab = pop.tab; closePopup(pop.tab.id); return; }
     const p = tabId ? leaves(w.tree).find(x => x.tabs.some(t => t.id === tabId))! : focusedPane(w);
     if (!p) return;
     const t = tabId ? p.tabs.find(x => x.id === tabId)! : activeTab(p);
+    closing.tab = t;
     const i = p.tabs.indexOf(t);
     p.tabs.splice(i, 1);
     if (!p.tabs.length) closePane(p);
@@ -103,6 +104,34 @@ export function closeTab(tabId?: string) {
     s.tick++;
   });
   save();
+  if (closing.tab?.kind === 'shell') disposeTerm(closing.tab.id);   // its shell ends with it
+}
+
+/** A shell tab whose shell ended closes (as in tmux), in whichever workspace or popup holds it; a pane goes with
+ *  its last tab, and a workspace's last pane becomes a launcher. The keys stay where they are unless they were
+ *  on that tab: then they go to the tab before it, or the pane's neighbour. A shell that turned into a thread's
+ *  terminal is not a shell tab any more and stays. */
+export function closeExitedShell(tabId: string) {
+  const r = { hit: false };
+  update(s => {
+    for (const w of s.workspaces) {
+      const pop = w.pops.find(x => x.tab.id === tabId);
+      if (pop) { if (pop.tab.kind === 'shell') { closePopup(tabId, w); r.hit = true; } break; }
+      const p = leaves(w.tree).find(x => x.tabs.some(t => t.id === tabId));
+      if (!p) continue;
+      const t = p.tabs.find(x => x.id === tabId)!;
+      if (t.kind !== 'shell') break;
+      const i = p.tabs.indexOf(t), focus = w.focus;
+      p.tabs.splice(i, 1);
+      if (!p.tabs.length) { closePane(p, w); if (focus !== p.id && findPane(w.tree, focus)) w.focus = focus; }
+      else if (p.active === t.id) p.active = p.tabs[Math.max(0, i - 1)].id;
+      r.hit = true; break;
+    }
+    if (r.hit) s.tick++;
+  });
+  if (!r.hit) return;
+  save();
+  disposeTerm(tabId);
 }
 
 /** Stepping tabs with keys never changes the mode: H / L (NORMAL) land in NORMAL, the leader's n / p from a field
@@ -243,12 +272,13 @@ export function popOut(tabId?: string) {
   save();
 }
 /** Close a popup (inside an update). Focused, the keys go back to where they were before it opened. */
-export function closePopup(id: string) {
-  const w = ws(), p = w.pops.find(x => x.tab.id === id), pl = places.get(id);
+export function closePopup(id: string, w: Workspace = ws()) {
+  const p = w.pops.find(x => x.tab.id === id), pl = places.get(id);
   w.pops = w.pops.filter(x => x.tab.id !== id);
   places.delete(id); if (backTo === id) backTo = null;
   if (w.pf === id) {
     w.pf = null;
+    if (w !== ws()) { if (p?.from && findPane(w.tree, p.from)) w.focus = p.from; return; }
     if (p?.from && findPane(w.tree, p.from)) w.focus = p.from;
     restoreLater(pl?.tab, pl?.place);
   }
@@ -342,7 +372,8 @@ export function notImplemented(what: string) { toast(`${what} is not built yet`)
 
 // ---------- archiving ----------
 /** Archive a thread (or bring it back). Archiving closes every tab and popup showing it, its side chats and its
- *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. */
+ *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. A side
+ *  chat archived is deleted: no list shows archived side chats (the harness keeps its session, as archiving does). */
 export function archiveThread(id: string, archived = true) {
   void api.threads.update(id, { archived });
   if (!archived) return;
@@ -369,8 +400,8 @@ export function archiveThread(id: string, archived = true) {
     s.tick++;
   });
   save();
-  const name = thread(id)?.title || 'Thread';
-  toast(`Archived ${name}`, { icon: 'archive', action: { label: 'Undo', run: () => {
+  const t = thread(id), name = t?.title || 'Thread';
+  toast(t?.side ? `Deleted ${name}` : `Archived ${name}`, { icon: t?.side ? 'trash' : 'archive', action: { label: 'Undo', run: () => {
     void api.threads.update(id, { archived: false });
     update(s => {
       for (const x of shut) {

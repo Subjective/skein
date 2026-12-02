@@ -133,7 +133,7 @@ export const fakeApi: SkeinBridge = {
   },
   fs: {
     list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),
-    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
+    read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), copyFile: async (m, p) => { (window as unknown as { __copiedFile?: string }).__copiedFile = m + ':' + p; }, write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
     find: async (_m, dir) => (fakeFs.owns(dir) ? fakeFs.files() : ['README.md', 'package.json', 'src/main/index.ts', 'src/core/pty.ts', 'src/core/files.ts', 'src/renderer/src/shell/App.tsx', 'src/renderer/src/shell/overlays.tsx', 'docs/VIM-MODEL.md']),
   },
   threads: {
@@ -172,7 +172,7 @@ export const fakeApi: SkeinBridge = {
       if (t?.harness === 'claude') for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
       return chat.send(id, msg);
     },
-    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, info: chat.info,
+    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, holdQueued: chat.queue.hold, info: chat.info,
     taskOutput: async (_id, task) => ({ text: tails[task] ?? '' }),
     stopTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.map(x => (x.id === task ? { ...x, status: 'stopped' as const, ended: Date.now() } : x)) }); },
     dismissTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.filter(x => x.id !== task) }); },
@@ -186,6 +186,9 @@ export const fakeApi: SkeinBridge = {
       return id;
     },
     write: (id, d) => {
+      // a shell ends on `exit [code]`, or ctrl-d on an empty line
+      const quit = ran.has(id) && ((d === '\x04' && !lines.get(id)) || (d === '\r' && /^\s*exit(\s+\d+)?\s*$/.test(lines.get(id) || '')));
+      if (quit) { const code = Number(/\d+/.exec(lines.get(id) || '')?.[0] || 0); lines.delete(id); ran.delete(id); emit({ type: 'pty.data', id, data: '\r\n' }); emit({ type: 'pty.exit', id, code }); return; }
       if (d === '\r' && ran.has(id)) ran.get(id)!.cmd = lines.get(id) || '';
       if (d === '\r') { emit({ type: 'pty.data', id, data: '\r\n' + (lines.get(id) ? 'mock: ' + lines.get(id) + '\r\n' : '') + '> ' }); lines.set(id, ''); return; }
       if (d === '\x7f') { lines.set(id, (lines.get(id) || '').slice(0, -1)); emit({ type: 'pty.data', id, data: '\b \b' }); return; }

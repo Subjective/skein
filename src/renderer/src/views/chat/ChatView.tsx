@@ -14,14 +14,14 @@ import * as A from '../../state/actions';
 import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
-import { openMenu, openPalette, setSetting } from '../../shell/overlays';
+import { openPalette } from '../../shell/overlays';
 import { clipImages, Composer, type ComposerHandle } from './Composer';
 import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
 import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
-import { QueueTray, type QueueTrayHandle } from './QueueTray';
+import { QueueTray } from './QueueTray';
 import { BgTray } from './BgTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
@@ -254,7 +254,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const queue = t.kind === 'sub' ? [] : th.queue ?? [];
   const [qcur, setQcur] = useState<number | null>(null);
   qref.current = qcur;
-  const tray = useRef<QueueTrayHandle>(null);
   useEffect(() => { if (qcur != null && qcur >= queue.length) setQcur(queue.length ? queue.length - 1 : null); }, [queue.length, qcur]);
   useEffect(() => { if (qcur != null && queue.length === 0) composer.current?.focus(false); }, [queue.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const toQueue = (at = queue.length - 1) => { if (!queue.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(at); return true; };
@@ -280,17 +279,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     };
     toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void undo() } });
   };
-  const queueMenu = (id: string, anchor: DOMRect) => {
-    const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
-    const steer = (S.settings.followUp ?? 'queue') === 'steer';
-    openMenu<() => void>({ anchor, place: 'top-end', items: [
-      { label: 'Edit message', icon: <Icon name="pencil" />, kbd: 'e', data: () => requestAnimationFrame(() => tray.current?.edit(id)) },
-      { label: 'Move to top', icon: <Icon name="up" />, dis: i === 0, data: () => void api.chat.orderQueue(th.id, [id, ...queue.filter(x => x.id !== id).map(x => x.id)]) },
-      { label: 'Open in side chat', icon: <Icon name="chat" />, dis: !!th.side || !canBranch(th.harness), data: () => void newSide(th, lastText()).then(sid => { void api.chat.dropQueued(th.id, id); openSide(sid); void api.chat.send(sid, { text: m.text, images: m.images }); }) },
-      { label: steer ? 'Turn on queueing' : 'Turn off queueing', hint: steer ? 'Enter queues while a turn runs' : 'Enter steers while a turn runs', icon: <Icon name="queue" />, data: () => void setSetting({ followUp: steer ? 'queue' : 'steer' }) },
-    ], onPick: it => it.data?.() });
-  };
-
   // ---- edit and resend (G8) ----
   // `insert`: a click on the message, so INSERT with the caret before the clicked character; else the reader's
   // NORMAL cursor carried over. A message's trailing newlines stay out of the box (the bubble never shows them).
@@ -390,7 +378,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const laterSides = useMemo(() => {
     if (!tc.edit) return 0;
     const i = lg.events.findIndex(e => e.id === tc.edit!.event);
-    return S.threads.filter(x => x.side && x.parent?.id === th.id && lg.events.findIndex(e => e.id === x.parent!.at) > i).length;
+    return S.threads.filter(x => x.side && !x.archived && x.parent?.id === th.id && lg.events.findIndex(e => e.id === x.parent!.at) > i).length;
   }, [tc.edit, lg.events, th.id]);
 
   // ---- our / commands ----
@@ -412,6 +400,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   };
   const onCommand = (cmd: string, anchor: DOMRect) => {
     if (cmd === '/subagents') return subList(th, lg.events, anchor);
+    // /fork: the Fork button under the last reply. A running turn's reply isn't one to fork at yet
+    if (cmd === '/fork') { const at = lastText(); return void (running ? toast('Fork once this turn finishes') : at ? forkAt(th, at) : toast('Nothing to fork yet')); }
     if (cmd === '/side') return void sideFromDraft();
     if (cmd === '/sidechats') return chooseSide(th, anchor, lastText(), openSide);
     if (cmd === '/clear' || cmd === '/new') return void A.freshThread(th);
@@ -552,7 +542,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
-      {t.kind !== 'sub' && !th.side && <Ticks scroller={scroller} version={events.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={events.length} />}
       <div className="compw"><div className="col">
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />
@@ -573,14 +563,14 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onLeaveDown={() => { setBcur(null); if (!toQueue(0)) composer.current?.focus(false); }}
             onLeaveUp={() => { setBcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onOpenSub={id => openSub(th, id)} />}
-          <QueueTray ref={tray} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
+          <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
-            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text)}
-            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} onMenu={queueMenu} />
+            onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} onEdit={(id, text) => void api.chat.editQueued(th.id, id, text).finally(() => api.chat.holdQueued(th.id, null))} onHold={id => void api.chat.holdQueued(th.id, id)}
+            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
-            showContext={!th.side && t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
+            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} onLeave={() => { if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
           </>

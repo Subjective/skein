@@ -6,22 +6,48 @@ import { Icon } from '../../ui/primitives';
 /** Inline code that names a file (a path with an extension, or a well-known file name) links to it (`.flink`). */
 export const isFile = (c: string) => /^[\w.~/-]+\.[a-z][a-z0-9]{0,4}$/i.test(c) && (c.includes('/') || /\.(md|tsx?|jsx?|json|py|rs|go|css|html|toml|ya?ml|sh|txt)$/i.test(c));
 
-function inline(s: string, key = 0): ReactNode[] {
+/** A bare URL in prose, cut where GFM's autolinks end it: trailing punctuation (`.`, `,`, `:`, quotes…) and a
+ *  closing `)` or `]` with no opening one in the URL are the sentence's, not the link's. */
+export function trimUrl(u: string): string {
+  for (;;) {
+    const c = u[u.length - 1];
+    if (/[.,;:!?'"*_~]/.test(c)) u = u.slice(0, -1);
+    else if (c === ')' && u.split('(').length < u.split(')').length) u = u.slice(0, -1);
+    else if (c === ']' && u.split('[').length < u.split(']').length) u = u.slice(0, -1);
+    else return u;
+  }
+}
+
+const clink = (k: number, href: string, label: ReactNode) =>
+  // no href: Electron must not navigate. The transcript follows it (ChatView: a click, enter or g x on it)
+  <a key={k} className="clink" data-href={href} title={href}>{label}</a>;
+
+// inline code · **bold** · *italic* · [label](href, one level of parens) · quote token · <autolink> · bare URL
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((?:[^()\s]|\([^()\s]*\))+\))|(⁣[^⁣]*⁣)|(<(?:https?:\/\/|mailto:)[^\s<>]+>)|((?<![\w/@.-])(?:https?:\/\/|www\.)[^\s<>`]+)/g;
+
+/** `links` off inside a link's label, so a label that is itself a URL does not nest a link. */
+function inline(s: string, key = 0, links = true): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)\s]+\))|(⁣[^⁣]*⁣)/g;
+  const re = new RegExp(INLINE);
   let last = 0, m: RegExpExecArray | null, k = key;
   while ((m = re.exec(s))) {
+    let t = m[0];
+    if (!links && (m[4] || m[6] || m[7])) { re.lastIndex = m.index + 1; continue; }
     if (m.index > last) out.push(s.slice(last, m.index));
-    const t = m[0];
     if (m[1]) { const c = t.slice(1, -1); out.push(isFile(c) ? <code key={k++} className="flink" data-p={c} title={`Open ${c} · g f`}>{c}</code> : <code key={k++}>{c}</code>); }
-    else if (m[2]) out.push(<b key={k++}>{inline(t.slice(2, -2), k * 100)}</b>);
-    else if (m[3]) out.push(<i key={k++}>{inline(t.slice(1, -1), k * 100)}</i>);
+    else if (m[2]) out.push(<b key={k++}>{inline(t.slice(2, -2), k * 100, links)}</b>);
+    else if (m[3]) out.push(<i key={k++}>{inline(t.slice(1, -1), k * 100, links)}</i>);
     else if (m[4]) {
-      const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t)!;
-      // no href: Electron must not navigate. The transcript follows it (ChatView: a click, enter or g x on it)
-      out.push(<a key={k++} className="clink" data-href={href} title={href}>{inline(label, k * 100)}</a>);
+      const [, label, href] = /^\[([^\]]+)\]\((.+)\)$/.exec(t)!;
+      out.push(clink(k++, href, inline(label, k * 100, false)));
     } else if (m[5]) out.push(<span key={k++} className="qtok"><Icon name="chat" />{t.replace(/^⁣(\u2003\u2009)?|⁣$/g, '')}</span>);
+    else if (m[6]) { const u = t.slice(1, -1); out.push(clink(k++, u, u)); }
+    else {
+      t = trimUrl(t);
+      out.push(clink(k++, /^www\./i.test(t) ? `https://${t}` : t, t));
+    }
     last = m.index + t.length;
+    re.lastIndex = last;
   }
   if (last < s.length) out.push(s.slice(last));
   return out;

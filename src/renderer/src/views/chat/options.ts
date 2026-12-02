@@ -89,7 +89,7 @@ export interface Slash { cmd: string; hint: string; display: string; icon: strin
 const ICONS: Record<string, string> = { clear: 'compose', new: 'plus', compact: 'layers', model: 'agent', effort: 'sliders', plan: 'tree', resume: 'clock',
   review: 'check', 'code-review': 'check', 'security-review': 'lock', init: 'file', mcp: 'plug', permissions: 'shield', approvals: 'shield',
   status: 'host', usage: 'host', context: 'brain', diff: 'diff', mention: 'clip', rename: 'pencil', loop: 'retry', 'reload-plugins': 'retry',
-  'reload-skills': 'retry', debug: 'alert', doctor: 'alert', config: 'wrench', color: 'sun', side: 'chat', sidechats: 'chat', subagents: 'agent', 'list-agents': 'agent' };
+  'reload-skills': 'retry', debug: 'alert', doctor: 'alert', config: 'wrench', color: 'sun', fork: 'branch', side: 'chat', sidechats: 'chat', subagents: 'agent', 'list-agents': 'agent' };
 const displayOf = (name: string) => ({ mcp: 'MCP', side: 'Side chat', sidechats: 'Side chats' } as Record<string, string>)[name] || (name[0].toUpperCase() + name.slice(1)).replace(/-/g, ' ');
 const slash = ([cmd, hint]: [string, string]): Slash => {
   const name = cmd.slice(1);
@@ -154,7 +154,9 @@ export function useHarnessCommands(h: Harness, machine = 'local', dir = '~'): Sl
 export const slashHit = (c: Slash, q: string) => c.cmd.slice(1).startsWith(q.replace(/^[/$]/, ''));
 
 /** A thread's own (not side chats or subagents): after the harness's commands. */
-export const THREAD_SLASH: Slash[] = ([['/side', 'New side chat about the quote or the last reply'], ['/sidechats', 'Open or start a side chat'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
+export const THREAD_SLASH: Slash[] = ([['/fork', 'Fork into a new thread'], ['/side', 'New side chat'], ['/sidechats', 'Open a side chat'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
+/** Ours that fork the thread (a new thread, a side chat): only where the harness can fork (shell/meta canBranch). */
+export const branches = (cmd: string) => cmd === '/fork' || cmd.startsWith('/side');
 /** Commands Skein acts on itself instead of sending them, where the harness only answers them in its terminal UI
  *  (or not at all): the composer's pickers, and the view's actions (a new thread, Changes, the thread search,
  *  side chats), and the info commands' popup (/status, /context: shared/commands COMMAND_KIND). The harness answers

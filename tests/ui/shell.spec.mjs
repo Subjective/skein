@@ -908,3 +908,47 @@ test('sidebar from a new-thread tab: alt-h shows a cursor at once and the compos
   assert.equal(await p.evaluate(() => document.activeElement?.closest('.comp') != null), true, 'the composer has the keys again');
   assert.equal(await mode(p), 'NORMAL');
 });
+
+// A shell that ends closes its tab, and its pane with its last tab (as in tmux)
+const shellOpen = p => p.waitForFunction(() => document.querySelector('.pane.focus .xterm') && !!document.activeElement?.closest('.pane.focus .xterm'));
+const activeOf = p => p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); const f = n => n.type === 'pane' ? (n.id === w.focus ? n : null) : f(n.a) || f(n.b); const g = f(w.tree); return { pane: g.id, tab: g.active, kinds: g.tabs.map(t => t.kind) }; });
+
+test('exit in a shell split closes the pane and the keys go back to its neighbour', async p => {
+  const left = await activeOf(p);
+  await ldr(p, '%');
+  await shellOpen(p);
+  assert.equal(await panes(p), 2);
+  const sid = (await activeOf(p)).tab;
+  await settle(p, 3100);   // past a failed start
+  await p.keyboard.type('exit');
+  await keys(p, 'Enter');
+  await settle(p, 150);
+  assert.equal(await panes(p), 1, 'the pane went with its only tab');
+  assert.equal((await activeOf(p)).pane, left.pane, 'focus is back on the pane beside it');
+  assert.equal(await p.evaluate(i => window.__skein.text(i), sid), '', 'its terminal is gone');
+});
+
+test('ctrl-d in a shell tab closes the tab, the pane stays on the tab before it', async p => {
+  const before = await activeOf(p);
+  await keys(p, `Control+Space c`);
+  await p.locator('.pane.focus .card >> visible=true', { hasText: 'Shell' }).first().click();
+  await shellOpen(p);
+  assert.deepEqual((await activeOf(p)).kinds, ['new', 'shell']);
+  await settle(p, 3100);
+  await keys(p, 'Control+d');
+  await settle(p, 150);
+  const now = await activeOf(p);
+  assert.equal(await panes(p), 1);
+  assert.deepEqual(now.kinds, ['new'], 'the shell tab closed');
+  assert.equal(now.pane, before.pane);
+  assert.equal(await p.locator('.pane.focus .t-exit').count(), 0);
+});
+
+test('a shell that fails as it starts stays open with its exit code and Restart', async p => {
+  await ldr(p, '%');
+  await shellOpen(p);
+  await p.keyboard.type('exit 2');
+  await keys(p, 'Enter');
+  await p.locator('.pane.focus .t-exit', { hasText: 'code 2' }).waitFor();
+  assert.equal(await panes(p), 2, 'the tab is kept so the error can be read');
+});

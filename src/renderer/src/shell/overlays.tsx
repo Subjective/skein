@@ -113,8 +113,8 @@ const threadRight = (id: string) => { const t = thread(id); if (!t) return undef
 
 export function openPalette(mode: 'all' | 'file' = 'all') {
   if (mode === 'file') { openFiles(); return; }
-  // every thread, as the mockup's: archived ones (last) and side chats too; a side chat opens as a popup
-  const th = [...S.threads].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || b.updatedAt - a.updatedAt);
+  // every thread, as the mockup's: archived ones (last) and side chats too (not deleted ones); a side chat opens as a popup
+  const th = S.threads.filter(t => !(t.side && t.archived)).sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || b.updatedAt - a.updatedAt);
   const where = (t: ThreadMeta) => [machine(t.machine)?.name ?? t.machine, projectName(t.machine, t.dir), t.side && 'side chat', t.archived && 'archived'].filter(Boolean).join(' · ');
   const ft = A.currentTab();
   const items: MenuItem<() => void>[] = [
