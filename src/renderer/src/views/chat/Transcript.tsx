@@ -211,7 +211,7 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
   const head = <>
     {live ? <Spinner /> : <Icon name="terminal" />}
     {e.desc ? <span className="v cx-sum">{e.desc}</span> : <><span className="v">Ran</span><code>{e.arg}</code></>}
-    {failed && <span className="meta c-del cx-shut">{Number.isFinite(exit) ? `exit ${exit}` : 'failed'}</span>}
+    {failed && <span className="meta c-del cx-shut">{Number.isFinite(exit) ? `Exit ${exit}` : 'Failed'}</span>}
   </>;
   return (
     <Fold f={f} k={e.id} def={false} className="cx" src={src} head={head}>
