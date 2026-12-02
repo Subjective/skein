@@ -16,6 +16,7 @@ import { useDialogSurface } from '../../ui/Dialog';
 import { animate, MOTION } from '../../ui/motion';
 import { placeBy } from '../../ui/place';
 import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
+import { Sh } from './Transcript';
 
 const ICON: Record<BgTask['kind'], string> = { shell: 'terminal', agent: 'agent', monitor: 'bell' };
 const ENDED: Record<Exclude<BgTask['status'], 'running'>, string> = { done: 'check', failed: 'alert', stopped: 'stop' };
@@ -221,11 +222,13 @@ function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: 
     <section id="task-output" ref={ref} popover="auto" aria-label={`Output of ${label}`} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
       <div className="ci-h">
         {!t || running ? <Spinner label="Running" /> : <Icon name={ENDED[t.status as keyof typeof ENDED]} />}
-        <code className="to-cmd" title={cmd}>{cmd}</code>
+        {t?.cmd ? <span className="to-cmd to-sum" title={label}>{label}</span> : <code className="to-cmd" title={cmd}>{cmd}</code>}
         {t && <span className={cx('to-meta', t.status === 'failed' && 'c-del')}>{running ? `Running · ${taskMeta(t)}` : taskMeta(t)}</span>}
         <IconButton small icon="copy" label="Copy" keys="y" onClick={copy} />
         {running && <Button small title="Stop it · x" onClick={() => void api.chat.stopTask(thread, id)}>Stop</Button>}
       </div>
+      {/* a summary heads it: the command goes on top of what it printed, as in the chat's box */}
+      {t?.cmd && <code className="to-line"><span className="cx-ps" aria-hidden>$ </span><Sh text={t.cmd} /></code>}
       <pre className="to-out" ref={body} tabIndex={-1} onScroll={e => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 8; }}>
         {out == null ? '' : out.truncated ? <span className="to-note">Showing the end of the output{'\n'}</span> : null}
         {out == null ? 'Loading…' : out.text || 'Nothing printed yet.'}

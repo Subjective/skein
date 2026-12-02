@@ -147,11 +147,11 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 4px; font: 11.500px var(--sans); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
 .cx-end.c-del { color: var(--red); }
 .cx-end svg.i, .cx-end .spin { width: 12px; height: 12px; flex: none; }
-.sh-cmd { font-weight: 500; } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
+/* a command's program blue, variables orange, strings green, flags and operators quieter */
+.sh-cmd { color: var(--sx-t); } .sh-env { color: var(--sx-k); } .sh-var { color: var(--sx-n); } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
 @media (prefers-reduced-motion: reduce) { .cx-cmd > .ib, .cx-ob > .ib { transition: none; } }
 
 /* a running turn's header ("Working for 12s") or, before any step, its status line ("Thinking for 3s"): a light sweeps across */
 .tool.turn > summary .v.shine, .live .shine { color: transparent; background: linear-gradient(90deg, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 2.4s linear infinite; font-variant-numeric: tabular-nums; }
 @keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .tool.turn > summary .v.shine, .live .shine { animation: none; background: none; color: inherit; } }
-.live .shine .dim { font-size: inherit; }
