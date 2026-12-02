@@ -3,6 +3,9 @@
 // `claude` or `codex` (the native binaries, or the npm builds run by node). Only this computer's processes can
 // be seen; an SSH shell's program runs on the other machine (the renderer falls back to Claude Code's title).
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import type { Harness } from '../shared/types';
 
@@ -47,6 +50,14 @@ export function treeOf(procs: Proc[], root: number): Set<number> {
   const out = new Set<number>([root]);
   for (let level = [root]; level.length;) level = level.flatMap(pid => (kids.get(pid) ?? []).filter(k => !out.has(k) && out.add(k)));
   return out;
+}
+
+/** The session a Claude Code process on this computer is on now. It keeps ~/.claude/sessions/<pid>.json up to
+ *  date, and /clear moves it to a new session. */
+export async function claudeSessionOf(pid: number): Promise<string | null> {
+  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions');
+  const j = await readFile(join(dir, `${pid}.json`), 'utf8').then(t => JSON.parse(t) as { sessionId?: unknown }, () => null);
+  return typeof j?.sessionId === 'string' ? j.sessionId : null;
 }
 
 /** Every process on this computer: pid, parent and command line. */
