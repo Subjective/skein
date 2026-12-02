@@ -284,7 +284,7 @@ export class ClaudeFold {
     const text = ['Model', 'Effort'].filter(x => s.parts.has(x)).map(x => `${x}: ${s.parts.get(x)}`).join(' · ');
     this.put({ t: 'notice', id: s.id, text, icon: 'sliders' });
   }
-  worked(id: string, ms: number) { this.put({ t: 'worked', id, ms }); }
+  worked(id: string, ms: number, end?: number) { this.put({ t: 'worked', id, ms, ...(end != null ? { end } : {}) }); }
   error(id: string, kind: ErrorKindArg, text: string) { this.put({ t: 'error', id, kind, text }); }
 
   /** Mark every running tool as failed (the process died) or done (an interrupt). */

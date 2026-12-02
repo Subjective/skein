@@ -8,6 +8,7 @@ import type { Machine, ThreadEvent } from '../../../shared/types';
 import { approvalFor, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
 import { userText } from './fold';
 import { claudeContextUsed, claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
+import { workedMs } from '../../../shared/duration';
 
 const J = (o: object) => JSON.stringify(o);
 const asst = (uuid: string, parent: string, msgId: string, block: object, ts = '2026-11-20T10:00:05Z') =>
@@ -43,6 +44,28 @@ describe('Claude history', () => {
     expect(ids).toContain('u2');
     expect(ids).not.toContain('old');
     expect(ids).not.toContain('oldr');
+  });
+
+  it('a reply that waited on background subagents is timed from your message to its last word', () => {
+    // Claude Code ends the turn while its subagents run, then starts one of its own when they report back: each
+    // stretch gets a turn_duration. The reply took 4 minutes, not the first stretch's 30s.
+    const T = (s: number) => new Date(Date.parse('2026-11-20T10:00:00Z') + s * 1000).toISOString();
+    const tx = [
+      user('u1', null, 'Research this with two subagents', {}, T(0)),
+      asst('a1', 'u1', 'm1', { type: 'tool_use', id: 'tuA', name: 'Agent', input: { subagent_type: 'Explore', description: 'Look around', prompt: 'Look', run_in_background: true } }, T(5)),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'tuA', content: 'launched' }], {}, T(6)),
+      asst('a2', 'r1', 'm2', { type: 'text', text: 'Waiting on the agents.' }, T(30)),
+      J({ type: 'system', subtype: 'turn_duration', uuid: 'd1', parentUuid: 'a2', durationMs: 30_000, timestamp: T(30) }),
+      user('n1', 'd1', '<task-notification>\n<tool-use-id>tuA</tool-use-id>\n<status>completed</status>\n</task-notification>', {}, T(220)),
+      asst('a3', 'n1', 'm3', { type: 'text', text: 'Here is what they found.' }, T(240)),
+      J({ type: 'system', subtype: 'turn_duration', uuid: 'd2', parentUuid: 'a3', durationMs: 20_000, timestamp: T(240) }),
+    ].join('\n');
+    const { events } = parseClaudeTranscript(tx);
+    expect(events.filter(e => e.t === 'worked').map(e => e.id)).toEqual(['w-u1', 'w-u1:1']);
+    expect(workedMs(events)).toBe(240_000);
+    // a last stretch Claude Code didn't record (it was stopped): it runs to its last message
+    const cut = parseClaudeTranscript(tx.split('\n').slice(0, -1).join('\n')).events;
+    expect(workedMs(cut)).toBe(240_000);
   });
 
   it('folds messages into events with stable ids', () => {
@@ -843,6 +866,10 @@ describe('Claude background processes', () => {
     expect(h.thread('t1').tasks?.[0]).toMatchObject({ id: 'b12', status: 'done', exit: 0 });
     expect(h.view().find(e => e.id === 'tuS')).toMatchObject({ status: 'done', meta: '4s' });
     expect(h.view().filter(e => e.t === 'worked')).toHaveLength(2);
+    // the turn it started by itself carries on the reply's time: from the send to its end, the wait included
+    const [w1, w2] = h.view().filter((e): e is Extract<ThreadEvent, { t: 'worked' }> => e.t === 'worked');
+    expect(w2.end! - w1.end!).toBeGreaterThanOrEqual(0);
+    expect(workedMs(h.view())).toBe(w2.end! - (w1.end! - w1.ms));
 
     // an ended one can be dismissed; a running one can't; your next message clears the ended ones
     await d.dismissTask('b13'); await d.dismissTask('b12');

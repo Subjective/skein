@@ -816,11 +816,11 @@ export class CodexDriver implements ChatDriver {
       case 'turn/completed': {
         this.flush.flush();
         this.toBackground();
-        const turn = p.turn as { id: string; status: string; error: Parameters<typeof turnError>[1] | null; durationMs: number | null };
+        const turn = p.turn as { id: string; status: string; error: Parameters<typeof turnError>[1] | null; durationMs: number | null; completedAt?: number | null };
         const ms = turn.durationMs ?? (this.turnStarted ? Date.now() - this.turnStarted : 0);
         if (turn.status === 'failed' && turn.error) this.ev(turnError('e-' + turn.id, turn.error));
         if (turn.status === 'interrupted') this.ev({ t: 'interrupted', id: 'i-' + turn.id });
-        if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + turn.id, ms });
+        if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + turn.id, ms, end: turn.completedAt ? turn.completedAt * 1000 : Date.now() });
         for (const [rid, p2] of this.approvals) this.settle(rid, p2, decline(p2.method, true), 'Cancelled');
         this.dropCompacting();
         this.turn = null; this.turnEnd.resolve(); this.items.clear(); this.text.clear(); this.review = new ReviewItems();

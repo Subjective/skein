@@ -4,7 +4,7 @@ import { openLightbox } from '../../ui/Lightbox';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { BgTask, Density, Harness, StepKind, ThreadEvent, ThreadMeta } from '@shared/types';
-import { dur } from '@shared/duration';
+import { dur, workedMs, workedSpan } from '@shared/duration';
 import { api } from '../../api';
 import { machine, S, toast } from '../../state/store';
 import type { IconName } from '../../ui/icons';
@@ -474,8 +474,7 @@ function When({ t }: { t: number }) {
  *  the latest reply, the thread's last activity) stands in. */
 export function replyEnd(user: Ev<'user'> | undefined, reply: ThreadEvent[], fallback?: number): number | undefined {
   if (user?.at == null) return fallback;
-  const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
-  return user.at + (worked?.ms ?? 0);
+  return user.at + (workedMs(reply) ?? 0);
 }
 
 /** Copy, fork and side chat, under the last reply of each finished turn (a side chat's has Copy only). */
@@ -519,7 +518,7 @@ function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
 }
 
 function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number; start?: number }): ReactNode[] {
-  const worked = reply.find((e): e is Ev<'worked'> => e.t === 'worked');
+  const worked = workedMs(reply);
   const evs = reply.filter(e => e.t !== 'worked');
   let last = -1; evs.forEach((e, i) => { if (isStep(e)) last = i; });
   if (last < 0) return inOrder(evs, c, f);   // nothing but words: a plain answer
@@ -540,7 +539,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
   const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
   return [
     <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
-      : <span className="v">{worked ? `Worked for ${dur(worked.ms)}` : 'Worked'}</span>}>
+      : <span className="v">{worked ? `Worked for ${dur(worked)}` : 'Worked'}</span>}>
       <div className="fold-b">{nodes}</div>
     </Fold>,
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
@@ -591,7 +590,10 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   const after = apart ? tail.filter(e => e.t === 'notice') : [];
   const own = apart ? [...reply.slice(0, end), ...tail.filter(e => e.t === 'worked')] : reply;
   const running = live && !apart;
-  const body = Turn({ reply: own, c, f, live: running || waiting, since: user?.at, until: nextAt, start: running ? since : undefined });   // a turn waiting on your answer is still open
+  // a turn the agent started by itself (a background subagent ended) carries on the reply's time
+  const prior = running ? workedSpan(own) : undefined;
+  const start = !running ? undefined : !prior ? since : prior.from != null ? Math.min(since, prior.from) : since - prior.ms;
+  const body = Turn({ reply: own, c, f, live: running || waiting, since: user?.at, until: nextAt, start });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (running && !streaming && !reply.some(isStep)) body.push(<Live key="live" />);
   const texts = own.filter((e): e is Ev<'text'> => e.t === 'text');

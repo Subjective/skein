@@ -40,11 +40,18 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
   const fold = new ClaudeFold(c.emit, Date.now, sub ? subPromptId(sub) : undefined);
   const chain = currentChain((typeof text === 'string' ? jsonLines(text) : text) as Entry[], !!sub);
   let turnStart: number | null = null, turnEnd = 0, turnId = '';
+  // Claude Code records each stretch of work (a turn_duration): your message's, then one for each turn it starts by
+  // itself when a background subagent or command ends. Each is kept, with when it ended: the reply's time spans them.
+  let stretches = 0, timedEnd = 0, said = 0;
   const sent = new Map<string, number>();   // your messages' times (a turn's changes are found by them)
   const endTurn = () => {
     // a subagent's time shows on its row in the thread, not as a line of its own
-    if (!sub && turnStart != null && turnEnd - turnStart >= 1000) fold.worked('w-' + turnId, turnEnd - turnStart);
-    turnStart = null;
+    if (!sub && turnStart != null) {
+      if (!stretches) { if (turnEnd - turnStart >= 1000) fold.worked('w-' + turnId, turnEnd - turnStart, turnEnd); }
+      // a stretch with no record of its own (Claude Code was stopped mid-way): it ran until its last message
+      else if (said - timedEnd >= 1000) fold.worked(`w-${turnId}:${stretches}`, said - timedEnd, said);
+    }
+    turnStart = null; stretches = 0; timedEnd = 0; said = 0;
   };
   for (const e of chain) {
     const at = e.timestamp ? Date.parse(e.timestamp) : NaN;
@@ -55,7 +62,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
       if (!Number.isNaN(at)) turnEnd = at;
     } else if (e.type === 'assistant') {
       fold.assistant(e as unknown as AssistantIn);
-      if (!Number.isNaN(at)) turnEnd = at;
+      if (!Number.isNaN(at)) turnEnd = said = at;
     } else if (e.type === 'system') {
       if (e.subtype === 'compact_boundary') fold.notice('c-' + e.uuid, 'Context compacted');
       // a local command (Claude Code answered it, not the model) and what it printed: see fold.said
@@ -64,7 +71,11 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
         const out = localOutput(raw);
         if (out != null) fold.said('lc-' + e.uuid, out); else fold.localCommand(raw, typeof e.entrypoint === 'string' ? e.entrypoint : undefined);
       }
-      else if (!sub && e.subtype === 'turn_duration' && typeof e.durationMs === 'number' && turnStart != null) { fold.worked('w-' + turnId, e.durationMs); turnStart = null; }
+      else if (!sub && e.subtype === 'turn_duration' && typeof e.durationMs === 'number' && turnStart != null) {
+        const end = Number.isNaN(at) ? Math.max(turnEnd, timedEnd) : at;
+        fold.worked(stretches ? `w-${turnId}:${stretches}` : 'w-' + turnId, e.durationMs, end);
+        stretches++; timedEnd = end;
+      }
     }
   }
   endTurn();

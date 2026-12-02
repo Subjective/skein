@@ -113,7 +113,7 @@ export class AgyDriver implements ChatDriver {
     else if (stop === 'refusal') this.ev({ t: 'notice', id: 'n-' + this.turnId, text: 'Antigravity declined to continue' });
     else if (stop === 'max_tokens' || stop === 'max_turn_requests') this.ev({ t: 'notice', id: 'n-' + this.turnId, text: 'Stopped at the turn limit' });
     const ms = Date.now() - this.turnStarted;
-    if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + this.turnId, ms });
+    if (ms >= 1000) this.ev({ t: 'worked', id: 'w-' + this.turnId, ms, end: Date.now() });
     this.running = false;
     this.host.update(this.id, { status: err && !cancelled ? 'error' : 'idle', updatedAt: Date.now() });
     // a stop or a failed turn pauses the queue (as Codex does); otherwise the next one starts

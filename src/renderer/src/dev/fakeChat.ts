@@ -42,7 +42,10 @@ export const histories: Record<string, ThreadEvent[]> = {
     text('The fix is to take the restore lock and wait for the flush **before** reading, not after.'),
     { t: 'edit', id: id(), path: 'sessions/restore.ts', add: 3, del: 2, diff: restoreDiff, status: 'done' },
     { t: 'todo', id: id(), items: [{ text: 'Reproduce the race', done: true }, { text: 'Take the lock before the read', done: true }, { text: 'Add a regression test', done: false }, { text: 'Run the full suite', done: false }] },
-    { t: 'worked', id: id(), ms: 130_000 },
+    // 25s of work, then a turn Claude Code started by itself when a background subagent reported back: the reply
+    // worked for 2m 10s (its first stretch's start to its last one's end), not 25s
+    { t: 'worked', id: id(), ms: 25_000, end: 1_780_000_000_000 },
+    { t: 'worked', id: id(), ms: 12_000, end: 1_780_000_105_000 },
     user('Add a regression test too.'),
     tool('Bash', 'pnpm test sessions', { desc: 'Run the sessions tests', ms: 4_200, out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
     { t: 'sub', id: 'g1', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', events: [
