@@ -312,6 +312,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .tool summary::-webkit-details-marker { display: none; }
 .tool summary:hover { color: var(--fg); }
 .tool svg.i { width: 14px; height: 14px; }
+/* a running step's spinner is 11px: it sits in the 14px slot its icon takes when it ends, so the words don't move */
+.tool :is(summary, .sum, .ag) > .spin { margin-inline: 1.5px; }
 .tool .v { color: var(--fg-2); }
 .tool code { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tool .meta { font-size: 12px; flex: none; font-variant-numeric: tabular-nums; }
@@ -1349,7 +1351,7 @@ svg.fi { width: 14px; height: 14px; flex: none; display: block; overflow: visibl
 .bghead { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px 0 10px; border-radius: 10px; color: var(--fg-3); font-size: 12.5px; text-align: left; transition: background var(--ease), color var(--ease); }
 .bghead:hover, .bghead.cur { background: var(--hover); color: var(--fg-2); }
 .bgtray.kb .bghead.cur, .bgtray.kb .bgrow.cur { background: var(--active); }
-.bghead .spin { width: 12px; height: 12px; }
+.bghead .spin { width: 12px; height: 12px; margin-inline: .5px; }   /* in the 13px icon's slot */
 .bghead svg.i { width: 13px; height: 13px; flex: none; }
 .bghead .bgn { flex: none; color: var(--fg-2); }
 .bgnames { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12px var(--mono); color: var(--fg-4); }
@@ -1376,7 +1378,7 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 /* a task's output, over the composer like an info command's answer */
 #task-output { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; max-width: calc(100vw - 16px); max-height: 360px; padding: 0; color: var(--fg-2); background: var(--pop); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); font-size: 12.5px; overflow: hidden; animation: fadeUp .16s ease both; z-index: 60; }
 #task-output .ci-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px; }
-#task-output .ci-h .spin { width: 12px; height: 12px; }
+#task-output .ci-h .spin { width: 12px; height: 12px; margin-inline: 1px; }   /* in the 14px icon's slot */
 #task-output .ci-h svg.i { width: 14px; height: 14px; }
 #task-output .to-cmd { flex: 1; min-width: 0; max-height: calc(1.5em * 3 + 4px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 2px; font: var(--mono-w) 12.5px/1.5 var(--mono); }   /* the whole command, up to three lines */
 #task-output .to-sum { font: inherit; }   /* a summary: plain words, the command goes under it */
