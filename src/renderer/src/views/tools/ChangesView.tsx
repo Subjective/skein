@@ -21,6 +21,7 @@ import { ReaderSearch, type Searchable } from '../../ui/search';
 import { animate, MOTION } from '../../ui/motion';
 import { Checkbox, Chip, cx, Icon, IconButton, SplitButton, Spinner } from '../../ui/primitives';
 import { VimField, type VimFieldHandle } from '../../ui/VimField';
+import { useKeyCursor } from '../../ui/modality';
 import { CodeLine, LangBadge, Nums, selectPainted, type Paint } from './code';
 import { colAt, nodeAt, selEnds, useToolSel } from './mousesel';
 import { registerHooks } from './hooks';
@@ -325,6 +326,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const { own } = useSurface(t.id, focused, {
     mode: (): Mode => (v.vmode === 'V' ? 'V-LINE' : v.vmode === 'v' ? 'VISUAL' : 'NORMAL'),
     key: k => {
+      keyed();
       // a mouse selection: y copies it, esc lets it go; any other key lets it go and does what it does
       if (v.vmode === 'v') {
         const txt = getSelection()?.toString() || '';
@@ -387,6 +389,10 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const downCol = useRef(0);
   const dropSel = () => { mouse.current = false; if (v.vmode !== 'n') { v.vmode = 'n'; v.anchor = null; getSelection()?.removeAllRanges(); update(); } };
   const tsel = useToolSel(t, dropSel);
+  // the cursor (its row, its character) is Vim's: with Vim keys off it shows only while the keys move it, so a click
+  // or a drag leaves no block behind (ui/modality.ts)
+  const { kb: byKeys, onKey: keyed, pointer } = useKeyCursor();
+  const showCur = focused && (S.settings.vim || byKeys);
   const lineDown = (e: React.MouseEvent, i: number) => {
     if (e.detail > 1) return;
     const cr = (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(e.clientX, e.clientY);
@@ -398,7 +404,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
     if (e.button !== 0) return;
     const d = e.detail, row = (e.target as Element).closest<HTMLElement>('.dl[data-i]');
     setTimeout(() => {
-      if (d >= 3 && row) { mouse.current = true; msel.current = null; v.vmode = 'V'; v.anchor = v.cur = +row.dataset.i!; v.col = downCol.current; update(); return; }
+      if (d >= 3 && row && S.settings.vim) { mouse.current = true; msel.current = null; v.vmode = 'V'; v.anchor = v.cur = +row.dataset.i!; v.col = downCol.current; update(); return; }
       const g = getSelection(), root = body.current;
       if (!g || g.isCollapsed || !root || !root.contains(g.anchorNode)) return;
       if (!g.toString().trim()) { g.removeAllRanges(); return; }   // a double click on blank space selects nothing
@@ -436,7 +442,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const hitsIn = (text: string, i: number): Paint[] | undefined => {
     const out: Paint[] = findRe ? findAll([text], v.find).map(h => ({ from: h.o, to: h.o + Math.max(1, h.len), cls: i === v.cur && h.o === v.col ? 'hit now' : 'hit' })) : [];
     // the character cursor, where a click (or a search) put it
-    if (i === v.cur && focused && v.col >= 0 && v.vmode !== 'v') out.push({ from: v.col, to: v.col + 1, cls: 'vc' });
+    if (i === v.cur && showCur && v.col >= 0 && v.vmode !== 'v') out.push({ from: v.col, to: v.col + 1, cls: 'vc' });
     return out.length ? out : undefined;
   };
   const q = v.tq.trim().toLowerCase();
@@ -451,7 +457,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
 
   let fileI = -1;
   return (
-    <div className="changes" ref={side.ref} onMouseDown={e => { if (!(e.target as HTMLElement).closest('.tq')) own(); }}>
+    <div className="changes" ref={side.ref} {...pointer} onMouseDown={e => { if (!(e.target as HTMLElement).closest('.tq')) own(); }}>
       <header className="tool-h">
         <Chip data-k="scope" icon={scopeIcon(v.scope)} label={<>{scopeLabel}{counts && <Nums add={counts.add} del={counts.del} />}</>} caret
           title={`What to compare · ${kb('g s')}`} onClick={e => pickScope(e.currentTarget.getBoundingClientRect())} />
@@ -473,7 +479,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
               fileI++;
               return (
                 <details key={f.path} className={cx('cfile', v.flash === f.path && 'flash')} open={open} data-p={f.path}>
-                  <summary className={cx(v.cur === start && focused && 'rowcur', sel && start >= sel[0] && start <= sel[1] && 'vsel')}
+                  <summary className={cx(v.cur === start && showCur && 'rowcur', sel && start >= sel[0] && start <= sel[1] && 'vsel')}
                     onClick={e => { e.preventDefault(); v.cur = start; toggle(f); }}>
                     <Icon name="chev" className="ch" /><LangBadge path={f.path} />
                     <span className="f">{f.old && <>{f.old} <span className="dim">→</span> </>}
@@ -489,12 +495,12 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
                   </summary>
                   {open && <div className="diff flat" data-src={`diff:${f.path}`}>
                     {rs.map(({ r, i }) => r.k === 'gap'
-                      ? <button key={i} type="button" className={cx('dgap', v.cur === i && focused && 'rowcur')} title={`Show ${r.n} unmodified lines`}
+                      ? <button key={i} type="button" className={cx('dgap', v.cur === i && showCur && 'rowcur')} title={`Show ${r.n} unmodified lines`}
                           onMouseDown={e => e.preventDefault()} onClick={() => { v.cur = i; openGap(r); }}>
                           {v.gaps.has(r.key) ? <Spinner label="Loading" /> : <Icon name="down" size="sm" />}<span>{r.n} unmodified line{r.n === 1 ? '' : 's'}</span>
                         </button>
-                      : r.k === 'note' ? <div key={i} className={cx('dl note', v.cur === i && focused && 'curl')}><span className="n" /><span className="c dim">{r.text}</span></div>
-                      : r.k === 'line' ? <div key={i} data-i={i} className={cx('dl', r.l.k === '+' ? 'add' : r.l.k === '-' ? 'del' : '', v.cur === i && focused && 'curl', sel && i >= sel[0] && i <= sel[1] && 'vsel')}
+                      : r.k === 'note' ? <div key={i} className={cx('dl note', v.cur === i && showCur && 'curl')}><span className="n" /><span className="c dim">{r.text}</span></div>
+                      : r.k === 'line' ? <div key={i} data-i={i} className={cx('dl', r.l.k === '+' ? 'add' : r.l.k === '-' ? 'del' : '', v.cur === i && showCur && 'curl', sel && i >= sel[0] && i <= sel[1] && 'vsel')}
                           onMouseDown={e => lineDown(e, i)}>
                           <span className="n">{r.l.k === '-' ? r.l.a : r.l.b}</span><span className="c"><CodeLine toks={r.toks} unit={0} paint={hitsIn(r.l.text, i)} /></span>
                         </div>

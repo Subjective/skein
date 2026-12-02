@@ -5,7 +5,8 @@
 // whole row, h / l fold and unfold it, enter opens or presses it. A row of buttons (a request's answers, a
 // reply's copy / fork / side chat) is one line too: h / l (w / b, 0 / $) move between its buttons, enter or
 // space presses the ringed one. On one of your own messages, i a x c edit it (edit and resend). The mouse
-// does the same: click moves the cursor, drag is v, triple-click V.
+// does the same: click moves the cursor, drag is v, triple-click V. With Vim keys off the mouse leaves the reader
+// alone (clicks and drags select as in any app) and only the arrows, enter, esc, page keys and / move it.
 // A selection (v, V, a mouse drag) stays inside one message: a whole reply (prose, code, tool rows) or
 // one of your bubbles; in VISUAL gg / G go to that message's first and last character.
 //
@@ -14,7 +15,7 @@ import type { Mode, Surface } from '../../input/dispatcher';
 import { Count, findAll } from '../../input/readerkeys';
 import { yank } from '../../input/register';
 import { registerTab } from '../../input/surfaces';
-import { update } from '../../state/store';
+import { S, update } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { rawAt, rawLines } from './markdown';
 
@@ -584,7 +585,8 @@ export class Reader {
   surface: Surface = {
     kind: 'reader',
     mode: (): Mode => (this.mode === 'v' ? 'VISUAL' : this.mode === 'V' ? 'V-LINE' : 'NORMAL'),
-    key: k => { if (!this.on) return false; return this.key(k); },
+    // with Vim keys off a letter is not a command: the arrows, enter, esc, page keys and / still read
+    key: k => { if (!this.on || (!S.settings.vim && k.length === 1 && k !== '/')) return false; return this.key(k); },
   };
 
   /** A key, with a count before it (3w, 5j) and the shared search keys. */
