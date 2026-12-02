@@ -53,7 +53,7 @@ export interface ComposerProps {
   onCommand?(cmd: string, anchor: DOMRect): void;
   onLeave?(): void;
   onLeaveUp?(): void;
-  /** Keys the view wants first in NORMAL (y / n for requests, gg into the reader). */
+  /** Keys the view wants first in NORMAL (y / n for requests, { and [[ into the reader). */
   onNormalKey?(k: string): boolean;
   showContext?: boolean;
   /** Hide the pickers (subagents run with their thread's settings). */

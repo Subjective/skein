@@ -211,7 +211,7 @@ const searchHits = p => p.evaluate(() => CSS.highlights.get('rsearch')?.size || 
 
 test('chat reader: counts repeat motions (3w is w w w)', async p => {
   await openChat(p, 'Fix session-restore race');
-  await keys(p, 'Escape g g');
+  await keys(p, 'Escape k g g');
   const top = await chatCur(p);
   await keys(p, '3 w');
   const counted = await chatCur(p);
