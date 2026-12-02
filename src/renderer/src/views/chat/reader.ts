@@ -187,6 +187,7 @@ export class Reader {
     if (!this.offDown) {   // any mousedown outside the quote bar ends reading (the mockup's Reader.off); a click on the text starts it again on mouseup
       this.offDown = (e: MouseEvent) => { if (this.on && !(e.target as Element | null)?.closest?.('.seltb')) this.clear(); };
       document.addEventListener('mousedown', this.offDown, true);
+      document.addEventListener('wheel', () => { this.keep = 0; }, { capture: true, passive: true });   // you scrolled: the view is yours
     }
     this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); update(s => { s.tick++; }); }
   /** Stop drawing; the composer or something else takes the keys. */
@@ -203,8 +204,21 @@ export class Reader {
       this.still = true; try { this.draw(); } finally { this.still = false; }
     });
     this.seen.observe(root, { characterData: true, childList: true, subtree: true });
+    // a reply not drawn yet (content-visibility) stands in at an estimated height and takes its real one a few frames
+    // after it comes near the screen, moving everything under it: the cursor a key just brought into view is put back
+    // in view, before that frame is painted
+    this.sized?.disconnect();
+    this.sized = new ResizeObserver(() => {
+      if (!this.on || !this.f || performance.now() > this.keep) return;
+      const sc = this.scroller(), at = this.row ?? (() => { const c = document.createRange(); c.setStart(this.f!.n, this.f!.o); c.setEnd(this.f!.n, Math.min(this.f!.o + 1, this.f!.n.data.length)); return c; })();
+      if (sc) this.into(sc, at.getBoundingClientRect());
+    });
+    this.sized.observe(root);
   }
   private seen: MutationObserver | null = null;
+  private sized: ResizeObserver | null = null;
+  /** Until when the cursor is kept in view as the transcript under it settles (set by a move that revealed it). */
+  private keep = 0;
   /** Where the cursor is as a message and a character offset in its text (set on each draw), so a cursor whose text
    *  is replaced (a streaming reply rendered again, a running turn's "Working" line swapped for its work) goes back to
    *  the same character. */
@@ -232,6 +246,7 @@ export class Reader {
   }
   clear() {
     this.seen?.disconnect(); this.seen = null;
+    this.sized?.disconnect(); this.sized = null;
     if (!this.on) return;
     this.mem = this.f;   // where k from the field below (or leader [) comes back to
     HL?.delete('vcur');
@@ -293,7 +308,12 @@ export class Reader {
       if (f.n === first || this.row && this.row.contains(first)) { sc.scrollTop = 0; return; }
       if (f.n === last || this.row && this.row.contains(last)) { sc.scrollTop = sc.scrollHeight; return; }
     }
-    const r = at.getBoundingClientRect(), b = sc.getBoundingClientRect(), m = MARGIN;
+    this.into(sc, at.getBoundingClientRect());
+    this.keep = performance.now() + 1000;
+  }
+  /** Scroll just enough to show `r`, with a line of margin. */
+  private into(sc: HTMLElement, r: DOMRect) {
+    const b = sc.getBoundingClientRect(), m = MARGIN;
     if (r.top < b.top + m || r.height > b.height - 2 * m) sc.scrollTop += r.top - b.top - m;
     else if (r.bottom > b.bottom - m) sc.scrollTop += r.bottom - b.bottom + m;
   }
