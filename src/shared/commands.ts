@@ -80,7 +80,7 @@ export const COMMANDS: Record<Harness, { commands: HarnessCommand[]; skills: Har
  *  - notice: it changes the thread. No message of yours; the thread gets one muted line saying what happened.
  *  Other commands and skills are prompts: your message, then the model's reply. */
 export const COMMAND_KIND: Record<Harness, Record<string, 'info' | 'notice'>> = {
-  claude: { status: 'info', mcp: 'info', context: 'info', usage: 'info', cost: 'info', recap: 'info', compact: 'notice' },
+  claude: { status: 'info', mcp: 'info', context: 'info', usage: 'info', cost: 'info', compact: 'notice', recap: 'notice' },
   codex: { status: 'info', mcp: 'info', compact: 'notice' },
   agy: {},
 };

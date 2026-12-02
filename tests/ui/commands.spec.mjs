@@ -12,18 +12,18 @@ async function openChat(p, title) {
 const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content');
 const transcript = p => p.locator('.pane.focus .keep.on .chat .col[data-read]').evaluate(c => c.children.length);
 
-await test('/recap opens the whole recap over the composer, not a cut-short line in the transcript', async p => {
+await test('/recap: no message of yours; the whole recap stays in the thread as a titled block', async p => {
   await openChat(p, 'Tidy PowerShell profile');
-  const before = await transcript(p);
   await composer(p).fill('/recap');
   await composer(p).press('Escape');   // the / menu
   await composer(p).press('Enter');
-  const pop = p.locator('#command-info');
-  await pop.waitFor();
-  await pop.getByText('Next: run the full suite and open the PR.', { exact: false }).waitFor();
-  assert.equal(await pop.locator('.ci-h').innerText(), 'Recap');
-  assert.equal(await pop.locator('.ci-md code', { hasText: 'lastActive' }).count(), 1, 'prose, as Markdown');
-  assert.equal(await transcript(p), before, 'nothing added to the transcript');
+  const block = p.locator('.pane.focus .keep.on .note-block');
+  await block.waitFor();
+  assert.equal(await block.locator('.note-row').innerText(), 'Recap');
+  assert.ok((await block.locator('.prose').innerText()).endsWith('Next: run the full suite and open the PR.'), 'all of it');
+  assert.equal(await block.locator('.prose code', { hasText: 'lastActive' }).count(), 1, 'as Markdown');
+  assert.equal(await p.locator('.pane.focus .keep.on .m-user', { hasText: '/recap' }).count(), 0);
+  assert.equal(await p.locator('#command-info').count(), 0, 'no popup');
 });
 
 await test('/status opens its answer over the composer and leaves the transcript as it was', async p => {

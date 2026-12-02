@@ -182,6 +182,8 @@ export class ClaudeFold {
   /** The last command was typed in Claude Code's own terminal, not sent from the chat: only what it changed in the
    *  thread (its model or effort) shows in the chat. */
   private term = false;
+  /** The last command's name ('recap'), while its answer may still come. */
+  private named: string | undefined;
   /** A local command's caveat came just before: the command after it is one Claude Code runs itself. */
   private caveat = false;
   /** The settings notice the terminal's commands last wrote, while nothing has followed it. */
@@ -241,6 +243,7 @@ export class ClaudeFold {
     const local = this.caveat && !!typedCommand(raw);
     this.caveat = false;
     this.command = p.images.length ? undefined : commandKind('claude', p.text);
+    this.named = typedCommand(raw)?.slice(1).split(' ')[0];
     this.term = local && isTerminal(m.entrypoint);
     if (this.command || this.term) { if (m.uuid) this.last = m.uuid; return; }
     const id = this.promptId ?? m.uuid ?? 'u' + this.now();
@@ -249,12 +252,15 @@ export class ClaudeFold {
     this.put({ t: 'user', id, text: p.text, ...(p.images.length ? { images: p.images } : {}) }, m.uuid);
   }
 
+  /** /recap's answer: the whole of it, as a titled block (not a reply, and not cut to a line). */
+  recap(id: string, text: string) { this.put({ t: 'notice', id, text, title: 'Recap', icon: 'clock' }); }
   notice(id: string, text: string, live?: boolean) { this.put({ t: 'notice', id, text, ...(live ? { live } : {}) }); }
   /** A command Claude Code ran itself, kept as a system `local_command` entry (no message of yours is shown). */
   localCommand(raw: string, entrypoint?: string) {
     const typed = typedCommand(raw); if (!typed) return;
     this.caveat = false;
     this.command = commandKind('claude', typed);
+    this.named = typed.slice(1).split(' ')[0];
     this.term = isTerminal(entrypoint);
   }
   /** What a local command printed (Claude Code answered it, not the model): nothing for an info command, whose
@@ -263,6 +269,8 @@ export class ClaudeFold {
    *  change shows, as the line the chat's own pickers leave. */
   said(id: string, text: string) {
     text = text.replace(ANSI, '').trim();
+    // a recap is part of the conversation, wherever it was asked for
+    if (this.named === 'recap') { if (text) this.recap(id, text); return; }
     if (this.term) { const s = settingOf(text); if (s) this.changed(id, s); return; }
     if (this.command || !text) return;
     if (text.includes('\n')) this.put({ t: 'text', id, text }); else this.notice(id, tidy(text, 200));
