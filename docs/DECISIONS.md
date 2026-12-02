@@ -302,11 +302,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   worktree from <branch>"; sending runs `git worktree add -b skein/<6 hex>` from HEAD into
   `~/.skein/worktrees/<repo>/<name>` on the thread's machine (`core/git` addWorktree) and starts the thread there,
   in the same subfolder. Worktrees are never removed by Skein.
-- **Pane search** (owner, 2026-12-01): Tabs lists every tab in the pane (overflow too) and the popups. On a thread,
-  or a tab tied to one: Side chats and Subagents not open yet (separate: you return to side chats, agents spawn
-  subagents in bulk), running first, past 4 folded into "N more" (enter or l); Open lists Changes, Files and Browser
-  (one per folder: listed while not in this pane, picking one open elsewhere goes there) and Shell (always adds
-  one). Typing also finds the folded rows, other panes' tabs and pane actions; with no thread pane actions are listed.
+- **Pane search** (owner, 2026-12-01): grouped by what a row is, not where it sits, so rows never move. Tabs: the
+  pane's tabs (overflow too) and popups, except the thread's side chats and subagents, which keep their own groups
+  whether closed, popped up or docked: the current one has the check, a running one its status, an open one a dim
+  "open". Running first; past 4 the rest fold into "N more" (enter or l). Open: Changes, Files, Browser (listed while
+  not in this pane) and Shell. Typing also finds folded rows, other panes' tabs and pane actions; with no thread pane
+  actions are listed.
 - **Duplicate tabs** (owner, 2026-12-01): Changes and Files are one per folder from every entry point (the new-tab
   page too: it goes to the open one). Shells can repeat: a shell is named by the title its terminal reports (the
   running command), and like-named shells are numbered (zsh, zsh 2). Same-named files show their folder, dimmed.

@@ -375,7 +375,7 @@ test('pane search: past four side chats the rest fold into "N more"; enter or l 
   assert.equal((await p.locator('.menu .mi').allInnerTexts()).filter(x => /^Side (one|two|three|four|five)$/.test(x)).length, 5);
 });
 
-test('pane search: a subagent or side chat open as a tab is listed once', async p => {
+test('pane search: an open subagent or side chat stays in its own group, listed once', async p => {
   await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
   await p.locator('.pane.focus .chat').waitFor();
   for (const name of ['Explore', 'Why not a mutex here?']) {
@@ -389,6 +389,11 @@ test('pane search: a subagent or side chat open as a tab is listed once', async 
   assert.equal(await p.locator('.menu .m-s input').getAttribute('placeholder'), 'Search this thread');
   const rows = await p.locator('.menu .mi').allInnerTexts();
   for (const name of ['Explore', 'Why not a mutex here?']) assert.equal(rows.filter(r => r.startsWith(name)).length, 1, name);
+  const at = n => rows.findIndex(r => r.startsWith(n));
+  assert.ok(at('Why not a mutex here?') > rows.indexOf('Side chats') && at('Explore') > rows.indexOf('Subagents'), 'not under Tabs');
+  // the side chat is current (the check); Explore is open but not current: "open"; Review is closed: nothing
+  assert.equal((await p.locator('.menu .mi', { hasText: 'Explore' }).locator('.mr').innerText()).trim(), 'open');
+  assert.equal((await p.locator('.menu .mi', { hasText: 'Review' }).locator('.mr').innerText()).trim(), '');
   assert.equal((await p.locator('.menu .mi:has(.i-check)').innerText()).trim(), 'Why not a mutex here?', 'the side chat is the current tab');
 });
 

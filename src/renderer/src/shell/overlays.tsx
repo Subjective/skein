@@ -157,9 +157,10 @@ export function openCmdline(v = '') {
 type Run = () => void;
 type Fold = 'side' | 'sub';
 const FOLD = 4;
-/** The pane's dropdown, also mod-shift-a. Tabs: every tab in this pane (the tab bar, overflow too) and the popups.
- *  On a thread (or a tab tied to one): its Side chats and Subagents not open yet (running first; past FOLD the rest
- *  fold into a "N more" row), and Open: the tools not in this pane's tabs (Changes, Files and Browser are one per
+/** The pane's dropdown, also mod-shift-a. Tabs: every tab in this pane (the tab bar, overflow too) and the popups,
+ *  but the thread's side chats and subagents, which have groups of their own.
+ *  On a thread (or a tab tied to one): its Side chats and Subagents wherever they are, closed, popped up or docked
+ *  (running first; past FOLD the rest fold into a "N more" row), and Open: the tools not in this pane's tabs (Changes, Files and Browser are one per
  *  folder, so one open in another pane is jumped to; Shell always adds one). Typing searches the folded rows, the
  *  other panes' tabs and what you can do to the pane (split, zoom, close); with no thread pane actions are listed. */
 export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
@@ -167,19 +168,27 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   const at = anchor || rectOf(`.pane[data-pane="${CSS.escape(g.id)}"] [aria-label="Search this pane"]`);
   const th = cur.thread ? thread(cur.thread) : undefined;
   const sid = th ? (th.side && th.parent ? th.parent.id : th.id) : undefined, s = sid ? thread(sid) : undefined;
-  const every = allTabs(w), here = every.filter(x => !x.pane || x.pane.id === g.id), there = every.filter(x => x.pane && x.pane.id !== g.id);
+  const mine = (x: Tab) => !!s && ((x.kind === 'sub' && x.thread === s.id) || (x.kind === 'thread' && !!x.thread && thread(x.thread)?.side === true && thread(x.thread)?.parent?.id === s.id));
+  const every = allTabs(w).filter(x => !mine(x.tab)), here = every.filter(x => !x.pane || x.pane.id === g.id), there = every.filter(x => x.pane && x.pane.id !== g.id);
   const row = ({ tab, pane }: { tab: Tab; pane: Pane | null }): MenuItem<Run> => {
     const m = tabMeta(tab), t = tab.kind === 'thread' && tab.thread ? thread(tab.thread) : undefined, on = tab.id === cur.id;
     return { label: m.title, hint: m.hint, icon: tab.kind === 'file' && tab.path ? <FileIcon path={tab.path} /> : <Icon name={t?.side ? 'chat' : m.icon} />, right: !on && t && t.status !== 'idle' ? <ThreadStatus t={t} /> : undefined, on,
       data: () => (pane ? A.activate(pane.id, tab.id) : update(x => { w.pf = tab.id; x.tick++; })) };
   };
-  // side chats and subagents open as tabs; one open anywhere in the workspace is listed with the tabs, not here
-  const open = new Set(every.map(x => (x.tab.kind === 'sub' ? 'sub:' + x.tab.sub : x.tab.thread)));
+  // side chats and subagents are listed in their own groups wherever they are (closed, a popup or docked), so a row
+  // never moves when one opens; picking one goes to it. Current: the check; running: its status; open: "open".
+  const isOpen = new Set(allTabs(w).filter(x => mine(x.tab)).map(x => (x.tab.kind === 'sub' ? 'sub:' + x.tab.sub : x.tab.thread)));
+  const openTag = <span className="age">open</span>;
   const busyFirst = <T extends { busy: boolean }>(l: T[]) => l.sort((a, b) => +b.busy - +a.busy);
-  const sides = !s ? [] : busyFirst(S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived && !open.has(x.id))
-    .map(c => ({ label: c.title, icon: <Icon name="chat" />, right: c.status === 'idle' ? undefined : <ThreadStatus t={c} />, busy: c.status !== 'idle', data: () => openSide(c.id) })));
-  const subs = !s ? [] : busyFirst(log(s.id).events.flatMap(e => (e.t === 'sub' && !open.has('sub:' + e.id)
-    ? [{ label: e.name, icon: <Icon name="agent" />, right: e.status === 'running' ? <Spinner /> : undefined, busy: e.status === 'running', data: () => openSub(s, e.id) }] : [])));
+  const sides = !s ? [] : busyFirst(S.threads.filter(x => x.side && x.parent?.id === s.id && !x.archived).map(c => {
+    const on = cur.kind === 'thread' && cur.thread === c.id;
+    return { label: c.title, icon: <Icon name="chat" />, on, right: on ? undefined : c.status !== 'idle' ? <ThreadStatus t={c} /> : isOpen.has(c.id) ? openTag : undefined, busy: c.status !== 'idle', data: () => openSide(c.id) };
+  }));
+  const subs = !s ? [] : busyFirst(log(s.id).events.flatMap(e => {
+    if (e.t !== 'sub') return [];
+    const on = cur.kind === 'sub' && cur.sub === e.id;
+    return [{ label: e.name, icon: <Icon name="agent" />, on, right: on ? undefined : e.status === 'running' ? <Spinner /> : isOpen.has('sub:' + e.id) ? openTag : undefined, busy: e.status === 'running', data: () => openSub(s, e.id) }];
+  }));
   const inHere = (k: string) => here.some(x => x.tab.kind === k && x.tab.machine === s?.machine && x.tab.dir === s?.dir);
   const tools: MenuItem<Run>[] = !s ? [] : [
     ...([['changes', 'diff', 'Changes'], ['files', 'folder', 'Files'], ['browser', 'globe', 'Browser']] as const).filter(([k]) => !inHere(k)).map(([k, i, label]) => ({ label, icon: <Icon name={i} />, data: () => { openTool(k, cur); } })),
@@ -194,7 +203,7 @@ export function openPaneSearch(anchor?: DOMRect | null, unfold: Fold[] = []) {
   ];
   const mores = new Set<MenuItem<Run>>();
   const folded = (f: Fold, l: MenuItem<Run>[], typed: boolean): MenuItem<Run>[] => {
-    if (typed || unfold.includes(f) || l.length <= FOLD + 1) return l;
+    if (typed || unfold.includes(f) || l.length <= FOLD + 1 || l.slice(FOLD).some(x => x.on)) return l;
     const more: MenuItem<Run> = { label: `${l.length - FOLD} more`, icon: <Icon name="dots" />, data: () => openPaneSearch(anchor, [...unfold, f]) };
     mores.add(more);
     return [...l.slice(0, FOLD), more];
