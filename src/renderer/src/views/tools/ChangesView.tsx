@@ -480,9 +480,10 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
                       <button type="button" className="fo" title={`Open ${f.path} · ${kb('g f')}`} onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); own(); openF(f); }}>{f.path}</button>
                     </span>
                     <Nums add={f.add} del={f.del} />
-                    <IconButton icon="copy" small className="cp" label="Copy relative path" keys="Y" onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); copyPath(f); }} />
                     {f.status === 'A' && <span className="tag">New</span>}{f.status === 'D' && <span className="tag del">Deleted</span>}
                     {!open && f.hunks.reduce((a, h) => a + h.lines.length, 0) >= BIG && <span className="tag dim">Large diff</span>}
+                    {/* after the tags: hidden, its space runs into the gap before revert instead of sitting between the counts and New */}
+                    <IconButton icon="copy" small className="cp" label="Copy relative path" keys="Y" onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); copyPath(f); }} />
                     <span className="sp" />
                     {working(v.scope) && <IconButton icon="retry" small label="Revert file" keys="x" onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); void revert(f); }} />}
                     {working(v.scope) && <Checkbox on={staged(f)} label={`Stage ${f.path}`} onChange={on => void stage([f.path], on)} />}
