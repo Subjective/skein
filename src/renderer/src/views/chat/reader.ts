@@ -360,7 +360,7 @@ export class Reader {
     while ((n = w.nextNode())) if ((n as Text).data.length && this.inside(n)) ns.push(n as Text);
     const step = (p: Pt, d: number): Pt | null => { const o = p.o + d; if (o >= 0 && o < p.n.data.length) return { n: p.n, o }; const m = ns[ns.indexOf(p.n) + d]; return m ? { n: m, o: d > 0 ? 0 : m.data.length - 1 } : null; };
     const sp = (p: Pt) => (p.n.data[p.o] ?? ' ').trim() === '';
-    const blk = (p: Pt) => p.n.parentElement?.closest('p, li, div, summary, pre, h3, h4, h5, figcaption, button');
+    const blk = (p: Pt) => p.n.parentElement?.closest('p, li, div, summary, pre, h1, h2, h3, h4, h5, h6, figcaption, button');
     const gap = (a: Pt, b: Pt) => blk(a) !== blk(b);
     let q: Pt | null = this.f!, r: Pt | null;
     if (k === 'w') {
@@ -503,7 +503,8 @@ export class Reader {
     const actionable = (e.target as Element).closest('button, input, textarea, summary, img, a:not(.clink), [data-act]');
     if (s.isCollapsed && (actionable || !root.contains(e.target as Node))) return;
     const c = caretAt(e.clientX, e.clientY);
-    const at = c && c.startContainer.nodeType === 3 && this.inside(c.startContainer) && (c.startContainer as Text).data.trim() ? this.textAt(c.startContainer, c.startOffset) : null;
+    const icon = (e.target as Element).closest?.('.clink');   // a link's file icon: the link's first character
+    const at = c && c.startContainer.nodeType === 3 && this.inside(c.startContainer) && (c.startContainer as Text).data.trim() ? this.textAt(c.startContainer, c.startOffset) : icon ? this.firstText(icon) : null;
     // a triple click: the paragraph (or list item, heading, code block) under the pointer, as the browser shows it,
     // in VISUAL; V would keep only the one wrapped line clicked, and the browser's own end runs into the next block
     // A drag after the third click runs from the paragraph it started in to the one under the pointer (in the same

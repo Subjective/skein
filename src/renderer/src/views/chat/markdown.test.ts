@@ -48,3 +48,48 @@ describe('trimUrl', () => {
     expect(trimUrl('https://a.io/b)')).toBe('https://a.io/b');
   });
 });
+
+const html = (md: string) => renderToStaticMarkup(createElement(Markdown, { text: md }));
+
+describe('GFM blocks', () => {
+  it('nest lists and keep an ordered list numbered by its own items', () => {
+    const h = html('1. one\n2. two\n   - a\n   - b\n3. three');
+    expect(h).toMatch(/^<ol><li data-ml="0-0"[^>]*><p>one<\/p><\/li><li data-ml="1-1"[^>]*><p>two<\/p><ul><li data-ml="2-2"/);
+    expect(h.match(/<li/g)).toHaveLength(5);
+  });
+  it('draw task boxes, strikethrough and bold italics', () => {
+    const h = html('- [x] done ~~gone~~\n- [ ] todo ***both***');
+    expect(h).toContain('class="task done"');
+    expect(h).toContain('aria-label="Not done"');
+    expect(h).toContain('<s>gone</s>');
+    expect(h).toContain('<i><b>both</b></i>');
+  });
+  it('nest quotes, keep a line break as written, and draw a rule', () => {
+    const h = html('> a\n> b\n>\n> > c\n\n---');
+    expect(h).toBe('<blockquote data-ml="0-3"><p data-ml="0-1">a<br/>b</p><blockquote data-ml="3-3"><p data-ml="3-3">c</p></blockquote></blockquote><hr data-ml="5-5"/>');
+  });
+  it('scale headings by level', () => {
+    expect(html('# A\n## B\n### C')).toBe('<h1 data-ml="0-0">A</h1><h2 data-ml="1-1">B</h2><h3 data-ml="2-2">C</h3>');
+  });
+  it('label a fence with its language, colour it, and keep the code alone in pre', () => {
+    const h = html('```python\nx = "y"\n```');
+    expect(h).toContain('data-lang="Python"');
+    expect(h).toMatch(/<pre class="out code" data-ml="0-2" data-fence="">x = <span class="sx-s">&quot;y&quot;<\/span><\/pre>/);
+    expect(html('- item\n\n  ```\n  a\n    b\n  ```')).toContain('>a\n  b</pre>');
+  });
+  it('show HTML and reference links as written', () => {
+    expect(html('<div>x</div>')).toContain('&lt;div&gt;x&lt;/div&gt;');
+    expect(html('Owl.[^1]')).toBe('<p data-ml="0-0">Owl.[^1]</p>');
+  });
+  it('lead a link to a file with its icon, not a web link', () => {
+    expect(html('[App.tsx](src/App.tsx#L5)')).toMatch(/<a class="clink f"[^>]*><svg class="fi"/);
+    expect(html('[docs](https://a.io)')).toMatch(/<a class="clink" [^>]*>docs<\/a>/);
+  });
+});
+
+describe('spaces', () => {
+  it('keep the space after a mark at the start of a line', () => {
+    expect(html('~~0~~ 1')).toBe('<p data-ml="0-0"><s>0</s> 1</p>');
+    expect(html('> **Paid:** One\n> **Due:** Two')).toBe('<blockquote data-ml="0-1"><p data-ml="0-1"><b>Paid:</b> One<br/><b>Due:</b> Two</p></blockquote>');
+  });
+});

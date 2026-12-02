@@ -1,7 +1,12 @@
-// A small Markdown renderer for replies: paragraphs, headings, lists, quotes, fenced code, GFM pipe tables, inline
-// code, bold, italics and links. Enough for what agents write; no HTML passes through.
+// Markdown for replies and your messages: CommonMark with GFM tables, task lists and strikethrough, parsed by
+// @lezer/markdown (the editor's parser) and drawn as React. No HTML passes through: tags show as text. A line break
+// in a paragraph stays a line break, as you wrote it.
+import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { Fragment, memo, type ReactNode } from 'react';
-import { Icon } from '../../ui/primitives';
+import { toast } from '../../state/store';
+import { FileIcon } from '../../ui/FileIcon';
+import { cx, Icon, IconButton } from '../../ui/primitives';
+import { langOfFence, tokenizeAll } from '../tools/highlight';
 
 /** Inline code that names a file (a path with an extension, or a well-known file name) links to it (`.flink`). */
 export const isFile = (c: string) => /^[\w.~/-]+\.[a-z][a-z0-9]{0,4}$/i.test(c) && (c.includes('/') || /\.(md|tsx?|jsx?|json|py|rs|go|css|html|toml|ya?ml|sh|txt)$/i.test(c));
@@ -18,34 +23,27 @@ export function trimUrl(u: string): string {
   }
 }
 
+/** A link to a file (a path, a file: URL) rather than to the web: it leads with the file's icon (Codex). */
+const toFile = (href: string) => /^file:/i.test(href) || !/^([a-z][a-z0-9+.-]+:|\/\/|#)/i.test(href.trim());
 const clink = (k: number, href: string, label: ReactNode) =>
   // no href: Electron must not navigate. The transcript follows it (ChatView: a click, enter or g x on it)
-  <a key={k} className="clink" data-href={href} title={href}>{label}</a>;
+  <a key={k} className={cx('clink', toFile(href) && 'f')} data-href={href} title={href}>
+    {toFile(href) && <FileIcon path={href.replace(/[#?].*$/, '').replace(/:\d+(:\d+)?$/, '')} />}{label}
+  </a>;
 
-// inline code · **bold** · *italic* · [label](href, one level of parens) · quote token · <autolink> · bare URL
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((?:[^()\s]|\([^()\s]*\))+\))|(⁣[^⁣]*⁣)|(<(?:https?:\/\/|mailto:)[^\s<>]+>)|((?<![\w/@.-])(?:https?:\/\/|www\.)[^\s<>`]+)/g;
+// a quote chip · a bare URL (GFM's extended autolinks, ended as trimUrl ends them)
+const PLAIN = /(⁣[^⁣]*⁣)|((?<![\w/@.-])(?:https?:\/\/|www\.)[^\s<>`]+)/g;
 
-/** `links` off inside a link's label, so a label that is itself a URL does not nest a link. */
-function inline(s: string, key = 0, links = true): ReactNode[] {
-  const out: ReactNode[] = [];
-  const re = new RegExp(INLINE);
+/** Text the parser left as text: quote chips, and bare URLs linked unless `links` is off (inside a link's label, so
+ *  a label that is itself a URL does not nest a link). */
+function plain(s: string, key: number, links: boolean): ReactNode[] {
+  const out: ReactNode[] = [], re = new RegExp(PLAIN);
   let last = 0, m: RegExpExecArray | null, k = key;
   while ((m = re.exec(s))) {
-    let t = m[0];
-    if (!links && (m[4] || m[6] || m[7])) { re.lastIndex = m.index + 1; continue; }
+    if (m[2] && !links) continue;
+    const t = m[1] ?? trimUrl(m[2]);
     if (m.index > last) out.push(s.slice(last, m.index));
-    if (m[1]) { const c = t.slice(1, -1); out.push(isFile(c) ? <code key={k++} className="flink" data-p={c} title={`Open ${c} · g f`}>{c}</code> : <code key={k++}>{c}</code>); }
-    else if (m[2]) out.push(<b key={k++}>{inline(t.slice(2, -2), k * 100, links)}</b>);
-    else if (m[3]) out.push(<i key={k++}>{inline(t.slice(1, -1), k * 100, links)}</i>);
-    else if (m[4]) {
-      const [, label, href] = /^\[([^\]]+)\]\((.+)\)$/.exec(t)!;
-      out.push(clink(k++, href, inline(label, k * 100, false)));
-    } else if (m[5]) out.push(<span key={k++} className="qtok"><Icon name="chat" />{t.replace(/^⁣(\u2003\u2009)?|⁣$/g, '')}</span>);
-    else if (m[6]) { const u = t.slice(1, -1); out.push(clink(k++, u, u)); }
-    else {
-      t = trimUrl(t);
-      out.push(clink(k++, /^www\./i.test(t) ? `https://${t}` : t, t));
-    }
+    out.push(m[1] ? <span key={k++} className="qtok"><Icon name="chat" />{t.replace(/^⁣(\u2003\u2009)?|⁣$/g, '')}</span> : clink(k++, /^www\./i.test(t) ? `https://${t}` : t, t));
     last = m.index + t.length;
     re.lastIndex = last;
   }
@@ -53,68 +51,178 @@ function inline(s: string, key = 0, links = true): ReactNode[] {
   return out;
 }
 
-/** GFM pipe tables: a header row, a separator row (---, :--, --:, :-:), then rows while lines hold a pipe. */
-const SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const cells = (l: string) => {
-  const t = l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
-  return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
-};
-const isTable = (lines: string[], i: number) => i + 1 < lines.length && lines[i].includes('|') && SEP.test(lines[i + 1]) && lines[i + 1].includes('-');
+const parser = base.configure([Table, TaskList, Strikethrough]);
+type SyntaxNode = ReturnType<typeof parser.parse>['topNode'];
 
-/** Each block carries the source lines it came from (`data-ml="first-last"`, 0-based, inclusive; a list item its
- *  own line, a fenced block its fences too) so a linewise yank can copy the Markdown, not the rendering. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const blocks: ReactNode[] = [];
-  const ml = (a: number, b: number) => `${a}-${b}`;
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  let i = 0, k = 0;
-  while (i < lines.length) {
-    const l = lines[i];
-    if (!l.trim()) { i++; continue; }
-    const fence = /^```(\w*)/.exec(l);
-    if (fence) {
-      const body: string[] = [], a = i; i++;
-      while (i < lines.length && !lines[i].startsWith('```')) body.push(lines[i++]);
-      i++;
-      blocks.push(<pre key={k++} className="out code" data-ml={ml(a, Math.min(i, lines.length) - 1)} data-fence>{body.join('\n')}</pre>);
-      continue;
+const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', mdash: '—', ndash: '–', hellip: '…', rarr: '→', larr: '←' };
+const entity = (e: string) => {
+  const n = /^&#(x?)([0-9a-f]+);$/i.exec(e);
+  return n ? String.fromCodePoint(parseInt(n[2], n[1] ? 16 : 10) || 0xfffd) : ENT[e.slice(1, -1)] ?? e;
+};
+const kids = (n: SyntaxNode) => { const out: SyntaxNode[] = []; for (let c = n.firstChild; c; c = c.nextSibling) out.push(c); return out; };
+
+/** Draws one parse of `src`: blocks with the source lines they came from (`data-ml="first-last"`, 0-based,
+ *  inclusive), so a linewise yank can copy the Markdown, not the rendering. */
+class Draw {
+  private starts = [0];
+  private k = 0;
+  constructor(private src: string) { for (let i = 0; i < src.length; i++) if (src[i] === '\n') this.starts.push(i + 1); }
+  private line(pos: number) { let lo = 0, hi = this.starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.starts[m] <= pos) lo = m; else hi = m - 1; } return lo; }
+  private ml(from: number, to: number) { return `${this.line(from)}-${this.line(Math.max(from, to - 1))}`; }
+
+  /** The inline content of `n` from `from` to `to`: its child nodes as marks, the text between them as text. Line
+   *  breaks stay breaks; what starts a continuation line (indent, a quote's `>`) is dropped. */
+  inline(n: SyntaxNode, from = n.from, to = n.to, links = true): ReactNode[] {
+    const out: ReactNode[] = [];
+    let at = from, lead = true;
+    const text = (a: number, b: number) => {
+      if (b <= a) return;
+      this.src.slice(a, b).split('\n').forEach((l, j) => {
+        if (j > 0) { out.push(<br key={this.k++} />); lead = true; }
+        if (lead) l = l.replace(/^[ \t]+/, '');
+        if (l) { out.push(...plain(l, (this.k += 100), links)); lead = false; }
+      });
+    };
+    for (const c of kids(n)) {
+      if (c.to <= from || c.from >= to) continue;
+      text(at, c.from); at = c.to;
+      const marks = kids(c), m0 = marks[0], mN = marks[marks.length - 1];
+      lead = false;   // what follows a mark keeps its space (a quote's `>` and a list's bullet set it back)
+      const inner = (open: string, close = open) => this.inline(c, m0?.name === open ? m0.to : c.from, mN?.name === close && mN !== m0 ? mN.from : c.to, links);
+      switch (c.name) {
+        case 'QuoteMark': case 'ListMark': case 'TaskMarker': lead = true; break;
+        case 'Emphasis': out.push(<i key={this.k++}>{inner('EmphasisMark')}</i>); break;
+        case 'StrongEmphasis': out.push(<b key={this.k++}>{inner('EmphasisMark')}</b>); break;
+        case 'Strikethrough': out.push(<s key={this.k++}>{inner('StrikethroughMark')}</s>); break;
+        case 'InlineCode': {
+          let t = this.src.slice(m0?.name === 'CodeMark' ? m0.to : c.from, mN?.name === 'CodeMark' && mN !== m0 ? mN.from : c.to).replace(/\n/g, ' ');
+          if (/^ .*[^ ].* $/.test(t)) t = t.slice(1, -1);
+          out.push(isFile(t) ? <code key={this.k++} className="flink" data-p={t} title={`Open ${t} · g f`}>{t}</code> : <code key={this.k++}>{t}</code>);
+          break;
+        }
+        case 'Link': case 'Image': {
+          const url = marks.find(x => x.name === 'URL'), close = marks.find(x => x.name === 'LinkMark' && this.src[x.from] === ']');
+          if (!url || !close || !links) { text(c.from, c.to); break; }   // a reference link ([^1], [x][y]) shows as written
+          const label = this.inline(c, m0.to, close.from, false);
+          out.push(clink(this.k++, this.src.slice(url.from, url.to), c.name === 'Image' && !label.length ? this.src.slice(url.from, url.to) : label));
+          break;
+        }
+        case 'Autolink': {
+          const url = marks.find(x => x.name === 'URL'), u = url ? this.src.slice(url.from, url.to) : '';
+          if (links && /^(https?:|mailto:)/i.test(u)) out.push(clink(this.k++, u, u)); else text(c.from, c.to);
+          break;
+        }
+        case 'Escape': out.push(this.src.slice(c.from + 1, c.to)); break;
+        case 'Entity': out.push(entity(this.src.slice(c.from, c.to))); break;
+        case 'HardBreak': out.push(<br key={this.k++} />); lead = true; break;
+        default: text(c.from, c.to);   // HTML, comments: as text
+      }
     }
-    const h = /^(#{1,3})\s+(.*)$/.exec(l);
-    if (h) { const H = (`h${h[1].length + 2}`) as 'h3'; blocks.push(<H key={k++} data-ml={ml(i, i)}>{inline(h[2])}</H>); i++; continue; }
-    if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
-      const ordered = /^\s*\d+\./.test(l), items: string[] = [], a = i;
-      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''));
-      const L = ordered ? 'ol' : 'ul';
-      blocks.push(<L key={k++}>{items.map((x, j) => <li key={j} data-ml={ml(a + j, a + j)}>{inline(x)}</li>)}</L>);
-      continue;
-    }
-    if (isTable(lines, i)) {   // while a reply streams, the header stays a paragraph until its separator row arrives
-      const a = i, head = cells(lines[i]), align = cells(lines[i + 1]).map(c => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : undefined));
-      i += 2;
-      const rows: { cs: string[]; at: number }[] = [];
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) { rows.push({ cs: cells(lines[i]), at: i }); i++; }
-      const td = (c: string | undefined, j: number, H: 'th' | 'td') => <H key={j} style={align[j] ? { textAlign: align[j] } : undefined}>{inline(c ?? '')}</H>;
-      blocks.push(
-        <div key={k++} className="tbl" data-ml={ml(a, i - 1)}>
-          <table>
-            <thead><tr data-ml={ml(a, a + 1)}>{head.map((c, j) => td(c, j, 'th'))}</tr></thead>
-            {rows.length > 0 && <tbody>{rows.map(r => <tr key={r.at} data-ml={ml(r.at, r.at)}>{head.map((_, j) => td(r.cs[j], j, 'td'))}</tr>)}</tbody>}
-          </table>
-        </div>,
-      );
-      continue;
-    }
-    if (l.startsWith('>')) {
-      const q: string[] = [], a = i;
-      while (i < lines.length && lines[i].startsWith('>')) q.push(lines[i++].replace(/^>\s?/, ''));
-      blocks.push(<blockquote key={k++} data-ml={ml(a, i - 1)}>{q.map((x, j) => <Fragment key={j}>{j > 0 && <br />}{inline(x)}</Fragment>)}</blockquote>);
-      continue;
-    }
-    const p: string[] = [], a = i;
-    while (i < lines.length && lines[i].trim() && !/^(```|#{1,3}\s|>|\s*([-*]|\d+\.)\s)/.test(lines[i]) && !(p.length && isTable(lines, i))) p.push(lines[i++]);
-    blocks.push(<p key={k++} data-ml={ml(a, i - 1)}>{p.map((x, j) => <Fragment key={j}>{j > 0 && <br />}{inline(x)}</Fragment>)}</p>);
+    text(at, to);
+    return out;
   }
-  return <>{blocks}</>;
+
+  blocks(n: SyntaxNode): ReactNode[] { return kids(n).map(c => this.block(c)); }
+
+  block(n: SyntaxNode): ReactNode {
+    const k = this.k++, ml = this.ml(n.from, n.to);
+    const h = /^(?:ATX|Setext)Heading(\d)$/.exec(n.name);
+    if (h) {
+      const H = `h${h[1]}` as 'h1', marks = kids(n).filter(c => c.name === 'HeaderMark');
+      const a = n.name.startsWith('ATX') && marks[0]?.from === n.from ? marks[0].to : n.from;
+      const z = n.name.startsWith('ATX') && marks.length > 1 ? marks[marks.length - 1].from : n.name.startsWith('Setext') ? marks[0]?.from ?? n.to : n.to;
+      return <H key={k} data-ml={ml}>{this.inline(n, a, z)}</H>;
+    }
+    switch (n.name) {
+      case 'Paragraph': return <p key={k} data-ml={ml}>{this.inline(n)}</p>;
+      case 'BulletList': case 'OrderedList': {
+        const items = kids(n).filter(c => c.name === 'ListItem');
+        if (n.name === 'BulletList') return <ul key={k}>{items.map(i => this.item(i))}</ul>;
+        const start = parseInt(this.src.slice(items[0]?.firstChild?.from ?? 0, items[0]?.firstChild?.to ?? 0), 10);
+        return <ol key={k} start={start > 1 || start === 0 ? start : undefined}>{items.map(i => this.item(i))}</ol>;
+      }
+      case 'Blockquote': return <blockquote key={k} data-ml={ml}>{this.blocks(n)}</blockquote>;
+      case 'HorizontalRule': return <hr key={k} data-ml={ml} />;
+      case 'FencedCode': {
+        const info = kids(n).find(c => c.name === 'CodeInfo'), body = kids(n).filter(c => c.name === 'CodeText');   // a line each, in a list
+        // a fence inside a list or a quote: its lines lose the container's indent (and `>`), as far as the fence's own
+        const pre = this.src.slice(this.starts[this.line(n.from)], n.from), cut = new RegExp(`^[ \\t>]{0,${pre.length}}`);
+        const code = body.length ? this.src.slice(this.starts[this.line(body[0].from)], body[body.length - 1].to).split('\n').map(l => l.replace(cut, '')).join('\n') : '';
+        return <CodeBlock key={k} ml={ml} lang={info ? this.src.slice(info.from, info.to) : ''} code={code} fence />;
+      }
+      case 'CodeBlock': {   // indented four spaces
+        const lines = this.src.slice(this.starts[this.line(n.from)], n.to).split('\n').map(l => l.replace(/^(\t| {1,4})/, ''));
+        return <CodeBlock key={k} ml={ml} lang="" code={lines.join('\n').replace(/\n+$/, '')} />;
+      }
+      case 'Table': return this.table(n, k, ml);
+      case 'QuoteMark': case 'ListMark': case 'LinkReference': return null;
+      default: return <p key={k} data-ml={ml}>{this.src.slice(n.from, n.to)}</p>;   // HTML blocks, comments: as text
+    }
+  }
+
+  /** A list item, marked with its own lines: up to a list nested in it, which marks its own. */
+  private item(n: SyntaxNode): ReactNode {
+    const body = kids(n).filter(c => c.name !== 'ListMark'), own = body.filter(c => !/List$/.test(c.name));
+    const end = own.length ? own[own.length - 1].to : n.from + 1;
+    const task = body[0]?.name === 'Task' ? body[0] : null, done = task && /\[[xX]\]/.test(this.src.slice(task.firstChild!.from, task.firstChild!.to));
+    return (
+      <li key={this.k++} data-ml={this.ml(n.from, end)} className={cx(task && 'task', done && 'done') || undefined}>
+        {task && <span className="tbox" role="img" aria-label={done ? 'Done' : 'Not done'}>{done && <Icon name="check" />}</span>}
+        {body.map((c, j) => {
+          if (c.name === 'Task') return <p key={j}>{this.inline(c)}</p>;
+          if (c.name === 'Paragraph') return <p key={j}>{this.inline(c)}</p>;
+          return this.block(c);
+        })}
+      </li>
+    );
+  }
+
+  private table(n: SyntaxNode, k: number, ml: string): ReactNode {
+    const rows = kids(n).filter(c => c.name === 'TableHeader' || c.name === 'TableRow');
+    const sep = kids(n).find(c => c.name === 'TableDelimiter');
+    const align = sep ? this.src.slice(sep.from, sep.to).trim().replace(/^\||\|$/g, '').split('|').map(c => {
+      c = c.trim(); return c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : undefined;
+    }) : [];
+    const head = rows[0]?.name === 'TableHeader' ? rows[0] : null, cols = head ? kids(head).filter(c => c.name === 'TableCell').length : 0;
+    const tr = (r: SyntaxNode, H: 'th' | 'td') => {
+      const cs = kids(r).filter(c => c.name === 'TableCell');
+      return <tr key={r.from} data-ml={r === head && sep ? this.ml(r.from, sep.to) : this.ml(r.from, r.to)}>
+        {Array.from({ length: Math.max(cols, 1) }, (_, j) => <H key={j} style={align[j] ? { textAlign: align[j] } : undefined}>{cs[j] ? this.inline(cs[j]) : null}</H>)}
+      </tr>;
+    };
+    const body = rows.filter(r => r !== head);
+    return (
+      <div key={k} className="tbl" data-ml={ml}>
+        <table>
+          {head && <thead>{tr(head, 'th')}</thead>}
+          {body.length > 0 && <tbody>{body.map(r => tr(r, 'td'))}</tbody>}
+        </table>
+      </div>
+    );
+  }
+}
+
+const copy = (code: string) => void navigator.clipboard?.writeText(code).then(() => toast('Copied code', { icon: 'copy' }), () => {});
+
+/** A code block: its language and a copy button over the code (Codex), coloured as diffs and files are. The label is
+ *  drawn by CSS, so the reader's cursor and a yank pass over it; `pre` holds the code alone. */
+const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence }: { ml: string; lang: string; code: string; fence?: boolean }) {
+  const l = lang ? langOfFence(lang) : null, name = l?.name ?? lang.trim().split(/\s/)[0];
+  const lines = code.split('\n');
+  return (
+    <div className={cx('cblk', !name && 'bare')}>
+      <div className="cb-head" data-lang={name || undefined}><IconButton small icon="copy" label="Copy code" onClick={() => copy(code)} /></div>
+      <pre className="out code" data-ml={ml} data-fence={fence ? '' : undefined}>
+        {l ? tokenizeAll(lines, l).map((toks, i) => <Fragment key={i}>{i > 0 && '\n'}{toks.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}</Fragment>) : code}
+      </pre>
+    </div>
+  );
+});
+
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const src = text.replace(/\r\n/g, '\n');
+  const d = new Draw(src);
+  return <>{d.blocks(parser.parse(src).topNode)}</>;
 });
 
 /** The Markdown source behind the part of a rendered message (`el`, rendered by Markdown from `md`) that `range`
@@ -127,7 +235,7 @@ export function rawLines(el: Element, md: string, range: Range): string | null {
     const [a, z] = b.dataset.ml!.split('-').map(Number);
     if (b.hasAttribute('data-fence')) {   // the fences, and the body lines the range covers
       const line = (n: Node, o: number) => { const r = document.createRange(); r.selectNodeContents(b); r.setEnd(n, o); return r.toString().split('\n').length - 1; };
-      const closed = z > a && !!raw[z]?.startsWith('```'), last = Math.max(0, z - a - (closed ? 2 : 1));
+      const closed = z > a && /^[\s>]*(```|~~~)/.test(raw[z] ?? ''), last = Math.max(0, z - a - (closed ? 2 : 1));
       const i0 = b.contains(range.startContainer) ? line(range.startContainer, range.startOffset) : 0;
       const i1 = b.contains(range.endContainer) ? line(range.endContainer, range.endOffset) : last;
       keep.add(a); if (closed) keep.add(z);

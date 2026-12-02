@@ -542,7 +542,7 @@ await test('edit from the reader and a double-click: the cursor lands on the sam
   await p.waitForFunction(() => !document.querySelector('.pane.focus .m-edit'));
   // a double-click on "item" selects that word in the edit box
   const li = mine.locator('li');
-  const at = await li.evaluate(el => { const t = el.lastChild; const r = document.createRange(); const i = t.textContent.indexOf('item'); r.setStart(t, i + 1); r.setEnd(t, i + 2); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  const at = await li.evaluate(el => { const t = el.querySelector('p').lastChild; const r = document.createRange(); const i = t.textContent.indexOf('item'); r.setStart(t, i + 1); r.setEnd(t, i + 2); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
   await p.mouse.dblclick(at.x, at.y);
   await box.waitFor();
   await p.waitForFunction(() => document.querySelector('#status .vim')?.textContent === 'VISUAL', null, { timeout: 2000 }).catch(() => {});
@@ -2347,7 +2347,7 @@ await test('the transcript fades out above the composer', async p => {
 await test('Markdown tables render as tables: alignment, formatting in cells, sideways scroll when wide', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   const wide = 'x'.repeat(30);
-  await composer(p).fill(`before\n| Name | Count | Note |\n|:-----|------:|:----:|\n| **a** | 1 | \`code\` |\n| b \\| c | 22 | ${wide} ${wide} ${wide} ${wide} |\nafter`);
+  await composer(p).fill(`before\n| Name | Count | Note |\n|:-----|------:|:----:|\n| **a** | 1 | \`code\` |\n| b \\| c | 22 | ${wide} ${wide} ${wide} ${wide} |\n\nafter`);   // GFM: a table runs to a blank line
   await composer(p).press('Enter');
   const u = p.locator('.pane.focus .m-user', { hasText: 'after' });
   await u.waitFor();

@@ -8,6 +8,7 @@
   --hover: rgba(255, 255, 255, .055); --active: rgba(255, 255, 255, .1);
   --line: rgba(255, 255, 255, .08); --line-2: rgba(255, 255, 255, .15);
   --fg: #ececec; --fg-2: #b6b6b6; --fg-3: #8c8c8c; --fg-4: #5c5c5c;
+  --link: #6aabf2;
   --blue: #4aa3ff; --amber: #e2a53c; --caution: #e8834f; --red: #f0616d; --green: #45b97c; --claude: #d97757; --violet: #a58bf5; --pink: #ea76a8;
   --add-bg: rgba(69, 185, 124, .15); --del-bg: rgba(240, 97, 109, .15);
   --scrim: rgba(0, 0, 0, .45); --shadow: 0 14px 44px rgba(0, 0, 0, .5);
@@ -38,6 +39,7 @@
   --line: rgba(0, 0, 0, .08); --line-2: rgba(0, 0, 0, .16);
   --fg: #1a1a1a; --fg-2: #4a4a4a; --fg-3: #707070; --fg-4: #adadad;
   --quote-hot: rgba(11, 126, 245, .1);
+  --link: #2a62c5;
   --blue: #0b7ef5; --amber: #b8770f; --caution: #b04e1c; --red: #d43d4b; --green: #1b8f50; --claude: #c96442; --violet: #7a5ae0; --pink: #cc4f86;
   --add-bg: rgba(27, 143, 80, .13); --del-bg: rgba(212, 61, 75, .12);
   --scrim: rgba(0, 0, 0, .18); --shadow: 0 12px 36px rgba(0, 0, 0, .14);
@@ -297,7 +299,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .m-pic-n { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .m-img { display: block; max-width: min(260px, 100%); border-radius: 10px; cursor: zoom-in; }
 .prose { font-size: 14px; line-height: 1.650; overflow-wrap: anywhere; }   /* a long link or path breaks instead of running out of the column */
-.prose p { margin: 0 0 .600em; } .prose p:last-child { margin: 0; }
+.prose p { margin: 0 0 .750em; } .prose p:last-child { margin: 0; }
 .prose code, .m-user code, .tool code { font: var(--mono-w) 12.500px var(--mono); background: var(--code); padding: 1.500px 5px; border-radius: 5px; }
 .tool { font-size: 13px; }
 .tool + .tool { margin-top: -9px; }
@@ -1000,6 +1002,7 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 #command-info .ci-pre { margin: 0; font: var(--mono-w) 12px/1.6 var(--mono); color: var(--fg); white-space: pre-wrap; user-select: text; }
 #command-info .ci-md { font-size: 12.5px; line-height: 1.55; color: var(--fg); user-select: text; }
 #command-info .ci-md > :first-child { margin-top: 0; }
+#command-info .ci-md :is(h1, h2, h3, h4, h5, h6) { margin: .9em 0 .3em; font-size: 13px; }
 #command-info .ci-md table { font-size: 12px; }
 #command-info .ci-md th, #command-info .ci-md td { padding: 4px 10px; }
 /* what fills the context (Claude Code's breakdown): a split bar and its legend */

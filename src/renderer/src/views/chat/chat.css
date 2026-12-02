@@ -1,24 +1,56 @@
 /* Chat view: only what the mockup stylesheet (skein.css) does not already cover. */
 .send:disabled { opacity: .3; cursor: default; }
 .send:disabled:hover { opacity: .3; }
-.prose h3, .prose h4, .prose h5 { margin: .8em 0 .4em; font-size: 14px; font-weight: 600; }
-.prose ul, .prose ol { margin: 0 0 .6em; padding-left: 1.4em; }
-.prose li + li { margin-top: .2em; }
-.prose blockquote { margin: 0 0 .6em; padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--fg-2); }
-.prose pre.code { margin: 0 0 .6em; white-space: pre; overflow-x: auto; }
-.prose a { color: var(--blue); text-decoration: none; cursor: pointer; }
+/* Replies' Markdown (markdown.tsx): a heading scale with room above each heading, a line between paragraphs, half
+   of one between list items (Cursor, Codex) */
+.prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { margin: 1.3em 0 .45em; font-weight: 600; line-height: 1.35; }
+.prose h1 { font-size: 20px; letter-spacing: -.01em; }
+.prose h2 { font-size: 17px; }
+.prose h3 { font-size: 15px; }
+.prose h4, .prose h5, .prose h6 { font-size: 14px; }
+.prose > :first-child { margin-top: 0; }
+.prose ul, .prose ol { margin: 0 0 .75em; padding-left: 1.5em; }
+.prose li + li { margin-top: .3em; }
+.prose li::marker { color: var(--fg-3); }
+.prose li > p { margin: 0; }
+.prose li > p + p, .prose li > ul, .prose li > ol, .prose li > .cblk, .prose li > blockquote { margin-top: .3em; margin-bottom: 0; }
+/* a task: its box where the bullet would be */
+.prose li.task { position: relative; list-style: none; }
+.prose .tbox { position: absolute; left: -1.5em; top: calc(.825em - 7px); width: 14px; height: 14px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 4px; }
+.prose .tbox svg.i { width: 12px; height: 12px; stroke-width: 2; }
+.prose blockquote { margin: 0 0 .75em; padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--fg-2); }
+.prose blockquote > :last-child, .prose blockquote > p:last-child { margin-bottom: 0; }
+.prose blockquote blockquote { margin-top: .3em; }
+.prose hr { margin: 1.25em 0; border: 0; border-top: 1px solid var(--line); }
+.prose s { color: var(--fg-3); }
+.prose a { color: var(--link); text-decoration: none; cursor: pointer; }
+.prose a.f svg.fi { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .prose a:hover { text-decoration: underline; }
-/* tables: the reply's width, scrolling sideways when wider; hairlines and a header in the design tokens */
-.prose .tbl { margin: 0 0 .6em; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
-.prose table { border-collapse: collapse; font-size: 13px; line-height: 1.5; min-width: 100%; }
-.prose th, .prose td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.prose th { font-weight: 600; color: var(--fg); background: var(--bg-2); white-space: nowrap; }
+/* a file named in code: plain code until the pointer finds it */
+.prose code.flink { color: inherit; }
+.prose code.flink:hover { color: var(--blue); }
+/* tables: the reply's width, scrolling sideways when wider; a grid of hairlines in a rounded box (Cursor) */
+.prose .tbl { margin: .2em 0 .9em; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.prose table { border-collapse: collapse; font-size: 13.5px; line-height: 1.5; min-width: 100%; }
+.prose th, .prose td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.prose th { font-weight: 600; color: var(--fg); white-space: nowrap; }
 .prose tbody tr:last-child td { border-bottom: 0; }
 .prose td + td, .prose th + th { border-left: 1px solid var(--line); }
+/* a code block: its language and a copy button on top (Codex), the code coloured as in a diff */
+.prose .cblk { position: relative; margin: .2em 0 .9em; background: var(--bg-2); border-radius: 10px; }
+.cblk .cb-head { display: flex; align-items: center; height: 32px; padding: 0 4px 0 12px; color: var(--fg-3); font-size: 12px; user-select: none; }
+.cblk .cb-head[data-lang]::before { content: attr(data-lang); }
+.cblk .cb-head .ib { margin-left: auto; }
+.cblk.bare .cb-head { position: absolute; top: 2px; right: 0; }
+.cblk.bare .cb-head .ib { opacity: 0; transition: opacity var(--ease); }
+.cblk.bare:hover .cb-head .ib, .cblk .cb-head .ib:focus-visible { opacity: 1; }
+.prose .cblk pre.code { margin: 0; padding: 0 12px 10px; background: none; color: var(--fg); white-space: pre; overflow-x: auto; }
+.prose .cblk.bare pre.code { padding-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .cblk .cb-head .ib { transition: none; } }
 /* your message: the bubble's own size and spacing; the last block sits on the bubble's padding */
 .m-user .prose { font-size: inherit; line-height: inherit; }
 .m-user .prose > :last-child { margin-bottom: 0; }
-.m-user .prose pre.code { background: color-mix(in srgb, var(--bg) 35%, transparent); }
+.m-user .prose .cblk { background: color-mix(in srgb, var(--bg) 35%, transparent); }
 /* a long message: its first lines, fading out, and Show more under them (Codex) */
 .m-clip.shut { max-height: 280px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); }
 .m-more { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin: 4px 0 -4px; padding: 0 6px 0 0; border-radius: 6px; color: var(--fg-3); font-size: 13px; transition: color var(--ease); }
