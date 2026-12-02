@@ -14,6 +14,7 @@ import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { Workspace } from './Workspace';
 import { run } from './commands';
+import { leave } from './unsaved';
 import { restoreEdge, TREE_EDGE } from '../ui/resize';
 
 function applyTheme() {
@@ -87,7 +88,7 @@ export async function boot() {
       if (before && was !== e.thread.status) { notifyStatus(thread(e.thread.id) ?? e.thread); }
     }
     if (e.type === 'thread.status') { const t = S.threads.find(x => x.id === e.id); if (t && t.status !== e.status) { const was = t.status; update(() => { t.status = e.status; }); if (was === 'running' && e.status === 'idle') turnEnded(t.id); notifyStatus(t); } }
-    if (e.type === 'menu') { if (e.command.startsWith('open:')) import('../state/actions').then(A => A.openThread(e.command.slice(5))); else run(e.command); }
+    if (e.type === 'menu') { if (e.command === 'leave') leave(); else if (e.command.startsWith('open:')) import('../state/actions').then(A => A.openThread(e.command.slice(5))); else run(e.command); }
   });
   watchAuth();
   // back to the window: the thread in front of you is read

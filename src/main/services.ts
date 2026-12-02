@@ -49,6 +49,10 @@ export interface ShellHooks {
   notify(title: string, body: string, thread?: string): void;
   /** The keys Skein keeps while a Browser tab's page has focus (main's before-input-event reads them). */
   browserKeys?(keys: string[]): void;
+  /** How many open files have unsaved text (closing the window asks first while any do). */
+  unsaved(n: number): void;
+  /** Go on with the close or quit the unsaved prompt held back. */
+  leave(): void;
 }
 
 export function createServices(store: Store, shell: ShellHooks, harnesses: Harnesses = unimplemented) {
@@ -188,6 +192,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       reveal: async p => shell.reveal(files.expandLocal(p)),
       openPath: async p => { const err = await shell.openPath(files.expandLocal(p)); if (err) throw new Error(err); },
       notify: async (title, body, thread) => shell.notify(title, body, thread),
+      unsaved: n => shell.unsaved(n),
+      leave: async () => shell.leave(),
     },
     machines: {
       list: async () => machines.all(),

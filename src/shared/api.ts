@@ -139,6 +139,11 @@ export interface SkeinApi {
     /** Open a file on this computer in the system's default app (~ allowed); rejects with why it could not. */
     openPath(path: string): Promise<void>;
     notify(title: string, body: string, thread?: string): Promise<void>;
+    /** How many open files have unsaved text: while any do, closing the window or quitting first asks the renderer
+     *  (a `menu` event with command `leave`). */
+    unsaved(n: number): void;
+    /** The renderer answered the close prompt: close the window, or quit if that is what was asked. */
+    leave(): Promise<void>;
   };
   machines: {
     list(): Promise<Machine[]>;
@@ -292,9 +297,9 @@ export type SkeinEvent =
 /** What the preload exposes on window.skein. pty.write / resize / kill are fire-and-forget (ipc send). */
 export type SkeinBridge = SkeinApi & { on(fn: (e: SkeinEvent) => void): () => void; setTheme(dark: boolean): void };
 
-export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow']);
+export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow', 'app.unsaved']);
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
-  app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify'],
+  app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
   fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find', 'copyFile'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],

@@ -126,6 +126,7 @@ export const fakeApi: SkeinBridge = {
     openPath: async p => { (window as unknown as { __opened?: string[] }).__opened = [...((window as unknown as { __opened?: string[] }).__opened || []), p]; },
     reveal: async p => { (window as unknown as { __revealed?: string[] }).__revealed = [...((window as unknown as { __revealed?: string[] }).__revealed || []), p]; },
     openExternal: async url => { (window as unknown as { __external?: string[] }).__external = [...((window as unknown as { __external?: string[] }).__external || []), url]; }, notify: async () => {},
+    unsaved: n => { (window as unknown as { __unsaved?: number }).__unsaved = n; }, leave: async () => { (window as unknown as { __left?: number }).__left = ((window as unknown as { __left?: number }).__left || 0) + 1; },
   },
   machines: {
     list: async () => machines, add: async (name, ssh) => { const m: Machine = { id: name, name, ssh, link: 'down', has: [] }; machines.push(m); return m; },

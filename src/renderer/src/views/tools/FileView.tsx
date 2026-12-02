@@ -1,7 +1,7 @@
 // An open file, in the code editor (ui/editor/CodeEditor: CodeMirror with its Vim mode, the same everywhere code is
 // edited). It opens in NORMAL: motions, counts, v / V and y read it; i, a, o, x, d, p ... edit it in place, with
 // u / ctrl-r. / ? n N search through the shared search popup (ui/search.tsx). :w, ctrl-s / cmd-s or Save in the ⋯
-// menu writes it. Unsaved text stays with the file (closing the tab keeps it for this session) and is what Preview shows.
+// menu writes it. Unsaved text (buffers.ts) is what Preview shows; closing its last tab asks to save it (shell/unsaved.tsx).
 // Markdown opens as a live Preview: the same editor and the same Vim, with the Markdown drawn as it reads while you
 // edit it (ui/editor/markdown.ts); gp or the switch shows the plain source. Either way the file is the file's text.
 // The header has back / forward (ctrl-o / ctrl-i, through the jump list), the path (each folder opens a list of
@@ -28,26 +28,18 @@ import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
 import { registerHooks } from './hooks';
 import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, wrapOn } from './fileactions';
+import { bufText, docs, dropBuf, fileKey, isDirty, saveKey, setBuf, tell, type Doc } from './buffers';
 import { diffLines, toHunks } from './linediff';
 import { linkTarget, slugger, type LinkTarget } from './mdlinks';
 import { fileNav, openFile, readText, splitClick, splitKey } from './open';
 import { ProjectTree, toggleDir, useLister, type TreeState } from './ProjectTree';
-import { ctxOf, join, refreshNow, useRepo, viewState } from './repo';
+import { ctxOf, join, useRepo, viewState } from './repo';
 import { nativeTarget, useSideTree, useSurface } from './surface';
 import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
 
 const resizeTree = dragEdge(TREE_EDGE);
 
-interface Doc { disk?: string; err?: string; binary?: boolean; gen: number; base?: string | null; baseGen?: number; loading?: boolean }
-/** Loaded files and unsaved text, by machine + folder + path. Unsaved text outlives the tab, for this session. */
-const docs = new Map<string, Doc>();
-const bufs = new Map<string, string>();
-/** An open file with edits not saved yet: its tab shows a dot after the name. */
-export function fileDirty(t: Tab): boolean {
-  const c = ctxOf(t), key = `${c.machine}\u0000${c.dir}\u0000${t.path || ''}`;
-  return bufs.has(key) && bufs.get(key) !== docs.get(key)?.disk;
-}
 /** `then`: what to do once the source editor is on screen (a key from the preview, a jump from search). */
 interface View { md: 'preview' | 'source'; tip?: string; diff?: boolean; tree: boolean; treeN?: boolean; ts: TreeState; find: string; opened: string; search: ReaderSearch; reader?: Searchable; then?: (ed: CodeEditorHandle) => void }
 
@@ -68,15 +60,15 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     return x;
   });
   const side = useSideTree(v);
-  const key = `${ctx.machine}\u0000${ctx.dir}\u0000${path}`;
-  const doc = docs.get(key) || { gen: -1 };
+  const key = fileKey(ctx.machine, ctx.dir, path);
+  const doc: Doc = docs.get(key) || { gen: -1 };
   const lang = langOf(path);
   const isMd = !!lang.md;
   const media = mediaKind(path);
   const ms = media ? mediaState(t.id, key) : null;
   const drawn = !!ms && (media !== 'svg' || ms.svg === 'preview');   // the image or PDF is on screen, not text
-  const text = bufs.get(key) ?? doc.disk ?? '';
-  const dirty = bufs.has(key) && bufs.get(key) !== doc.disk;
+  const text = bufText(key) ?? doc.disk ?? '';
+  const dirty = isDirty(key);
   const ed = useRef<CodeEditorHandle>(null);
   const body = useRef<HTMLDivElement>(null);
 
@@ -91,7 +83,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
       const was = next.disk;
       Object.assign(next, { loading: false, err: 'error' in r ? r.error : undefined, binary: 'binary' in r, disk: 'text' in r ? r.text : undefined });
       // the file changed on disk under unsaved text that matched it: nothing to keep
-      if (was != null && bufs.get(key) === was) bufs.delete(key);
+      if (was != null && bufText(key) === was) dropBuf(key);
+      tell();
       update();
     });
   }, [key, re.gen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -164,16 +157,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
 
   // ---------- actions ----------
   const save = async () => {
-    const now = bufs.get(key);
-    if (now == null || !dirty) { if (now != null) bufs.delete(key); toast('No changes to save'); return; }
-    try {
-      await api.fs.write(ctx.machine, join(ctx.dir, path), now);
-      const d = docs.get(key); if (d) d.disk = now;
-      bufs.delete(key);
-      toast(`Saved ${baseName(path)}`, { icon: 'check' });
-      void refreshNow(ctx.machine, ctx.dir);
-      update();
-    } catch (e) { toast(`Could not save: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }); }
+    if (!dirty) { dropBuf(key); toast('No changes to save'); return; }
+    await saveKey(key);
   };
   const histStep = (d: number) => {
     const i = nav.hi + d; if (i < 0 || i >= nav.hist.length) return false;
@@ -185,14 +170,14 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   useEffect(() => registerHooks(t.id, { back: () => histStep(-1), forward: () => histStep(1), save: () => { void save(); return true; } }));
   // the ⋯ menu (fileactions.tsx) asks this tab what it can do
   useEffect(() => registerFile(t.id, {
-    dirty: () => dirty, discard: () => { bufs.delete(key); update(); }, canDiff: () => doc.base != null, diff: () => !!v.diff,
+    dirty: () => dirty, discard: () => { dropBuf(key); update(); }, canDiff: () => doc.base != null, diff: () => !!v.diff,
     setDiff: on => { v.diff = on; if (on && isMd) v.md = 'source'; update(); },
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
     kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
   }));
   // a mouse selection is VISUAL with the Add to Chat bar (VIM-MODEL rule 10); it goes when VISUAL does
   const tsel = useToolSel(t, () => {});
-  const onEdit = (x: string) => { if (x === doc.disk) bufs.delete(key); else bufs.set(key, x); update(); };
+  const onEdit = (x: string) => { setBuf(key, x); update(); };
 
   // / ? n N: the shared reader search (ui/search.tsx) over the file's lines; matches are painted with `hit`
   if (!drawn) v.reader = {

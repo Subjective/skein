@@ -147,6 +147,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 
 ## Design decisions that are settled
 
+- **Unsaved files ask before closing** (2026-12-02, Josh: "like VS Code"): closing the last tab on a file with unsaved
+  text (its x, `:q`, a popup's x, `:only`, Close pane, closing a workspace) shows Save / Don't save / Cancel; files back
+  in the tab's history count. Another tab still showing the file closes without asking. Closing the window or quitting
+  is held back in main while the renderer reports unsaved files, and it asks about all of them. `shell/unsaved.tsx`,
+  buffers in `views/tools/buffers.ts`. Keys: h / l, enter, `s` save, `d` don't save, esc cancel.
 - **Images and PDFs in the file view** (2026-12-01): bytes over `fs.readBytes` (base64 over SSH, 50 MB cap). Images fit the
   pane and never upscale; no size or dimensions in the header (Josh). PDFs draw with pdf.js, not Chromium's viewer, so
   they take Skein's keys, look and search; pdf.js's data files ship via `scripts/pdfjs-assets.mjs`. A pinch zooms the DOM
