@@ -50,7 +50,7 @@ describe('Antigravity steps', () => {
   it('shows a command with its output, not agy’s header', () => {
     expect(commandOutput({ ...runCall, rawOutput: runOutput } as never)).toEqual({ out: '?? hello.txt', code: 0 });
     const [e] = callEvents({ ...runCall, status: 'completed', rawOutput: { output: 'Command exited with code 2.\n\nCommand output:\nnope\n', exit_code: 2 } } as never, CWD);
-    expect(e).toMatchObject({ t: 'tool', name: 'Shell', kind: 'command', arg: 'git status --short', out: 'nope', meta: 'exit 2', status: 'failed' });
+    expect(e).toMatchObject({ t: 'tool', name: 'Shell', kind: 'command', arg: 'git status --short', out: 'nope', meta: 'exit 2', exit: 2, status: 'failed', desc: 'Git status check' });
   });
   it('shows reads and other tools by what they do', () => {
     expect(callEvents({ toolCallId: 'r', name: 'read_file', kind: 'read', status: 'completed', rawInput: { Path: `${CWD}/src/a.ts` } } as never, CWD)[0]).toMatchObject({ name: 'Read', arg: 'src/a.ts', kind: 'read' });

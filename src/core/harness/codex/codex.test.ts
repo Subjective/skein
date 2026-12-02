@@ -70,7 +70,9 @@ describe('Codex history', () => {
 
   it('maps live items, skipping injected context', () => {
     expect(itemEvents({ type: 'userMessage', id: 'x', clientId: null, content: [{ type: 'text', text: '<environment_context>…', text_elements: [] }] } as never)).toEqual([]);
-    expect(itemEvents({ type: 'commandExecution', id: 'c', command: 'false', status: 'completed', exitCode: 1, durationMs: 20 } as never)[0]).toMatchObject({ status: 'failed', meta: 'exit 1 · 20ms' });
+    expect(itemEvents({ type: 'commandExecution', id: 'c', command: 'false', status: 'completed', exitCode: 1, durationMs: 20 } as never)[0]).toMatchObject({ status: 'failed', meta: 'exit 1 · 20ms', exit: 1, ms: 20 });
+    // a read keeps its time on its row, not in a command's box
+    expect(itemEvents({ type: 'commandExecution', id: 'r', command: 'cat a.ts', status: 'completed', exitCode: 0, durationMs: 5, commandActions: [{ type: 'read', command: 'cat a.ts', name: 'a.ts', path: 'a.ts' }] } as never)[0]).not.toHaveProperty('ms');
   });
 });
 

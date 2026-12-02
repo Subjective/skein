@@ -12,7 +12,7 @@ The code map and the decisions behind it. Keyboard rules are in [VIM-MODEL.md](V
 | `src/core/` | Node-only, no Electron: `store` (node:sqlite metadata), `machines` (local + SSH probe), `exec` (local spawn / system ssh with ControlMaster), `pty` (node-pty), `discover` (sessions the harnesses list), `threads`, `files`, `git`, `images` (inbox), `forward` (ssh port forwards for Browser tabs), `chat` (the seam for the chat drivers) |
 | `src/renderer/src/input/` | The input layer: `keys` (one key name form), `platform` (per-OS keys, `kb()`), `keymap` (commands, default bindings, vimrc), `dispatcher` (the single keydown handler), `vimtext` (the Vim engine for fields), `surfaces` (who owns the keyboard), `readerkeys` (counts and search matching every reader shares, pure), `register` (the one unnamed register, clipboard fallback) |
 | `src/renderer/src/state/` | `store` (one mutable state + version), `layout` (pane tree, pure), `actions` (what commands do) |
-| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs, the queue's edit row), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
+| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
 | `src/renderer/src/shell/` | App frame: Sidebar, Workspace (panes, tabs, popups), StatusBar, Launcher (new tab), overlays (palette, : line, settings, keyboard sheet), commands |
 | `src/renderer/src/views/` | `terminal/` (xterm.js with WebGL and image addons, scrollback reader, image paste, Claude handoff), `chat/`, `tools/` |
 | `build/`, `resources/icon.png` | The app icon (the drawn knot). electron-builder reads `build/icon.png` (macOS) and `build/icon.ico` (Windows); the window uses `resources/icon.png` on Windows and Linux. `build/icon-source/` holds the SVG sources: the full icon and the one-color knot, large and small (16 to 32px), as layers for Icon Composer. |
@@ -36,7 +36,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   composer, the edit box included (`CodeField`). The dispatcher keeps priority; the editor reads every other key from
   the DOM event (a surface may answer `'native'`), so IME, keyboard layouts and Vim's own insert-mode keys work as
   CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
-  `vimtext` / `VimField` remain for the small fields (menu search, the queue's edit row, dialogs, the vimrc editor).
+  `vimtext` / `VimField` remain for the small fields (menu search, dialogs, the vimrc editor).
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.
@@ -290,6 +290,15 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
   the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
   a restart. agy has no such thing.
+- **Shell commands in the chat** (owner, 2026-12-01): a command's row reads as its harness's summary of it (Claude
+  Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
+  Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,
+  past six lines faded, with Show more over the fade as on a long message), a hairline, what it printed (the end kept in view while it runs), and bottom right
+  the time it has run with a small spinner in the place the grey tick takes when it ends (so the time stays put), or a red Exit N. Each part has its own copy button on hover or the row
+  cursor. Codex gives a command's duration and exit code; Claude Code's are from the transcript times and the
+  "Exit code N" its failed results begin with. Claude Code sends a running command's output only when it ends (the
+  SDK reports elapsed seconds), so its box shows the timer until then. A background command's row stays one line
+  (its output is in Background processes, whose rows show the summary and whose Output popup shows the command).
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
   and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader

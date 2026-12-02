@@ -17,7 +17,7 @@ async function openChat(p, title = 'Tidy PowerShell profile', start = true) {
   await p.keyboard.insertText('Start the dev server in the background'); await p.keyboard.press('Enter');
   await tray(p).waitFor();
   await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
 }
 const cur = p => p.evaluate(() => {
   const t = document.querySelector('.pane.focus .bgtray'); if (!t) return null;

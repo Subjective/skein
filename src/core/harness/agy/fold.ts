@@ -53,9 +53,10 @@ export function callEvents(c: ToolCall, cwd?: string): ThreadEvent[] {
   if (c.kind === 'execute') {
     const { out, code } = commandOutput(c);
     const failed = code != null && code !== 0;
-    return step('command', 'Shell', str(i.CommandLine) ?? str(i.command) ?? c.title ?? '', {
-      ...(out ? { out } : {}), ...(failed ? { meta: `exit ${code}`, status: status === 'done' ? 'failed' : status } : {}),
-    });
+    const desc = str(i.toolSummary)?.trim();
+    // the whole command (the row wraps it), and agy's own summary of it
+    return [{ t: 'tool', id: c.toolCallId, name: 'Shell', arg: str(i.CommandLine) ?? str(i.command) ?? c.title ?? '', status: failed && status === 'done' ? 'failed' : status, kind: 'command',
+      ...(desc ? { desc } : {}), ...(out ? { out } : {}), ...(code != null ? { exit: code } : {}), ...(failed ? { meta: `exit ${code}` } : {}) }];
   }
   if (c.kind === 'read') {
     const p = pathOf(c);

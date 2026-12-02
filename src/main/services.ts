@@ -294,7 +294,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       follow: (id, on) => follows.follow(id, on),
       steerQueued: (id, q) => driver(id).steerQueued(q),
       dropQueued: (id, q) => driver(id).dropQueued(q),
-      editQueued: (id, q, text) => driver(id).editQueued(q, text),
+      editQueued: (id, q, text, images) => driver(id).editQueued(q, text, images),
       orderQueue: (id, ids) => driver(id).orderQueue(ids),
       resumeQueue: id => driver(id).resumeQueue(),
       holdQueued: (id, q) => driver(id).holdQueued(q),

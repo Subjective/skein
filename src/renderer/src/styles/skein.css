@@ -1078,11 +1078,8 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .qact .ib { width: 24px; height: 24px; border-radius: 6px; }
 .qact .ib svg.i { width: 14px; height: 14px; }
 .qtray.kb .qact .rng { outline: 2px solid var(--fg-3); outline-offset: 0; color: var(--fg); }
-.qrow.editing { padding-top: 4px; padding-bottom: 4px; align-items: flex-start; background: var(--active); }
-.qrow.editing .qic { margin-top: 6px; }
-.qedit { flex: 1; min-width: 0; }
-.qedit textarea { width: 100%; min-height: 26px; max-height: 120px; padding: 3px 0; background: none; border: 0; outline: 0; resize: none; color: var(--fg); font: 13.500px/1.500 var(--sans); }
-.qrow.editing .qact { margin-top: 1px; }
+.qrow.editing, .qtray.kb .qrow.editing { background: var(--active); }
+.qrow.editing .qic { color: var(--fg-2); }
 .mirror, .link-note { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 14px; border: 1px solid var(--comp-line); border-radius: 22px; background: var(--comp); color: var(--fg-2); font-size: 13px; animation: fadeUp .18s ease; }
 .mirror svg.i { color: var(--fg-3); }
 .mirror .btn.sm { margin-left: 0; }
@@ -1348,7 +1345,7 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 #task-output .ci-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px; }
 #task-output .ci-h .spin { width: 12px; height: 12px; }
 #task-output .ci-h svg.i { width: 14px; height: 14px; }
-#task-output .to-cmd { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12.5px var(--mono); }
+#task-output .to-cmd { flex: 1; min-width: 0; max-height: calc(1.5em * 3 + 4px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 2px; font: var(--mono-w) 12.5px/1.5 var(--mono); }   /* the whole command, up to three lines */
 #task-output .to-meta { flex: none; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 #task-output .to-note { color: var(--fg-4); }
 #task-output .to-out { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 12px 12px; font: var(--mono-w) 12px/1.55 var(--mono); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; user-select: text; }

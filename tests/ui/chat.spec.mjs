@@ -41,10 +41,10 @@ await test('send: message, streamed reply, worked row; empty send is disabled', 
   assert.equal(await composer(p).inputValue(), '');
   await p.locator('.pane.focus .live').waitFor();
   await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
 });
 
-await test('send: the Working line counts from the send, not from when the chat opened or the last turn began', async p => {
+await test('send: the Thinking line counts from the send, not from when the chat opened or the last turn began', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await settle(p, 3500);   // the chat has been open a while: the old timer started here, so it showed 3s at once
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
@@ -52,6 +52,15 @@ await test('send: the Working line counts from the send, not from when the chat 
   await t.waitFor();
   assert.equal(await t.textContent(), '0s');
   await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 });
+});
+
+await test('turn: a running turn\'s header counts how long it has worked', async p => {
+  await openChat(p, 'Refactor queue worker');
+  const h = p.locator('.pane.focus .tool.turn > summary .v').last();
+  await h.waitFor();
+  assert.match(await h.textContent(), /^Working for \d+s$/);
+  assert.equal(await h.evaluate(e => e.classList.contains('shine')), true, 'shimmers');
+  assert.equal(await p.locator('.pane.focus .live').count(), 0, 'no status line below: the header says it');
 });
 
 await test('/ menu: lists commands, filters, picks one in place', async p => {
@@ -232,15 +241,15 @@ await test('reader: j and k near the edge of the screen go one line at a time, n
   for (let i = 0; i < 40; i++) { await p.keyboard.press('k'); const c = await cursorAt(p); assert.ok(c?.on, `k ${i + 1}: the cursor is on screen`); seen.add(c.msg); }
   for (let n = 70; n >= 59; n--) assert.ok(seen.has(`Backlog item ${n}: what is left?`), `k reached your message ${n}`);
 });
-await test('reader: a cursor on a running turn\'s Working line stays drawn when the turn\'s work replaces it', async p => {
+await test('reader: a cursor on a running turn\'s Thinking line stays drawn when the turn\'s work replaces it', async p => {
   await openChat(p, 'Profile slow orders query');
-  // "slowly" holds the Working line for 4s, not 500ms, so a loaded runner can still put the cursor on it
+  // "slowly" holds the Thinking line for 4s, not 500ms, so a loaded runner can still put the cursor on it
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
   // a click, not k from the composer: k goes back to where the reader was left while that is on screen
-  await p.locator('.pane.focus .live span', { hasText: 'Working' }).click(); await settle(p, 50);
+  await p.locator('.pane.focus .live .shine').click(); await settle(p, 50);
   assert.equal(await mode(p), 'NORMAL');
-  assert.equal(await p.evaluate(() => [...CSS.highlights.get('vcur')][0].startContainer.parentElement.closest('.live') != null), true, 'on the Working line');
-  // the work (a Read row, then the streamed reply) takes the Working line's place
+  assert.equal(await p.evaluate(() => [...CSS.highlights.get('vcur')][0].startContainer.parentElement.closest('.live') != null), true, 'on the Thinking line');
+  // the work (a Read row, then the streamed reply) takes the Thinking line's place
   await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 }); await settle(p, 200);
   const c = await cursorAt(p);
   assert.ok(c?.on, `the cursor is still drawn on screen (${JSON.stringify(c)})`);
@@ -426,7 +435,7 @@ await test('a long message: the reader moving below its fold opens it, so the cu
 
 await test('a long message: k from Show more goes to its last line above the fade and leaves it shut', async p => {
   await sendLong(p);
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await settle(p, 300);
   const u = () => p.evaluate(() => {
     const m = [...document.querySelectorAll('.pane.focus .m-user')].pop(), clip = m.querySelector('.m-clip').getBoundingClientRect();
@@ -507,7 +516,7 @@ await test('edit from the reader and a double-click: the cursor lands on the sam
   await composer(p).press('Enter');
   const mine = p.locator('.pane.focus .m-user', { hasText: 'Intro line' });
   await mine.waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await composer(p).press('Escape');
   await p.keyboard.press('['); await p.keyboard.press('['); await settle(p);
   await p.keyboard.press('j'); await p.keyboard.press('0'); await settle(p);
@@ -994,7 +1003,7 @@ await test('images: j from Show less of a tall message goes on to the reply belo
   await p.locator('.pane.focus .atts .att img').waitFor();
   await composer(p).press('Enter');
   await p.locator('.pane.focus .m-user .m-more').last().waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await settle(p, 400);
   // where the cursor is: a row of your last message, or below it (the reply), or in it
   const cur = () => p.evaluate(() => {
@@ -1545,10 +1554,10 @@ await test('a new thread starts on the model and effort last picked', async p =>
   await p.waitForFunction(() => document.querySelector('.menu.model .eff .eh b')?.textContent === 'High');
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
-  assert.equal(await text(tc), 'GPT-6.2 Astra High');
+  await chipReads(tc, 'GPT-6.2 Astra High');   // the pick lands as a thread push after the menu closes
   await p.locator('#side').getByText('New thread').first().click();
   await chip().waitFor();
-  assert.equal(await text(chip()), 'GPT-6.2 Astra High', 'a new thread starts on it');
+  await chipReads(chip(), 'GPT-6.2 Astra High', 'a new thread starts on it');
   assert.equal(await text(p.locator('.pane.focus .newp .chip[title="Permissions"]:visible')), 'Approve for me', 'in Codex\'s auto mode');
 });
 
@@ -2771,7 +2780,7 @@ await test('reader: ctrl-d / ctrl-u cross a picture taller than the window and a
     await p.locator('.pane.focus .comp input[type=file]').setInputFiles({ name: 'tall.png', mimeType: 'image/png', buffer: await pngOf(260, h) });
     await p.locator('.pane.focus .atts .att img').waitFor();
     await composer(p).fill(LONG); await composer(p).press('Enter');
-    await settle(p, 700); await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));   // the reply has ended
+    await settle(p, 700); await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));   // the reply has ended
   }
   await p.locator('.pane.focus .m-user .m-more').nth(1).click();   // one long message open, all of it
   await settle(p, 400);
@@ -2782,12 +2791,13 @@ await test('reader: ctrl-d / ctrl-u cross a picture taller than the window and a
 }, { viewport: { width: 1280, height: 400 } });
 
 await test('reader: a cursor on the running turn\'s timer stays drawn as the timer ticks', async p => {
-  await openChat(p, 'Refactor queue worker');
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');   // holds the Thinking line for 4s
   await p.locator('.pane.focus .live .dim').click(); await settle(p);
   assert.equal(await mode(p), 'NORMAL');
   const cur = () => p.evaluate(() => { const h = CSS.highlights.get('vcur')?.values().next().value; return h ? { text: h.startContainer.data, on: !h.collapsed && h.startContainer.parentElement.matches('.live .dim') } : null; });
   const seen = new Set();
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 10; i++) {
     const c = await cur();
     assert.ok(c?.on, `the cursor is drawn on the timer (${JSON.stringify(c)})`);
     seen.add(c.text); await settle(p, 200);
@@ -2803,7 +2813,7 @@ async function linksReply(p) {
   await composer(p).fill('Show me the links');
   await composer(p).press('Enter');
   await p.waitForFunction(n => [...document.querySelectorAll('.pane.focus .m-asst a.clink')].filter(a => a.textContent.includes('an odd one')).length > n, had);
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await p.evaluate(() => { window.__external = []; window.__opened = []; });
 }
 /** The link in the newest reply (linksReply may have run twice). */
@@ -2921,4 +2931,106 @@ await test('/new (Codex) and /clear (Claude) start a fresh thread with the same 
     assert.equal(made.perm, from.perm);
     await p.waitForFunction(() => document.querySelector('.pane.focus .chat') && !document.querySelector('.pane.focus .m-user'));
   }
+});
+
+// ---- shell commands: the summary on the row; open, the whole command over its output, and how it ended ----
+const cxRow = (p, text) => p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: text }) }).first();
+const openTurns = p => p.evaluate(() => document.querySelectorAll('.pane.focus details.turn, .pane.focus details.run').forEach(d => { d.open = true; }));
+
+await test('command: the row reads as its summary; open, the box has the command, the output and a grey tick with its time', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Fix session-restore race'); await openTurns(p);
+  const row = cxRow(p, 'Run the sessions tests');
+  await row.waitFor({ state: 'attached' });
+  assert.equal((await row.locator(':scope > summary').innerText()).trim(), 'Run the sessions tests', 'no "Ran", no command on the row');
+  assert.equal(await row.evaluate(d => d.open), false, 'shut until opened');
+  await row.locator(':scope > summary').click(); await row.locator('.cx-cmd code').waitFor(); await settle(p, 250);
+  assert.equal(await row.locator('.cx-cmd code').innerText(), '$ pnpm test sessions');
+  assert.match(await row.locator('.cx-out').innerText(), /21 passed/);
+  assert.equal((await row.locator('.cx-end').innerText()).trim(), '4.2s');
+  assert.equal(await row.locator('.cx-end svg').count(), 1, 'and a tick');
+  // each part's copy shows on hover, and copies only that part
+  const cmdCopy = row.getByRole('button', { name: 'Copy command' }), outCopy = row.getByRole('button', { name: 'Copy output' });
+  await p.mouse.move(0, 0);
+  assert.equal(await cmdCopy.evaluate(b => getComputedStyle(b).opacity), '0');
+  await row.locator('.cx-cmd').hover(); await settle(p, 250);
+  assert.equal(await cmdCopy.evaluate(b => getComputedStyle(b).opacity), '1');
+  assert.equal(await outCopy.evaluate(b => getComputedStyle(b).opacity), '0', 'not the output\'s');
+  await cmdCopy.click();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'pnpm test sessions');
+  await row.locator('.cx-ob').hover(); await settle(p, 250);
+  await outCopy.click();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^ PASS {2}sessions\/store/);
+});
+
+await test('command: on the reader cursor its copy buttons show; y copies the command, Y the output', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Fix session-restore race'); await openTurns(p);
+  const row = cxRow(p, 'Run the sessions tests');
+  await settle(p, 300);   // the turns just opened: let them finish growing before clicking a row inside
+  await row.locator(':scope > summary').click(); await settle(p, 300);
+  await composer(p).click(); await composer(p).press('Escape'); await keys(p, 'k');
+  for (let i = 0; i < 40 && !(await row.locator(':scope > summary.rowcur').count()); i++) await keys(p, 'k');
+  assert.equal(await row.locator(':scope > summary.rowcur').count(), 1, 'the cursor is on the row');
+  await p.mouse.move(0, 0); await settle(p, 250);
+  assert.equal(await row.getByRole('button', { name: 'Copy command' }).evaluate(b => getComputedStyle(b).opacity), '1');
+  assert.equal(await row.getByRole('button', { name: 'Copy output' }).evaluate(b => getComputedStyle(b).opacity), '1');
+  await keys(p, 'y');
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'pnpm test sessions');
+  await keys(p, 'Shift+Y');
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /21 passed/);
+  assert.equal(await row.evaluate(d => d.open), true, 'copying leaves it open');
+});
+
+await test('command: with no summary (Codex) the row is Ran and the command; a failure shows its exit code', async p => {
+  await openChat(p, 'Bump lockfile to fix CI'); await openTurns(p);
+  const row = p.locator('.pane.focus details.cx').first();
+  await row.waitFor();
+  assert.match((await row.locator(':scope > summary').innerText()).replace(/\s+/g, ' '), /^Ran pnpm install --lockfile-only Exit 1$/);
+  await row.locator(':scope > summary').click(); await row.locator('.cx-end').waitFor(); await settle(p, 250);
+  assert.equal(await row.locator(':scope > summary .cx-shut').isVisible(), false, 'open, the box says how it ended instead');
+  assert.equal((await row.locator('.cx-end').innerText()).trim(), 'Exit 1 · 3.4s');
+  assert.equal(await row.locator('.cx-end svg').count(), 0, 'no tick');
+  assert.notEqual(await row.locator('.cx-end').evaluate(el => getComputedStyle(el).color), await p.locator('.pane.focus .thread').evaluate(el => getComputedStyle(el).color), 'in red');
+});
+
+await test('command: a long command shows its first lines with Show more over the fade; l / h on the row show and hide the rest', async p => {
+  // (Show more sits on the fade, so the shut box is no taller than six lines and the button)
+  await openChat(p, 'Migrate ETL config to TOML'); await openTurns(p);
+  const row = cxRow(p, 'Check every INI key');
+  await row.locator(':scope > summary').click();
+  const code = row.locator('.cx-cmd code'), more = row.locator('.cx-more');
+  await more.waitFor();
+  const h = () => code.evaluate(el => el.clientHeight);
+  const shut = await h();
+  assert.ok(await code.evaluate(el => el.scrollHeight > el.clientHeight + 10), 'cut short');
+  await more.click();
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  assert.ok(await h() > shut + 20, 'the whole command');
+  await more.click();
+  assert.equal(await h(), shut);
+  // the keyboard: on the row, l shows all, h hides it again, h once more shuts the row
+  await p.locator('.pane.focus .mirror').waitFor();
+  await keys(p, 'Escape');
+  await p.locator('.pane.focus .thread').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await keys(p, 'G');
+  for (let i = 0; i < 40 && !(await row.locator(':scope > summary.rowcur').count()); i++) await keys(p, 'k');
+  assert.equal(await row.locator(':scope > summary.rowcur').count(), 1, 'the cursor is on the row');
+  await keys(p, 'l'); assert.equal(await more.getAttribute('aria-expanded'), 'true', 'l shows all');
+  await keys(p, 'h'); assert.equal(await more.getAttribute('aria-expanded'), 'false', 'h hides the rest');
+  await keys(p, 'h'); assert.equal(await row.evaluate(d => d.open), false, 'then shuts the row');
+});
+
+await test('command: a running one stays shut, opens like any row, and its box shows its output so far, the time it has run and a spinner where the tick lands', async p => {
+  await openChat(p, 'Refactor queue worker'); await openTurns(p);
+  const row = p.locator('.pane.focus details.cx').last();
+  await row.waitFor({ state: 'attached' });
+  assert.equal(await row.locator(':scope > summary .spin').count(), 1, 'running');
+  assert.equal(await row.evaluate(d => d.open), false, 'not opened for you');
+  await row.locator(':scope > summary').click(); await row.locator('.cx-out').waitFor(); await settle(p, 250);
+  assert.match(await row.locator('.cx-out').innerText(), /test_worker\.py/);
+  const t0 = (await row.locator('.cx-end').innerText()).trim();
+  assert.match(t0, /^\d+s$/, 'its time, no tick');
+  assert.equal(await row.locator('.cx-end .spin').count(), 1, 'a spinner where the tick will land, so the time won\'t move');
+  await p.waitForFunction(was => [...document.querySelectorAll('.pane.focus details.cx')].pop().querySelector('.cx-end').textContent.trim() !== was, t0, { timeout: 3000 });
 });

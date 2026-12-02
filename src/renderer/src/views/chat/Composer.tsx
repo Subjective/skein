@@ -62,6 +62,8 @@ export interface ComposerProps {
   startMode?: 'INSERT' | 'NORMAL';
   className?: string;
   /** A thread not started yet (the launcher): `thread` is a stand-in, the pickers offer every harness and report here. */
+  /** Its text is a queued message being edited: send saves it (a check mark), and the draft isn't kept for the tab. */
+  editing?: boolean;
   fresh?: { onSettings(patch: { harness?: Harness; model?: string; effort?: string; perm?: string }, ultra?: boolean): void };
 }
 
@@ -92,7 +94,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const next = { ...props.current.draft, ...d };
     if (d.text !== undefined) next.quotes = syncQuotes(next);
     props.current.onDraft(next);
-    if (props.current.persist && d.text !== undefined) saveDraft(props.current.persist, next.text, next.quotes);
+    if (props.current.persist && !props.current.editing && d.text !== undefined) saveDraft(props.current.persist, next.text, next.quotes);
   };
 
   // ---- / and @ ----
@@ -329,6 +331,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (open && k === 'enter' && !items.length) setPop(null);   // the @ list still loading: nothing to pick, enter sends
     else if (open && menu.current && ['up', 'down', 'ctrl-n', 'ctrl-p', 'ctrl-j', 'ctrl-k', 'tab', 'shift-tab', 'enter'].includes(k)) return menu.current.key(k === 'tab' || k === 'shift-tab' ? 'enter' : k, { key: '', code: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === true;
     if (open && k === 'esc') { setPop(null); return false; }   // the field goes to NORMAL too
+    if (k === 'esc' && mode === 'NORMAL' && props.current.editing) { props.current.onLeave?.(); return true; }   // ends the edit, not the turn
     if (k === 'esc' && mode === 'NORMAL' && escStop()) return true;
     if (!open && (k === 'mod-enter' || k === 'ctrl-enter' || k === 'cmd-enter')) { if (!ourCommand()) props.current.onSend(true); return true; }
     if (mode === 'NORMAL' && props.current.onNormalKey?.(k)) return true;
@@ -425,7 +428,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             <span className={cx('ring', fill(ctx))} style={{ ['--p' as string]: ctx }} />
           </button>
         )}
-        <SendButton stop={p.running && !hasText} armed={armed} play={!p.running && !hasText && p.canContinue} disabled={!p.running && !hasText && !p.canContinue} onClick={() => { if (armed) { disarm(false); p.onStop?.(); return; } if (p.running && !hasText) p.onStop?.(); else p.onSend(); }} />
+        {p.editing
+          ? <SendButton save disabled={!hasText} onClick={() => p.onSend()} />
+          : <SendButton stop={p.running && !hasText} armed={armed} play={!p.running && !hasText && p.canContinue} disabled={!p.running && !hasText && !p.canContinue} onClick={() => { if (armed) { disarm(false); p.onStop?.(); return; } if (p.running && !hasText) p.onStop?.(); else p.onSend(); }} />}
       </div>
       {hot && createPortal(<button ref={tokx} type="button" className="tokx" title="Remove" aria-label="Remove quote" style={{ left: hot.right - 4, top: hot.top - 9 }}
         onMouseDown={e => { e.preventDefault(); e.stopPropagation(); dropQuote(hot.i); }}><Icon name="x" /></button>, document.body)}

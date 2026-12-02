@@ -77,7 +77,10 @@ export function itemEvents(item: ThreadItem): ThreadEvent[] {
     case 'commandExecution': {
       const ok = item.exitCode == null || item.exitCode === 0;
       const meta = [item.exitCode != null && item.exitCode !== 0 ? `exit ${item.exitCode}` : '', dur(item.durationMs) ?? ''].filter(Boolean).join(' · ');
-      return [{ ...commandStep(item), id: item.id, ...(item.aggregatedOutput ? { out: clip(item.aggregatedOutput) } : {}), status: item.status === 'declined' ? 'failed' : st(item.status, ok), ...(meta ? { meta } : {}) }];
+      const step = commandStep(item), cmd = step.kind === 'command';
+      // a command's box says how it ended (ms, exit); a read or search keeps its time on its row
+      const end = cmd ? { ...(item.durationMs != null ? { ms: item.durationMs } : {}), ...(item.exitCode != null ? { exit: item.exitCode } : {}) } : {};
+      return [{ ...step, id: item.id, ...(item.aggregatedOutput ? { out: clip(item.aggregatedOutput) } : {}), status: item.status === 'declined' ? 'failed' : st(item.status, ok), ...(meta ? { meta } : {}), ...end }];
     }
     case 'fileChange': {
       const status = item.status === 'declined' ? 'failed' : st(item.status);

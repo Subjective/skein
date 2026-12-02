@@ -28,7 +28,8 @@ const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id:
 /** A message you send has its time, as the drivers stamp it. */
 const sent = (m: { text: string; images?: string[] }): ThreadEvent => ({ ...user(m.text, m.images), at: Date.now() } as ThreadEvent);
 const text = (s: string): ThreadEvent => ({ t: 'text', id: id(), text: s });
-const tool = (name: string, arg: string, x: { out?: string; meta?: string; status?: 'running' | 'done' | 'failed' } = {}): ThreadEvent => ({ t: 'tool', id: id(), name, arg, status: 'done', ...x });
+type ToolX = Partial<Pick<Extract<ThreadEvent, { t: 'tool' }>, 'out' | 'meta' | 'status' | 'desc' | 'at' | 'ms' | 'exit'>>;
+const tool = (name: string, arg: string, x: ToolX = {}): ThreadEvent => ({ t: 'tool', id: id(), name, arg, status: 'done', ...x });
 
 export const histories: Record<string, ThreadEvent[]> = {
   t1: [
@@ -42,7 +43,7 @@ export const histories: Record<string, ThreadEvent[]> = {
     { t: 'todo', id: id(), items: [{ text: 'Reproduce the race', done: true }, { text: 'Take the lock before the read', done: true }, { text: 'Add a regression test', done: false }, { text: 'Run the full suite', done: false }] },
     { t: 'worked', id: id(), ms: 130_000 },
     user('Add a regression test too.'),
-    tool('Bash', 'pnpm test sessions', { out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
+    tool('Bash', 'pnpm test sessions', { desc: 'Run the sessions tests', ms: 4_200, out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
     { t: 'sub', id: 'g1', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', events: [
       tool('Grep', 'lastActive', { meta: '6 matches' }), tool('Read', 'sessions/store.ts', { meta: '140 lines' }),
       text('Three callers: `restore()`, `touch()` and the export job. Only `restore()` reads before the flush.')] },
@@ -76,10 +77,13 @@ export const histories: Record<string, ThreadEvent[]> = {
     tool('Read', 'queue/worker.py', { meta: '412 lines' }),
     text('The retry logic is tangled into `handle()`. I will lift it into `RetryPolicy` first, then move the consume loop.'),
     { t: 'edit', id: id(), path: 'queue/retry.py', add: 58, del: 0, status: 'done' },
+    // still running: its box (open it) shows what it has printed so far and how long it has run
+    tool('Shell', 'pytest tests/queue -x -q', { status: 'running', at: Date.now() - 23_000, out: 'tests/queue/test_retry.py ........\ntests/queue/test_worker.py ......' }),
   ],
   t6: [
     user('The orders-by-account query got slow last week. Profile it.'),
-    tool('Bash', 'psql -f bench/explain_orders.sql', { out: 'Seq Scan on orders  (cost=0.00..48211.40 rows=1203 width=96)\n  Filter: (account_id = 4471)\nExecution Time: 1840.221 ms' }),
+    // Codex writes no summary: the row is the command itself
+    tool('Shell', 'cd ~/repo/trade-ticker && PGOPTIONS="-c statement_timeout=0" psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f bench/explain_orders.sql', { ms: 1_900, out: 'Seq Scan on orders  (cost=0.00..48211.40 rows=1203 width=96)\n  Filter: (account_id = 4471)\nExecution Time: 1840.221 ms' }),
     text('It is a sequential scan. The index on `(account_id, created_at)` was dropped in migration `0042`. Put it back:\n\n```sql\nCREATE INDEX orders_account_created\n  ON orders (account_id, created_at);\n```\n\nThen run the plan again.'),
     { t: 'notice', id: id(), text: 'Context compacted to continue' },
     text('With the index back, p95 drops from 1.8 s to about 40 ms. The migration is ready to review.'),
@@ -95,10 +99,13 @@ export const histories: Record<string, ThreadEvent[]> = {
     { t: 'edit', id: id(), path: 'tests/test_config.py', add: 18, del: 4, status: 'done' },
     { t: 'edit', id: id(), path: 'loaders/config.py', add: 2, del: 1, status: 'done' },
     text('All 14 loader configs are converted. Old INI keys still load through a shim that logs a deprecation warning once per key.'),
+    // a long command (a script written inline) shows its first lines, with Show all
+    tool('Bash', `python - <<'EOF'\nimport tomllib, configparser, pathlib\nfor ini in pathlib.Path('configs').glob('*.ini'):\n    old = configparser.ConfigParser(); old.read(ini)\n    new = tomllib.loads(ini.with_suffix('.toml').read_text())\n    for s in old.sections():\n        for k, v in old[s].items():\n            assert str(new[s][k]) == v, (ini.name, s, k)\nprint('every key matches')\nEOF`,
+      { desc: 'Check every INI key survived the TOML conversion', ms: 640, out: 'every key matches' }),
   ],
   t8: [
     user('CI fails on install. Regenerate the lockfile.'),
-    tool('Bash', 'pnpm install --lockfile-only', { out: 'ERR_PNPM_FETCH_503  registry unavailable', status: 'failed' }),
+    tool('Shell', 'pnpm install --lockfile-only', { out: 'ERR_PNPM_FETCH_503  registry unavailable', status: 'failed', exit: 1, ms: 3_400 }),
     { t: 'error', id: id(), kind: 'rate', text: 'Rate limit reached. Resets at 3:40 PM' },
   ],
   // a long thread: more messages of yours than the timeline rail has room for
@@ -177,7 +184,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (t.status === 'running') push(thread, sent(m)); else turn(thread, m);
     },
     remove: async (thread: string, qid: string) => setQueue(thread, (th(thread).queue ?? []).filter(x => x.id !== qid)),
-    edit: async (thread: string, qid: string, text: string) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text } : x)),
+    edit: async (thread: string, qid: string, text: string, images?: string[]) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text, images: images ?? x.images } : x)),
     order: async (thread: string, ids: string[]) => { const q = th(thread).queue ?? []; setQueue(thread, ids.map(i => q.find(x => x.id === i)!).filter(Boolean)); },
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
     hold: async (thread: string, qid: string | null) => { if (qid) held.set(thread, qid); else { held.delete(thread); next(thread); } },
