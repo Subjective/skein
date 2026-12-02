@@ -81,13 +81,13 @@ export const histories: Record<string, ThreadEvent[]> = {
     tool('Shell', 'pytest tests/queue -x -q', { status: 'running', at: Date.now() - 23_000, out: 'tests/queue/test_retry.py ........\ntests/queue/test_worker.py ......' }),
   ],
   t6: [
-    user('The orders-by-account query got slow last week. Profile it.'),
+    { ...user('The orders-by-account query got slow last week. Profile it.'), at: Date.now() - 3 * 3600_000 } as ThreadEvent,
     // Codex writes no summary: the row is the command itself
     tool('Shell', 'cd ~/repo/trade-ticker && PGOPTIONS="-c statement_timeout=0" psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f bench/explain_orders.sql', { ms: 1_900, out: 'Seq Scan on orders  (cost=0.00..48211.40 rows=1203 width=96)\n  Filter: (account_id = 4471)\nExecution Time: 1840.221 ms' }),
     text('It is a sequential scan. The index on `(account_id, created_at)` was dropped in migration `0042`. Put it back:\n\n```sql\nCREATE INDEX orders_account_created\n  ON orders (account_id, created_at);\n```\n\nThen run the plan again.'),
     { t: 'notice', id: id(), text: 'Context compacted to continue' },
     text('With the index back, p95 drops from 1.8 s to about 40 ms. The migration is ready to review.'),
-    user('Is it safe to build during business hours?'),
+    { ...user('Is it safe to build during business hours?'), at: Date.now() - 15 * 60_000 } as ThreadEvent,
     text('Yes, with `CONCURRENTLY` it does not lock writes ([docs](https://www.postgresql.org/docs/current/sql-createindex.html)):\n\n- build it on a **replica** first\n- then on the primary\n\n1. check the plan\n2. drop the old one'),
   ],
   t7: [
