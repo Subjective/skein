@@ -7,10 +7,10 @@ async function openChat(p, title) {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
-  await p.waitForSelector('.pane.focus .chat .col[data-read] > *');
+  await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
 }
-const composer = p => p.locator('.pane.focus .compw .cm-content');
-const transcript = p => p.locator('.pane.focus .chat .col[data-read]').evaluate(c => c.children.length);
+const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content');
+const transcript = p => p.locator('.pane.focus .keep.on .chat .col[data-read]').evaluate(c => c.children.length);
 
 await test('/status opens its answer over the composer and leaves the transcript as it was', async p => {
   await openChat(p, 'Tidy PowerShell profile');
@@ -25,9 +25,9 @@ await test('/status opens its answer over the composer and leaves the transcript
   assert.deepEqual((await pop.locator('.ci-rows dt').allInnerTexts()).slice(0, 3), ['Model', 'Effort', 'Permissions']);
   assert.equal(await composer(p).inputValue(), '', 'the command left the draft');
   assert.equal(await transcript(p), before, 'nothing added to the transcript');
-  assert.equal(await p.locator('.pane.focus .m-user', { hasText: '/status' }).count(), 0);
+  assert.equal(await p.locator('.pane.focus .keep.on .m-user', { hasText: '/status' }).count(), 0);
   // above the composer, its left edge on the composer's
-  const c = await p.locator('.pane.focus .comp').boundingBox(), b = await pop.boundingBox();
+  const c = await p.locator('.pane.focus .keep.on .comp').boundingBox(), b = await pop.boundingBox();
   assert.ok(b.y + b.height <= c.y, 'above the composer');
   assert.ok(Math.abs(b.x - c.x) < 1.5, 'lined up with the composer');
   await keys(p, 'y');
@@ -48,7 +48,7 @@ await test('/context opens the context popup over the ring, split by what fills 
   assert.deepEqual(await pop.locator('.cu-l li span').allInnerTexts(), ['System prompt', 'Tools', 'MCP', 'Memory files', 'Skills', 'Subagents', 'Conversation']);
   assert.equal(await pop.locator('.cu-bar s u').count(), 7);
   // centered over the ring, as when the ring opens it
-  const r = await p.locator('.pane.focus .cf button[aria-label^="Context usage"]').boundingBox(), b = await pop.boundingBox();
+  const r = await p.locator('.pane.focus .keep.on .cf button[aria-label^="Context usage"]').boundingBox(), b = await pop.boundingBox();
   assert.ok(Math.abs((r.x + r.width / 2) - (b.x + b.width / 2)) < 1.5, 'centered over the ring');
   assert.equal(await transcript(p), before, 'nothing added to the transcript');
   // pointing at a part (its row or its segment) brings out the pair and fades the rest; j / k step through them
@@ -107,48 +107,48 @@ await test('/compact leaves one notice and no message of yours; a settings chang
   await composer(p).fill('/compact');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  const note = p.locator('.pane.focus .note-row', { hasText: 'Context compacted' });
+  const note = p.locator('.pane.focus .keep.on .note-row', { hasText: 'Context compacted' });
   await note.waitFor();
-  assert.equal(await p.locator('.pane.focus .m-user', { hasText: '/compact' }).count(), 0, 'no /compact message');
+  assert.equal(await p.locator('.pane.focus .keep.on .m-user', { hasText: '/compact' }).count(), 0, 'no /compact message');
   assert.equal(await note.locator('.m-acts').count(), 0, 'no reply actions');
 
   await openChat(p, 'Tidy PowerShell profile');
-  await p.locator('.pane.focus .cf .chip[title="Model and effort"]').click();
+  await p.locator('.pane.focus .keep.on .cf .chip[title="Model and effort"]').click();
   await p.locator('.menu .mi', { hasText: 'Sonnet 5.5' }).click();
-  const line = p.locator('.pane.focus .note-row', { hasText: 'Model:' });
+  const line = p.locator('.pane.focus .keep.on .note-row', { hasText: 'Model:' });
   await line.waitFor();
   assert.equal(await line.innerText(), 'Model: Sonnet 5.5');
-  await p.locator('.pane.focus .cf .chip[title="Permissions"]').click();
+  await p.locator('.pane.focus .keep.on .cf .chip[title="Permissions"]').click();
   await p.locator('.menu .mi', { hasText: 'Plan mode' }).click();
-  await p.locator('.pane.focus .note-row', { hasText: 'Permissions: Plan mode' }).waitFor();
+  await p.locator('.pane.focus .keep.on .note-row', { hasText: 'Permissions: Plan mode' }).waitFor();
   assert.equal(await line.count(), 1, 'one line for the changes made together');
   assert.equal(await line.innerText(), 'Model: Sonnet 5.5 · Permissions: Plan mode');
   // something else happens in the thread: the next change gets a line of its own
   await composer(p).fill('Go on');
   await composer(p).press('Enter');
-  await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).last().waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
+  await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).last().waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
   await composer(p).fill('/model haiku');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  await p.locator('.pane.focus .note-row', { hasText: 'Model: Haiku 5.5' }).waitFor();
-  assert.equal(await p.locator('.pane.focus .note-row', { hasText: 'Model:' }).count(), 2);
+  await p.locator('.pane.focus .keep.on .note-row', { hasText: 'Model: Haiku 5.5' }).waitFor();
+  assert.equal(await p.locator('.pane.focus .keep.on .note-row', { hasText: 'Model:' }).count(), 2);
   await settle(p);
 });
 
 await test('/compact: one line below the reply that shimmers "Compacting context", then reads "Context compacted" in place', async p => {
   await openChat(p, 'Add timestamps to chat rows');   // its last reply has a step, so a "Worked" header
-  const acts = p.locator('.pane.focus .reply').last().locator('.m-acts');
+  const acts = p.locator('.pane.focus .keep.on .reply').last().locator('.m-acts');
   await composer(p).fill('/compact');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
-  const rows = p.locator('.pane.focus .note-row');
+  const rows = p.locator('.pane.focus .keep.on .note-row');
   const running = rows.filter({ hasText: 'Compacting context' });
   await running.waitFor();
   assert.equal(await running.locator('.shine').count(), 1, 'the running line shimmers');
   assert.equal(await rows.count(), 1, 'one line');
-  assert.equal(await p.locator('.pane.focus .live').count(), 0, 'no "Thinking for" line');
-  assert.equal(await p.locator('.pane.focus .reply .tool.turn > summary .v.shine').count(), 0, 'the reply above keeps its "Worked" header');
+  assert.equal(await p.locator('.pane.focus .keep.on .live').count(), 0, 'no "Thinking for" line');
+  assert.equal(await p.locator('.pane.focus .keep.on .reply .tool.turn > summary .v.shine').count(), 0, 'the reply above keeps its "Worked" header');
   assert.equal(await acts.count(), 1, 'and its actions');
   const y = (await running.boundingBox()).y;
   assert.ok(y > (await acts.boundingBox()).y, 'below the reply\'s actions');

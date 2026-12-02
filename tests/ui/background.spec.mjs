@@ -2,25 +2,25 @@
 // stop and dismiss, the transcript row's tag, and the keys (a List: k from the composer, j / k, enter, o, x, h, l).
 import { assert, keys, settle, test } from './harness.mjs';
 
-const tray = p => p.locator('.pane.focus .bgtray');
-const rows = p => p.locator('.pane.focus .bgrow');
-const composer = p => p.locator('.pane.focus .compw .cm-content').last();
+const tray = p => p.locator('.pane.focus .keep.on .bgtray');
+const rows = p => p.locator('.pane.focus .keep.on .bgrow');
+const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content').last();
 // opens a thread; unless `start` is false, asks the preview's agent for background processes (dev/fakeChat) and
 // waits for its turn to end
 async function openChat(p, title = 'Tidy PowerShell profile', start = true) {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
-  await p.waitForSelector('.pane.focus .chat .col[data-read] > *');
+  await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
   if (!start) return;
   await composer(p).click();
   await p.keyboard.insertText('Start the dev server in the background'); await p.keyboard.press('Enter');
   await tray(p).waitFor();
-  await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
+  await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
 }
 const cur = p => p.evaluate(() => {
-  const t = document.querySelector('.pane.focus .bgtray'); if (!t) return null;
+  const t = document.querySelector('.pane.focus .keep.on .bgtray'); if (!t) return null;
   if (t.querySelector('.bghead.cur')) return 0;
   const i = [...t.querySelectorAll('.bgrow')].findIndex(r => r.classList.contains('cur'));
   return i < 0 ? null : i + 1;
@@ -43,7 +43,7 @@ await test('open: a row each with its last line and time; an ended one says so; 
   assert.equal(await rows(p).nth(0).locator('.bglabel').innerText(), 'Start the dev server');
   assert.equal(await rows(p).nth(0).locator('.bglabel').evaluate(e => e.tagName), 'SPAN', 'a summary is words, not code');
   assert.equal(await rows(p).nth(1).locator('.bglabel').evaluate(e => e.tagName), 'CODE', 'a bare command is code');
-  await p.waitForFunction(() => document.querySelector('.pane.focus .bgrow .bgline')?.textContent.includes('hmr update'));
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .bgrow .bgline')?.textContent.includes('hmr update'));
   assert.equal(await rows(p).nth(1).locator('.bgline').innerText(), 'Waiting for file changes...');
   assert.match(await rows(p).nth(0).locator('.bgmeta').innerText(), /^4m \d+s$/);
   assert.equal(await rows(p).nth(3).getAttribute('class').then(c => c.includes('done')), true);
@@ -64,11 +64,11 @@ await test('Stop ends a running one (the row says Stopped); Dismiss clears an en
   await openChat(p);
   await tray(p).locator('.bghead').click();
   await rows(p).nth(1).hover(); await rows(p).nth(1).getByRole('button', { name: /^Stop/ }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .bgrow')[1]?.classList.contains('stopped'));
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow')[1]?.classList.contains('stopped'));
   assert.match(await rows(p).nth(1).locator('.bgmeta').innerText(), /^Stopped · /);
   assert.equal(await tray(p).locator('.bgn').innerText(), '2 background processes running');
   await rows(p).nth(3).hover(); await rows(p).nth(3).getByRole('button', { name: /^Dismiss/ }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .bgrow').length === 3);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow').length === 3);
 });
 
 await test('Output opens the end of what it printed over the composer; esc closes it', async p => {
@@ -83,7 +83,7 @@ await test('Output opens the end of what it printed over the composer; esc close
   await p.waitForFunction(() => document.querySelector('#task-output .to-out')?.textContent.includes('restored 8 threads'));
   // kept at the end
   assert.ok(await pop.locator('.to-out').evaluate(b => b.scrollHeight - b.scrollTop - b.clientHeight < 8));
-  const box = await pop.boundingBox(), comp = await p.locator('.pane.focus .comp').boundingBox();
+  const box = await pop.boundingBox(), comp = await p.locator('.pane.focus .keep.on .comp').boundingBox();
   assert.ok(box.y + box.height <= comp.y, 'above the composer');
   await keys(p, 'Escape');
   assert.equal(await pop.count(), 0);
@@ -92,21 +92,21 @@ await test('Output opens the end of what it printed over the composer; esc close
 await test('a background command in the transcript is tagged, runs while its process does, and opens like any command', async p => {
   await openChat(p);
   // the finished turn is shut under "Worked for": open it and its runs
-  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
-  const dev = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
+  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
+  const dev = p.locator('.pane.focus .keep.on details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
   await dev.waitFor();
   assert.ok(await dev.locator(':scope > summary .bgtag').isVisible());
   assert.equal(await dev.locator(':scope > summary .spin').count(), 1);
   // open, the box has the command and what the process has printed so far, and how long it has run
   await dev.locator(':scope > summary').click(); await p.waitForTimeout(350);   // the box unfolds
   assert.equal(await dev.locator('.cx-cmd code').innerText(), '$ pnpm dev');
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus details.cx .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on details.cx .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
   assert.match(await dev.locator('.cx-end').innerText(), /^4m \d+s$/);
-  const build = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary code', { hasText: /^pnpm build$/ }) }).first();
+  const build = p.locator('.pane.focus .keep.on details.cx', { has: p.locator(':scope > summary code', { hasText: /^pnpm build$/ }) }).first();
   assert.equal(await build.locator(':scope > summary .spin').count(), 0);
   assert.ok(await build.locator(':scope > summary .bgtag').isVisible());
   await build.locator(':scope > summary').click(); await p.waitForTimeout(350);
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus details.cx .cx-out')].some(o => o.textContent.includes('built in 4.12s')));
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on details.cx .cx-out')].some(o => o.textContent.includes('built in 4.12s')));
   assert.equal((await build.locator('.cx-end').innerText()).trim(), '1m 12s');
   assert.equal(await build.locator('.cx-end svg.i').count(), 1, 'and the tick');
 });
@@ -131,7 +131,7 @@ await test('keys: k from the composer lands on the tray; enter opens it, j / k m
   await p.waitForFunction(() => !document.querySelector('#task-output'));
   assert.equal(await cur(p), 2, 'the cursor comes back to its row');
   await keys(p, 'x');
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .bgrow')[1]?.classList.contains('stopped'));
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow')[1]?.classList.contains('stopped'));
   await keys(p, 'h');
   assert.equal(await cur(p), 0);
   await keys(p, 'h');
@@ -144,11 +144,11 @@ await test('keys: k from the composer lands on the tray; enter opens it, j / k m
 
 await test('k up a command\'s output scrolls its box a line at a time to its first line before going on to the command', async p => {
   await openChat(p);
-  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
-  const dev = p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
+  await p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
+  const dev = p.locator('.pane.focus .keep.on details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
   await dev.locator(':scope > summary').click(); await settle(p, 350);
   const out = dev.locator('.cx-out');
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on .cx-out')].some(o => o.textContent.includes('restored 8 threads')));
   assert.ok(await out.evaluate(o => o.scrollTop > 0), 'the box shows the end of the output');
   // the reader's cursor on the last line of the output
   await out.evaluate(o => o.scrollTop = o.scrollHeight);

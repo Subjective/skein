@@ -5,18 +5,18 @@ async function openChat(p, title) {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
-  await p.waitForSelector('.pane.focus .chat .col[data-read] > *');
+  await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
 }
-const composer = p => p.locator('.pane.focus .compw .cm-content').last();
-const rows = p => p.locator('.pane.focus .qrow');
+const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content').last();
+const rows = p => p.locator('.pane.focus .keep.on .qrow');
 const texts = p => rows(p).locator('.qtext').allInnerTexts();
-const cur = p => p.evaluate(() => [...document.querySelectorAll('.pane.focus .qrow')].findIndex(r => r.classList.contains('cur')));
-const users = p => p.locator('.pane.focus .m-user').allInnerTexts();
+const cur = p => p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .qrow')].findIndex(r => r.classList.contains('cur')));
+const users = p => p.locator('.pane.focus .keep.on .m-user').allInnerTexts();
 /** The running sample thread (Claude) with three queued messages. */
 async function queued(p, n = 3, title = 'Fix session-restore race') {
   await openChat(p, title);
   for (const m of ['alpha', 'bravo', 'charlie'].slice(0, n)) { await composer(p).fill(m); await composer(p).press('Enter'); await settle(p, 60); }
-  await p.waitForFunction(n => document.querySelectorAll('.pane.focus .qrow').length === n, n);
+  await p.waitForFunction(n => document.querySelectorAll('.pane.focus .keep.on .qrow').length === n, n);
 }
 
 await test('enter queues while a turn runs; nothing shows in the transcript yet; no tray when idle', async p => {
@@ -33,7 +33,7 @@ await test('mod-enter steers while a turn runs (into the transcript, not the que
   await openChat(p, 'Fix session-restore race');
   await composer(p).fill('steer this');
   await composer(p).press(`${mod}+Enter`);
-  await p.locator('.pane.focus .m-user', { hasText: 'steer this' }).waitFor();
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'steer this' }).waitFor();
   assert.equal(await rows(p).count(), 0);
 });
 
@@ -49,7 +49,7 @@ await test('setting: enter steers and mod-enter queues', async p => {
   await p.waitForFunction(() => !document.querySelector('.settings'));
   await composer(p).click();
   await composer(p).fill('now'); await composer(p).press('Enter');
-  await p.locator('.pane.focus .m-user', { hasText: 'now' }).waitFor();
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'now' }).waitFor();
   await composer(p).fill('later'); await composer(p).press(`${mod}+Enter`);
   await rows(p).first().waitFor();
   assert.deepEqual(await texts(p), ['later']);
@@ -65,10 +65,10 @@ await test('hover shows Steer, edit and delete (no ⋯ menu); the buttons work',
   assert.deepEqual(await r.locator('.qact .ib').evaluateAll(b => b.map(x => x.getAttribute('aria-label'))), ['Edit', 'Delete']);
   assert.equal(await r.getByRole('button', { name: 'More' }).count(), 0);
   await r.getByRole('button', { name: 'Delete' }).click();
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow').length === 2);
   assert.deepEqual(await texts(p), ['alpha', 'charlie']);
   await rows(p).nth(1).hover(); await rows(p).nth(1).locator('.qsteer').click();
-  await p.locator('.pane.focus .m-user', { hasText: 'charlie' }).waitFor();
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'charlie' }).waitFor();
   assert.deepEqual(await texts(p), ['alpha']);
 });
 
@@ -85,7 +85,7 @@ await test('keys: k from the composer lands on the last row; j / k move; j past 
   await keys(p, 'g g'); assert.equal(await cur(p), 0);
   await keys(p, 'k');   // past the top: the reader
   assert.equal(await cur(p), -1);
-  assert.ok(await p.locator('.pane.focus [data-read].rd').count(), 'reading the thread');
+  assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'reading the thread');
   await composer(p).click(); await composer(p).press('Escape'); await keys(p, 'k j');
   assert.equal(await cur(p), -1);
   assert.ok(await composer(p).evaluate(el => el === document.activeElement));
@@ -95,20 +95,20 @@ await test('keys: s steers, x deletes with Undo, dd deletes', async p => {
   await queued(p);
   await composer(p).press('Escape');
   await keys(p, 'k s');   // charlie
-  await p.locator('.pane.focus .m-user', { hasText: 'charlie' }).waitFor();
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);   // the row leaves after the message shows
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'charlie' }).waitFor();
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow').length === 2);   // the row leaves after the message shows
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
   assert.equal(await cur(p), 1);   // the row under it has the keys now
   await keys(p, 'k x');   // alpha
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 1);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow').length === 1);
   await p.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   // back where it was: it queues at the end first, then moves up once the queue push lands (after send resolves)
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qrow .qtext')].map(e => e.textContent).join() === 'alpha,bravo');
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on .qrow .qtext')].map(e => e.textContent).join() === 'alpha,bravo');
   await settle(p);
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
   await composer(p).click(); await composer(p).press('Escape');
   await keys(p, 'k d d');
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 1);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow').length === 1);
   assert.deepEqual(await texts(p), ['alpha']);
 });
 
@@ -128,7 +128,7 @@ await test('keys: h / l ring the row buttons; enter presses the ringed one', asy
   await keys(p, 'l l');   // the last button: Delete
   assert.equal(await rows(p).nth(2).locator('.rng').getAttribute('aria-label'), 'Delete');
   await keys(p, 'Enter');
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow').length === 2);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow').length === 2);
   assert.deepEqual(await texts(p), ['alpha', 'bravo']);
 });
 
@@ -136,7 +136,7 @@ await test('keys: K / J move a row; the cursor goes with it', async p => {
   await queued(p);
   await composer(p).press('Escape');
   await keys(p, 'k Shift+K');
-  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .qrow')[1]?.innerText.includes('charlie'));
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .qrow')[1]?.innerText.includes('charlie'));
   assert.deepEqual(await texts(p), ['alpha', 'charlie', 'bravo']);
   assert.equal(await cur(p), 1);
   await keys(p, 'Shift+J'); await settle(p);
@@ -144,7 +144,7 @@ await test('keys: K / J move a row; the cursor goes with it', async p => {
   assert.equal(await cur(p), 2);
 });
 
-const send = p => p.locator('.pane.focus .send');
+const send = p => p.locator('.pane.focus .keep.on .send');
 
 await test('edit: e puts the message in the composer (a check mark saves); the row lights with a pencil; what you were typing comes back', async p => {
   await queued(p);
@@ -159,7 +159,7 @@ await test('edit: e puts the message in the composer (a check mark saves); the r
   assert.equal(await send(p).getAttribute('aria-label'), 'Save');
   await p.keyboard.type(' two');
   await p.keyboard.press('Enter');
-  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .qtext')].some(x => x.textContent === 'bravo two'));
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on .qtext')].some(x => x.textContent === 'bravo two'));
   assert.deepEqual(await texts(p), ['alpha', 'bravo two', 'charlie']);
   assert.equal(await composer(p).inputValue(), 'half typed');
   assert.equal(await p.locator('.qrow.editing').count(), 0);
@@ -178,9 +178,9 @@ await test('edit: esc esc or Cancel keeps it as it was; the Edit button and doub
   assert.deepEqual(await texts(p), ['alpha', 'bravo', 'charlie']);
   assert.equal(await composer(p).inputValue(), '');
   await rows(p).first().dblclick();
-  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow.editing'));
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .qrow.editing'));
   assert.equal(await composer(p).inputValue(), 'alpha');
-  await p.locator('.pane.focus .qrow.editing').getByRole('button', { name: 'Cancel' }).click();
+  await p.locator('.pane.focus .keep.on .qrow.editing').getByRole('button', { name: 'Cancel' }).click();
   await p.waitForFunction(() => !document.querySelector('.qrow.editing'));
   assert.equal(await composer(p).inputValue(), '');
   await composer(p).press('Escape'); await keys(p, 'k .');
@@ -190,17 +190,17 @@ await test('edit: esc esc or Cancel keeps it as it was; the Edit button and doub
 await test('a message being edited is held: when its turn comes nothing starts until the edit is saved', async p => {
   await queued(p, 3);
   await composer(p).press('Escape'); await keys(p, 'Escape Escape');   // stop: the queue pauses
-  await p.locator('.pane.focus .qhead').waitFor();
+  await p.locator('.pane.focus .keep.on .qhead').waitFor();
   await rows(p).nth(1).dblclick();
-  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow.editing'));
-  await p.locator('.pane.focus .qhead').getByRole('button', { name: 'Resume' }).click();
-  await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor();
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .qrow.editing'));
+  await p.locator('.pane.focus .keep.on .qhead').getByRole('button', { name: 'Resume' }).click();
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'alpha' }).waitFor();
   // alpha's turn ends; bravo is the head and still being edited, so it waits, and charlie behind it
   await settle(p, 3500);   // a sample turn takes about 1.5 s
   assert.ok(!(await users(p)).some(t => t.includes('bravo') || t.includes('charlie')));
   assert.equal(await rows(p).count(), 2);
   await composer(p).click(); await p.keyboard.press('End'); await p.keyboard.type(' two'); await p.keyboard.press('Enter');
-  await p.locator('.pane.focus .m-user', { hasText: 'bravo two' }).waitFor();
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'bravo two' }).waitFor();
   assert.deepEqual(await texts(p), ['charlie']);
 });
 
@@ -210,8 +210,8 @@ await test('queueing a row grows the tray without overflowing it (no scrollbar f
   const watch = () => p.evaluate(() => new Promise(res => {
     const seen = []; const t0 = performance.now();
     const tick = () => {
-      const r = document.querySelector('.pane.focus .qrows');
-      if (r) seen.push({ over: r.scrollHeight > r.clientHeight, n: r.querySelectorAll('.qrow').length, h: document.querySelector('.pane.focus .qtray').offsetHeight });
+      const r = document.querySelector('.pane.focus .keep.on .qrows');
+      if (r) seen.push({ over: r.scrollHeight > r.clientHeight, n: r.querySelectorAll('.qrow').length, h: document.querySelector('.pane.focus .keep.on .qtray').offsetHeight });
       if (performance.now() - t0 < 400) requestAnimationFrame(tick); else res(seen);
     };
     requestAnimationFrame(tick);
@@ -229,7 +229,7 @@ await test('queueing a row grows the tray without overflowing it (no scrollbar f
       last = hs.at(-1);
     }
   }
-  const box = p.locator('.pane.focus .qrows');
+  const box = p.locator('.pane.focus .keep.on .qrows');
   const [st, sh, ch] = await box.evaluate(r => [r.scrollTop, r.scrollHeight, r.clientHeight]);
   assert.ok(sh > ch && Math.abs(st + ch - sh) <= 1, 'scrolled to the newest row');
 });
@@ -237,7 +237,7 @@ await test('queueing a row grows the tray without overflowing it (no scrollbar f
 await test('drag a row by its grip to reorder', async p => {
   await queued(p);
   await rows(p).nth(2).dragTo(rows(p).nth(0));
-  await p.waitForFunction(() => document.querySelector('.pane.focus .qrow .qtext')?.textContent === 'charlie');
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .qrow .qtext')?.textContent === 'charlie');
   assert.deepEqual(await texts(p), ['charlie', 'alpha', 'bravo']);
 });
 
@@ -245,25 +245,25 @@ await test('a stop pauses the queue: Resume (or r) starts the next; then it drai
   await queued(p, 2);
   await composer(p).press('Escape');
   await keys(p, 'Escape Escape');
-  const head = p.locator('.pane.focus .qhead');
+  const head = p.locator('.pane.focus .keep.on .qhead');
   await head.waitFor();
   assert.ok((await head.innerText()).includes('Queue paused after stop'));
   assert.equal((await rows(p).first().locator('.qsteer').innerText()).trim(), 'Send now');
   await keys(p, 'k r');
-  await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qhead'));
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'alpha' }).waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .qhead'));
   assert.deepEqual(await texts(p), ['bravo']);
   // alpha's turn ends, then bravo starts by itself
-  await p.locator('.pane.focus .m-user', { hasText: 'bravo' }).waitFor({ timeout: 12000 });
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qtray'));
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'bravo' }).waitFor({ timeout: 12000 });
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .qtray'));
 });
 
 await test('Codex: after a stop, an empty composer continues the turn (▶, enter): a Continued note, no message', async p => {
   await openChat(p, 'Refactor queue worker');
-  const send = p.locator('.pane.focus .send');
+  const send = p.locator('.pane.focus .keep.on .send');
   assert.equal(await send.getAttribute('aria-label'), 'Stop');
   await composer(p).press('Escape'); await keys(p, 'Escape Escape');
-  await p.locator('.pane.focus .note-row', { hasText: 'Interrupted' }).waitFor();
+  await p.locator('.pane.focus .keep.on .note-row', { hasText: 'Interrupted' }).waitFor();
   assert.equal(await send.getAttribute('aria-label'), 'Continue the stopped turn');
   assert.equal(await send.isDisabled(), false);
   await composer(p).click(); await composer(p).fill('x');
@@ -273,29 +273,29 @@ await test('Codex: after a stop, an empty composer continues the turn (▶, ente
   await composer(p).press('Enter');
   await p.locator('.pane.focus', { hasText: 'Continued' }).waitFor();
   assert.equal((await users(p)).length, before);
-  await p.waitForFunction(() => document.querySelector('.pane.focus .send')?.getAttribute('aria-label') === 'Stop');
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .send')?.getAttribute('aria-label') === 'Stop');
 });
 
 await test('Claude Code: no continue after a stop (send stays disabled); a new message resumes a paused queue', async p => {
   await queued(p, 1);
   await composer(p).press('Escape'); await keys(p, 'Escape Escape');
-  await p.locator('.pane.focus .qhead').waitFor();
-  const send = p.locator('.pane.focus .send');
+  await p.locator('.pane.focus .keep.on .qhead').waitFor();
+  const send = p.locator('.pane.focus .keep.on .send');
   assert.equal(await send.getAttribute('aria-label'), 'Send');
   assert.ok(await send.isDisabled());
   await composer(p).click(); await composer(p).press('Enter'); await settle(p, 200);
   assert.ok(!(await p.locator('.pane.focus').innerText()).includes('Continued'));
   await composer(p).fill('go on'); await composer(p).press('Enter');
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qhead'));
-  await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor({ timeout: 12000 });
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .qhead'));
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'alpha' }).waitFor({ timeout: 12000 });
 });
 
 await test('Codex: continue with a paused queue, and the queue goes on after the continued turn', async p => {
   await queued(p, 1, 'Refactor queue worker');
   await composer(p).press('Escape'); await keys(p, 'Escape Escape');
-  await p.locator('.pane.focus .qhead').waitFor();
-  await p.locator('.pane.focus .send').click();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qhead'));
-  await p.locator('.pane.focus .m-user', { hasText: 'alpha' }).waitFor({ timeout: 12000 });
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .qtray'));
+  await p.locator('.pane.focus .keep.on .qhead').waitFor();
+  await p.locator('.pane.focus .keep.on .send').click();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .qhead'));
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'alpha' }).waitFor({ timeout: 12000 });
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .qtray'));
 });

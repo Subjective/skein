@@ -331,6 +331,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   folded into "N more" (enter or l). Picking any row goes to it (a popup comes to the front with the keys). Open:
   Changes and Files (listed while not in this pane), Browser and Shell (each pick adds one). Typing also finds folded rows, other panes' tabs
   and pane actions; with no thread pane actions are listed.
+- **Opening a thread** (owner, 2026-12-02): from the sidebar, ctrl-p or a link, a thread goes to its open tab in
+  this workspace (any pane, or its popup), else opens as a new tab in the focused pane; a blank new-tab page
+  becomes it. It used to replace the focused thread's tab, like a browser tab (the mockup's rule). Only /clear and
+  /new still replace, and a modifier click or shift-enter / `O` still splits.
 - **Duplicate tabs** (owner, 2026-12-01): Changes and Files are one per folder from every entry point (the new-tab
   page too: it goes to the open one). Browsers and shells can repeat: a browser is named by its page, a shell by the
   title its terminal reports (the running command), and like-named shells are numbered (zsh, zsh 2). Same-named

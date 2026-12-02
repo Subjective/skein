@@ -219,6 +219,38 @@ test('sidebar: enter on a thread opens it', async p => {
   assert.ok(open.includes(id), `${id} not in ${open}`);
 });
 
+// Josh, 2026-12-02: a sidebar thread loaded into the focused thread's tab. It now goes to its open tab (any pane),
+// else opens as a new tab in the focused pane; a blank new-tab page still becomes the thread.
+test('sidebar: a thread opens as its own tab, an open one comes to the front, by click and by enter', async p => {
+  const S = () => p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); const ps = []; const walk = n => n.type === 'pane' ? ps.push(n) : (walk(n.a), walk(n.b)); walk(w.tree);
+    return { focus: ps.findIndex(x => x.id === w.focus), panes: ps.map(x => ({ tabs: x.tabs.map(t => t.thread || t.kind), active: x.tabs.find(t => t.id === x.active)?.thread })) }; });
+  const id = title => p.evaluate(t => window.__skein.S.threads.find(x => x.title === t).id, title);
+  const row = title => p.locator('#side').getByText(title, { exact: true }).first();
+  const a = await id('Fix session-restore race'), b = await id('Add timestamps to chat rows');
+  await row('Fix session-restore race').click(); await settle(p, 450);
+  let s = await S();
+  assert.deepEqual(s.panes[0].tabs, [a], 'the blank new-tab page becomes the first thread');
+  await row('Add timestamps to chat rows').click(); await settle(p, 450);
+  s = await S();
+  assert.deepEqual(s.panes[0].tabs, [a, b], 'a second thread opens beside it, the first keeps its tab');
+  assert.equal(s.panes[0].active, b);
+  await row('Fix session-restore race').click(); await settle(p, 450);
+  s = await S();
+  assert.deepEqual(s.panes[0].tabs, [a, b], 'an open thread is not opened twice');
+  assert.equal(s.panes[0].active, a, 'its tab comes to the front');
+  // in another pane: a split focused on a third thread; enter on the first thread's row goes back to the left pane
+  await row('Tidy PowerShell profile').click({ modifiers: ['Shift'] }); await settle(p, 300);
+  s = await S();
+  assert.equal(s.panes.length, 2, 'a modifier click still splits'); assert.equal(s.focus, 1);
+  await ldr(p, 'h'); await settle(p, 100);
+  for (let i = 0; i < 30 && (await p.evaluate(() => window.__skein.S.sideCursor)) !== a; i++) await keys(p, 'j');
+  await keys(p, 'Enter'); await settle(p, 300);
+  s = await S();
+  assert.equal(s.focus, 0, 'enter goes to the pane holding the thread');
+  assert.equal(s.panes[0].active, a);
+  assert.deepEqual(s.panes.map(x => x.tabs.length), [2, 1], 'enter opened no new tab');
+});
+
 // ---------- mockup parity: the keyboard sheet, workspaces, : line, palette, pane search, machines ----------
 const vimrc = p => p.evaluate(() => window.__skein.S.settings.vimrc);
 const field = p => p.locator('.menu .m-s input').inputValue();
