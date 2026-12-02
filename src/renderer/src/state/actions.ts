@@ -191,7 +191,10 @@ export function markRead(id: string) {
  *  then does not put back a reading cursor it had. */
 let opened = 0;
 export const justOpened = (ms = 600) => Date.now() - opened < ms;
-export function openThread(id: string, o: { split?: boolean; view?: ViewKind } = {}) {
+/** Open a thread: its tab in this workspace (any pane, or its popup) comes to the front, else it opens as a new tab
+ *  in the focused pane (a blank new-tab page becomes it). `split`: in a new split; `replace`: in place of the
+ *  focused thread's tab (/clear, /new). */
+export function openThread(id: string, o: { split?: boolean; view?: ViewKind; replace?: boolean } = {}) {
   const th = thread(id); if (!th) return;
   opened = Date.now();
   update(s => {
@@ -207,7 +210,7 @@ export function openThread(id: string, o: { split?: boolean; view?: ViewKind } =
     else {
       const g = focusedPane(w), a = activeTab(g), t = mkTab('thread', { thread: id, view });
       if (o.split) { const n = mkPane(t); w.tree = splitAt(w.tree, g.id, 'row', n); w.focus = n.id; }
-      else if (a.kind === 'new' || a.kind === 'thread') { g.tabs[g.tabs.indexOf(a)] = t; g.active = t.id; }  // replace, like a browser tab
+      else if (a.kind === 'new' || (o.replace && a.kind === 'thread')) { g.tabs[g.tabs.indexOf(a)] = t; g.active = t.id; }
       else addTab(g, t);
     }
     s.tick++;
@@ -236,7 +239,7 @@ export async function startThread(t: Tab, harness: Harness, view: ViewKind): Pro
 export async function freshThread(from: ThreadMeta): Promise<void> {
   const th = await api.threads.create({ harness: from.harness, machine: from.machine, dir: from.dir, model: from.model, effort: from.effort, perm: from.perm, view: 'chat' });
   update(s => { if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads]; });
-  openThread(th.id, { view: 'chat' });
+  openThread(th.id, { view: 'chat', replace: true });
 }
 
 export function zoom() { update(s => { const w = ws(); if (leaves(w.tree).length > 1) w.zoom = !w.zoom; s.tick++; }); }

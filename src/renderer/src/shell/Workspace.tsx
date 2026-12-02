@@ -111,7 +111,7 @@ function PaneEl({ g }: { g: Pane }) {
     </section>
   );
 }
-const Keep = ({ on, children }: { on: boolean; children: ReactNode }) => <div className="keep" style={on ? undefined : { display: 'none' }}>{children}</div>;
+const Keep = ({ on, children }: { on: boolean; children: ReactNode }) => <div className={cx('keep', on && 'on')} style={on ? undefined : { display: 'none' }}>{children}</div>;
 
 function SplitEl({ n }: { n: Split }) {
   const ref = useRef<HTMLDivElement>(null);
