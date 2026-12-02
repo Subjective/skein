@@ -64,6 +64,19 @@ describe('Claude history', () => {
     expect(fold.before.get('u1')).toBe(null);
   });
 
+  it('gives a command its summary, how long it ran and its exit code', () => {
+    const { events } = parseClaudeTranscript([
+      user('u1', null, 'Run it'),
+      asst('a1', 'u1', 'm1', { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'make test', description: 'Run the tests' } }, '2026-11-20T10:00:01Z'),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'b1', content: 'Exit code 2\nmake: *** [test] Error 2', is_error: true }], {}, '2026-11-20T10:00:04.5Z'),
+      asst('a2', 'r1', 'm2', { type: 'tool_use', id: 'b2', name: 'Bash', input: { command: 'ls' } }, '2026-11-20T10:00:05Z'),
+      user('r2', 'a2', [{ type: 'tool_result', tool_use_id: 'b2', content: 'a.ts' }], {}, '2026-11-20T10:00:05.2Z'),
+    ].join('\n'));
+    const [b1, b2] = events.filter(e => e.t === 'tool');
+    expect(b1).toMatchObject({ arg: 'make test', desc: 'Run the tests', status: 'failed', exit: 2, ms: 3500, out: 'make: *** [test] Error 2' });
+    expect(b2).toMatchObject({ arg: 'ls', status: 'done', ms: 200, out: 'a.ts' });
+    expect(b2).not.toHaveProperty('desc');
+  });
   it('hides harness-injected user text', () => {
     expect(userText('<system-reminder>x</system-reminder>')).toBeNull();
     expect(userText('<local-command-stdout>hi</local-command-stdout>')).toBeNull();

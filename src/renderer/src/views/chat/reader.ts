@@ -613,9 +613,12 @@ export class Reader {
         if (to != null) { const p = ls[Math.max(0, Math.min(ls.length - 1, to))]; const q = p !== row && this.firstText(p); if (q) { this.f = this.a = q; this.x = null; this.draw(); } return true; }
       }
       // an Edited card's Show N more files: l shows them, h collapses them, as a fold
-      const more = row.matches('.ec-more') ? row as HTMLButtonElement : null;
-      if (k === 'l' || k === 'right') { if (det) det.open = true; if (more?.ariaExpanded === 'false') more.click(); this.draw(); return true; }
-      if (k === 'h' || k === 'left') { if (det) det.open = false; if (more?.ariaExpanded === 'true') more.click(); this.draw(); return true; }
+      // a command's row: y copies the command, Y what it printed; l / h also show and hide the rest of a long command
+      const box = det?.matches('.cx') ? det.querySelector<HTMLElement>('.cx-box') : null;
+      if (box && (k === 'y' || k === 'Y')) { box.querySelector<HTMLButtonElement>(k === 'y' ? '.cx-cmd > .ib' : '.cx-ob > .ib')?.click(); return true; }
+      const more = row.matches('.ec-more') ? row as HTMLButtonElement : box && det!.open ? box.querySelector<HTMLButtonElement>('.cx-more') : null;
+      if (k === 'l' || k === 'right') { if (det && !det.open) det.open = true; else if (more?.ariaExpanded === 'false') more.click(); this.draw(); return true; }
+      if (k === 'h' || k === 'left') { if (box && more?.ariaExpanded === 'true') more.click(); else if (det) det.open = false; else if (more?.ariaExpanded === 'true') more.click(); this.draw(); return true; }
       if (k === 'enter' || k === 'o') {
         if (det) { det.open = !det.open; this.draw(); return true; }
         // nothing to unfold: a row that names a file (Read) opens it; a button row is pressed

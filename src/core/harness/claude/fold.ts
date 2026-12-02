@@ -19,12 +19,15 @@ type SubEvent = Extract<ThreadEvent, { t: 'sub' }> & { events?: ThreadEvent[] };
 
 export interface AssistantIn {
   uuid?: string;
+  /** a transcript line's time (history); a live message has none */
+  timestamp?: string;
   message: { id?: string; content?: unknown; model?: string };
   isApiErrorMessage?: boolean;
   error?: string;
 }
 export interface UserIn {
   uuid?: string;
+  timestamp?: string;
   parentUuid?: string | null;
   message: { content?: unknown };
   isMeta?: boolean;
@@ -162,7 +165,7 @@ export class ClaudeFold {
       const id = `${msgId}:${n}`;
       if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) this.put({ t: 'text', id, text: b.text }, m.uuid);
       else if (b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) this.put({ t: 'thinking', id, text: b.thinking }, m.uuid);
-      else if (b.type === 'tool_use' || b.type === 'server_tool_use' || b.type === 'mcp_tool_use') this.toolUse(String(b.id), String(b.name), (b.input ?? {}) as Record<string, unknown>, m.uuid);
+      else if (b.type === 'tool_use' || b.type === 'server_tool_use' || b.type === 'mcp_tool_use') this.toolUse(String(b.id), String(b.name), (b.input ?? {}) as Record<string, unknown>, m.uuid, this.at(m));
     }
   }
 
@@ -177,7 +180,7 @@ export class ClaudeFold {
     const content = m.message.content;
     const blocks: Block[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as Block[]) : [];
     const results = blocks.filter(b => b.type === 'tool_result');
-    for (const r of results) this.toolResult(String(r.tool_use_id), r.content, !!r.is_error, m.toolUseResult, m.uuid);
+    for (const r of results) this.toolResult(String(r.tool_use_id), r.content, !!r.is_error, m.toolUseResult, m.uuid, this.at(m));
     if (results.length || m.isMeta || m.isSynthetic || m.isCompactSummary || m.isVisibleInTranscriptOnly) { if (m.uuid) this.last = m.uuid; return; }
     const note = taskNotification(blocks);
     if (note) { this.taskEnded(note.toolId, note.status, note.summary, note.ms); if (m.uuid) this.last = m.uuid; return; }
@@ -209,6 +212,10 @@ export class ClaudeFold {
   }
 
   get lastUuid() { return this.last; }
+  /** The command a Bash call ran (the tray shows its summary, and the command in its output view). */
+  commandOf(toolId: string): string | undefined { const e = this.tools.get(toolId); return e?.t === 'tool' && e.kind === 'command' ? e.arg : undefined; }
+  /** When a message happened: its transcript time, else now. */
+  private at(m: { timestamp?: string }) { const t = m.timestamp ? Date.parse(m.timestamp) : NaN; return Number.isNaN(t) ? this.now() : t; }
 
   /** A background subagent or command ended (the SDK's task_notification, or the <task-notification> the transcript
    *  keeps): its row says how. */
@@ -222,7 +229,7 @@ export class ClaudeFold {
     this.update(toolId, { status: failed ? 'failed' : 'done', ...(meta ? { meta } : {}) } as Partial<ToolEvent>);
   }
 
-  private toolUse(id: string, name: string, input: Record<string, unknown>, uuid?: string) {
+  private toolUse(id: string, name: string, input: Record<string, unknown>, uuid?: string, at = this.now()) {
     let e: ToolEvent;
     if (EDIT_TOOLS.has(name)) e = editOf(id, name, input);
     else if (name === 'TodoWrite' && Array.isArray(input.todos)) e = { t: 'todo', id, items: (input.todos as { content?: string; status?: string }[]).map(x => ({ text: String(x.content ?? ''), done: x.status === 'completed' })) };
@@ -231,12 +238,16 @@ export class ClaudeFold {
       const ev: SubEvent = { t: 'sub', id, name: String(input.subagent_type ?? 'Subagent'), task: String(input.description ?? prompt), status: 'running', events: prompt ? [{ t: 'user', id: subPromptId(id), text: prompt }] : [] };
       this.subs.set(id, { ev, started: this.now(), fold: new ClaudeFold((se, rep) => this.subEvent(id, se, rep), this.now, subPromptId(id)) });
       e = ev;
-    } else e = { t: 'tool', id, name: toolName(name), arg: toolArg(name, input), status: 'running', kind: stepKind(name) };
+    } else {
+      e = { t: 'tool', id, name: toolName(name), arg: toolArg(name, input), status: 'running', kind: stepKind(name) };
+      const desc = name === 'Bash' && typeof input.description === 'string' ? input.description.trim() : '';
+      if (name === 'Bash') Object.assign(e, { at, ...(desc ? { desc } : {}) });
+    }
     this.tools.set(id, e);
     this.put(e, uuid);
   }
 
-  private toolResult(id: string, content: unknown, isError: boolean, extra: unknown, uuid?: string) {
+  private toolResult(id: string, content: unknown, isError: boolean, extra: unknown, uuid?: string, at = this.now()) {
     const e = this.tools.get(id);
     if (!e) return;
     const status = isError ? 'failed' : 'done';
@@ -256,8 +267,12 @@ export class ClaudeFold {
     // sent to the background (run_in_background, or ctrl-b): it runs on, and a task notification says how it ended
     const bg = (extra as { backgroundTaskId?: string } | undefined)?.backgroundTaskId;
     if (bg && !isError) { this.update(id, { status: 'running', bg } as Partial<ToolEvent>); return; }
-    const out = clip(resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1'));
-    this.update(id, { status, out });
+    let text = resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
+    if (e.kind !== 'command' || e.at == null) { this.update(id, { status, out: clip(text) }); return; }
+    // a command: how long it ran, and the exit code a failed one leads its output with ("Exit code 1")
+    const code = isError ? /^Exit code (\d+)\n?/.exec(text) : null;
+    if (code) text = text.slice(code[0].length);
+    this.update(id, { status, out: clip(text), ms: Math.max(0, at - e.at), ...(code ? { exit: +code[1] } : {}) } as Partial<ToolEvent>);
   }
 
   private toSub(toolId: string, f: (fold: ClaudeFold) => void) {

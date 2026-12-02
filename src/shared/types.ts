@@ -94,8 +94,9 @@ export interface ThreadMeta {
 export interface BgTask {
   id: string;
   kind: 'shell' | 'agent' | 'monitor';
-  /** The command, or the subagent's task. */
+  /** The command, or the subagent's task. A shell's summary when its harness wrote one (then `cmd` is the command). */
   label: string;
+  cmd?: string;
   status: 'running' | 'done' | 'failed' | 'stopped';
   started: number;
   ended?: number;
@@ -119,7 +120,10 @@ export type ThreadEvent =
   | { t: 'user'; id: string; text: string; images?: string[]; at?: number }
   | { t: 'text'; id: string; text: string; streaming?: boolean }
   | { t: 'thinking'; id: string; text: string }
-  | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind; /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string }
+  | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind;
+      /** a command's summary, as its harness wrote it (Claude Code's `description`, Antigravity's `toolSummary`) */ desc?: string;
+      /** a command's start (epoch ms), how long it ran, and its exit code, where the harness says */ at?: number; ms?: number; exit?: number;
+      /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string }
   | { t: 'edit'; id: string; path: string; add: number; del: number; diff?: string; status: 'running' | 'done' | 'failed' }
   | { t: 'todo'; id: string; items: { text: string; done: boolean }[] }
   /** A subagent. `events`: its turns as they stream in (the full record comes from api.threads.sub). `agent`: the

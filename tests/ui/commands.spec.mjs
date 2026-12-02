@@ -127,7 +127,7 @@ await test('/compact leaves one notice and no message of yours; a settings chang
   await composer(p).fill('Go on');
   await composer(p).press('Enter');
   await p.locator('.pane.focus .m-asst', { hasText: 'browser preview' }).last().waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .live'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .live, .pane.focus .shine'));
   await composer(p).fill('/model haiku');
   await composer(p).press('Escape');
   await composer(p).press('Enter');
