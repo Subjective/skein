@@ -49,6 +49,12 @@ export function langOf(path: string): Lang {
   return BY_EXT[ext] || PLAIN;
 }
 
+/** A code fence's language from its info string: an extension (`ts`, `py`) or a name (`python`, `typescript`,
+ *  `shell`). Null for one this highlighter does not know. */
+const FENCE: Record<string, Lang> = { shell: BY_EXT.sh, console: BY_EXT.sh, powershell: BY_EXT.ps1, pwsh: BY_EXT.ps1, golang: BY_EXT.go };
+for (const [ext, l] of Object.entries(BY_EXT)) { FENCE[ext] ??= l; FENCE[l.name.toLowerCase()] ??= l; }
+export const langOfFence = (info: string): Lang | null => FENCE[info.trim().split(/[\s{]/)[0].toLowerCase()] ?? null;
+
 export type Tok = [cls: string, text: string];
 /** Carried from one line to the next: inside a block comment, or a template string. */
 export type HlState = '' | 'block' | 'tpl';
