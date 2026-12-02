@@ -281,6 +281,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   with a command or a chip ("Model: Sonnet 5.5 · Permissions: Plan mode", rewritten while nothing else happens in
   the thread). Whatever else Claude Code answers itself is a notice when it is one line. Notices sit after a reply's
   actions, not inside it. The kinds are in shared/commands COMMAND_KIND.
+- **Commands typed in Claude Code's terminal** (owner, 2026-12-02): they stay in the terminal. The chat shows only
+  what they changed: /compact's notice, and a model or effort change as the same settings line the chat's pickers
+  leave. Your command, its output and no-op answers ("Closed memory") are not shown. A ! shell line shows as your
+  message. /clear moves the thread (chat included) to the new conversation; the old one becomes its own thread.
+  Switching back to chat updates the context ring from the transcript.
 - **Compaction while it runs** (owner, 2026-12-02): a compaction (/compact, or the harness's own when the context
   fills) shows its notice at once, shimmering "Compacting context" like the Working line, and the same row then
   reads "Context compacted" (or why it failed). One that never finishes is dropped. A /compact started in Claude's

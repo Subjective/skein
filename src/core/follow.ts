@@ -193,6 +193,23 @@ export class Follower {
     return events;
   }
 
+  /** The thread moved to another session (/clear in its terminal): read that one, drop what the old one showed and
+   *  push what the new one has. */
+  async switched() {
+    const was = this.following;
+    this.stop();
+    const t = this.t; if (!t) return;
+    const found = await locate(t, this.host.machine(t.machine)).catch(() => null);
+    const end = found ? found.text.lastIndexOf('\n') + 1 : 0;
+    this.path = found?.path ?? null;
+    this.offset = found ? Buffer.byteLength(found.text.slice(0, end)) : 0;
+    this.entries = found ? jsonLines(found.text.slice(0, end)) : [];
+    this.fresh = [];
+    this.loaded = !!found;
+    await this.refold();
+    if (was) this.start();
+  }
+
   /** Start tailing (after load). Idempotent. */
   start() {
     if (this.tail || !this.path || !this.loaded) return;
@@ -299,6 +316,8 @@ export interface FollowsHost extends FollowHost {
   bySession(sessionId: string): ThreadMeta | undefined;
   /** A transcript of a session no thread has yet was written on this computer (a new session started outside Skein). */
   unknown?(harness: ThreadMeta['harness']): void;
+  /** The thread whose terminal moved to this new session (/clear in Claude Code), now pointing at it; if any. */
+  moved?(harness: ThreadMeta['harness'], sessionId: string): Promise<ThreadMeta | undefined>;
 }
 
 /** Every follower, and the directory watchers that wake them on this computer.
@@ -313,6 +332,7 @@ export class Follows {
   private watchers: TreeWatch[] = [];
   private unknownTimer: ReturnType<typeof setTimeout> | null = null;
   private tried = new Set<string>();
+  private asked = new Set<string>();
 
   constructor(private host: FollowsHost, private o: FollowerOptions & { watch?: boolean; dropMs?: number } = {}) {
     if (o.watch !== false) {
@@ -382,6 +402,17 @@ export class Follows {
   changed(file: string) {
     const s = sessionOfFile(file); if (!s) return;
     const t = this.host.bySession(s.id);
+    // a new session may be a thread's terminal starting over (/clear): that thread follows it
+    if (!t && this.host.moved && !this.asked.has(s.id)) {
+      this.asked.add(s.id);
+      void this.host.moved(s.harness, s.id).catch(() => undefined).then(m => {
+        if (!m) { this.changed(file); return; }
+        void this.map.get(m.id)?.switched();
+        // the conversation it left becomes a thread of its own, as one cleared in the chat stays
+        this.host.unknown?.(s.harness);
+      });
+      return;
+    }
     if (!t || t.harness !== s.harness || this.host.machine(t.machine).ssh) {
       // look once per new session (discovery reads every recent transcript's head; one it can't parse would loop)
       if (!t && this.host.unknown && !this.tried.has(s.id) && !this.unknownTimer && this.tried.add(s.id)) this.unknownTimer = setTimeout(() => { this.unknownTimer = null; this.host.unknown?.(s.harness); }, 4000);

@@ -8,6 +8,7 @@
 //   a subagent's prompt      `p-${tool_use id}` (the first message of its own transcript)
 import { dur as fmtDur } from '../../../shared/duration';
 import { commandKind } from '../../../shared/commands';
+import { EFFORTS } from '../../../shared/models';
 import type { StepKind, ThreadEvent } from '../../../shared/types';
 import { clip, countDiff, errorKind, replaceDiff, textOf, tidy } from '../common';
 import { exitOf } from '../tasks';
@@ -35,6 +36,8 @@ export interface UserIn {
   isVisibleInTranscriptOnly?: boolean;
   isSynthetic?: boolean;
   toolUseResult?: unknown;
+  /** What wrote the entry: 'sdk-ts' is Skein's chat (the Agent SDK); 'cli' is Claude Code's own terminal. */
+  entrypoint?: string;
 }
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -48,9 +51,36 @@ export function userText(raw: string): string | null {
     const args = raw.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]?.trim();
     return (cmd[1].trim().startsWith('/') ? cmd[1].trim() : '/' + cmd[1].trim()) + (args ? ' ' + args : '');
   }
+  // a ! line run in the terminal's shell mode: what was run, as typed
+  const bash = raw.match(/^\s*<bash-input>([\s\S]*?)<\/bash-input>/)?.[1]?.trim();
+  if (bash) return '!' + bash;
   const t = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
   if (!t || /^<(local-command-|command-|bash-|user-memory-input|task-notification)/.test(t) || /^Caveat: /.test(t)) return null;
   return t;
+}
+
+/** A command Claude Code runs itself (`<command-name>`), as typed: '/model sonnet'. */
+function typedCommand(raw: string): string | null {
+  const name = raw.match(/<command-name>([^<]*)<\/command-name>/)?.[1]?.trim();
+  if (!name) return null;
+  const args = raw.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]?.trim();
+  return (name.startsWith('/') ? name : '/' + name) + (args ? ' ' + args : '');
+}
+
+const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+/** What a local command printed, from its `<local-command-stdout>` (the terminal's colours taken out). */
+export function localOutput(raw: string): string | null {
+  const out = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(raw)?.[1];
+  return out == null ? null : out.replace(ANSI, '').trim();
+}
+
+/** A model or effort change Claude Code made from its terminal, from what it printed: ['Model', 'Sonnet 5.5']. */
+export function settingOf(text: string): [string, string] | null {
+  const m = /^Set model to `?([^`\n]+?)`?(?= and saved|\s*\(|\s*$)/.exec(text);
+  if (m) return ['Model', m[1].trim()];
+  const e = /^Set effort level to ([\w-]+)/.exec(text);
+  if (e) return ['Effort', EFFORTS.find(x => x.id === e[1].toLowerCase())?.label ?? e[1]];
+  return null;
 }
 
 /** The one-line argument a tool row shows. */
@@ -120,6 +150,10 @@ export function promptOf(m: UserIn): { text: string; images: string[] } | 'inter
   return { text: text ?? '', images };
 }
 
+/** Whether an entry was written by Claude Code's own terminal (or another front end), not Skein's chat. Entries
+ *  without one (older Claude Code) count as the chat's. */
+const isTerminal = (entrypoint?: string) => !!entrypoint && !entrypoint.startsWith('sdk');
+
 /** The id of a subagent's prompt event (see the constructor's promptId). */
 export const subPromptId = (toolId: string) => `p-${toolId}`;
 
@@ -145,6 +179,14 @@ export class ClaudeFold {
   private last: string | null = null;
   /** The last prompt was an info or notice command (shared/commands COMMAND_KIND). */
   command: 'info' | 'notice' | undefined;
+  /** The last command was typed in Claude Code's own terminal, not sent from the chat: only what it changed in the
+   *  thread (its model or effort) shows in the chat. */
+  private term = false;
+  /** A local command's caveat came just before: the command after it is one Claude Code runs itself. */
+  private caveat = false;
+  /** The settings notice the terminal's commands last wrote, while nothing has followed it. */
+  private setting: { id: string; parts: Map<string, string> } | null = null;
+  private lastPut: string | null = null;
 
   /** promptId: this fold reads a subagent's transcript, whose first prompt is the task it was given: that event
    *  takes this id, so the prompt shown when it started (live) and the one read back (history) are one event. */
@@ -181,15 +223,26 @@ export class ClaudeFold {
     const blocks: Block[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as Block[]) : [];
     const results = blocks.filter(b => b.type === 'tool_result');
     for (const r of results) this.toolResult(String(r.tool_use_id), r.content, !!r.is_error, m.toolUseResult, m.uuid, this.at(m));
-    if (results.length || m.isMeta || m.isSynthetic || m.isCompactSummary || m.isVisibleInTranscriptOnly) { if (m.uuid) this.last = m.uuid; return; }
+    if (results.length || m.isMeta || m.isSynthetic || m.isCompactSummary || m.isVisibleInTranscriptOnly) {
+      if (m.isMeta && blocks.some(b => b.type === 'text' && String(b.text).includes('<local-command-caveat>'))) this.caveat = true;
+      if (m.uuid) this.last = m.uuid;
+      return;
+    }
+    const raw = blocks.filter(b => b.type === 'text').map(b => String(b.text)).join('\n');
+    const out = localOutput(raw);
+    if (out != null) { this.said('lc-' + (m.uuid ?? this.now()), out); if (m.uuid) this.last = m.uuid; return; }
     const note = taskNotification(blocks);
     if (note) { this.taskEnded(note.toolId, note.status, note.summary, note.ms); if (m.uuid) this.last = m.uuid; return; }
     const p = promptOf(m);
     if (p === 'interrupted') { this.put({ t: 'interrupted', id: m.uuid ?? 'i' + this.now() }, m.uuid); return; }
     if (!p) { if (m.uuid) this.last = m.uuid; return; }
-    // an info command (/context) shows nothing; one that changes the thread (/compact) only its notice
+    // an info command (/context) shows nothing; one that changes the thread (/compact) only its notice; a local
+    // command typed in the terminal stays there
+    const local = this.caveat && !!typedCommand(raw);
+    this.caveat = false;
     this.command = p.images.length ? undefined : commandKind('claude', p.text);
-    if (this.command) { if (m.uuid) this.last = m.uuid; return; }
+    this.term = local && isTerminal(m.entrypoint);
+    if (this.command || this.term) { if (m.uuid) this.last = m.uuid; return; }
     const id = this.promptId ?? m.uuid ?? 'u' + this.now();
     this.promptId = undefined;
     this.before.set(id, m.parentUuid ?? this.last);
@@ -197,11 +250,31 @@ export class ClaudeFold {
   }
 
   notice(id: string, text: string, live?: boolean) { this.put({ t: 'notice', id, text, ...(live ? { live } : {}) }); }
+  /** A command Claude Code ran itself, kept as a system `local_command` entry (no message of yours is shown). */
+  localCommand(raw: string, entrypoint?: string) {
+    const typed = typedCommand(raw); if (!typed) return;
+    this.caveat = false;
+    this.command = commandKind('claude', typed);
+    this.term = isTerminal(entrypoint);
+  }
   /** What a local command printed (Claude Code answered it, not the model): nothing for an info command, whose
-   *  answer was its popup; a line is a notice; more than a line reads as a reply. */
+   *  answer was its popup, or a notice command (/compact), which leaves its own line; otherwise a line is a notice
+   *  and more than a line reads as a reply. One typed in the terminal was answered there: only a model or effort
+   *  change shows, as the line the chat's own pickers leave. */
   said(id: string, text: string) {
-    if (this.command === 'info' || !text) return;
+    text = text.replace(ANSI, '').trim();
+    if (this.term) { const s = settingOf(text); if (s) this.changed(id, s); return; }
+    if (this.command || !text) return;
     if (text.includes('\n')) this.put({ t: 'text', id, text }); else this.notice(id, tidy(text, 200));
+  }
+  /** One "Model: X · Effort: Y" line for changes made one after another (as SettingsNotices does for the chat). */
+  private changed(id: string, [k, v]: [string, string]) {
+    const open = this.setting && this.lastPut === this.setting.id ? this.setting : null;
+    const s = open ?? { id: 'set-' + id, parts: new Map<string, string>() };
+    s.parts.delete(k); s.parts.set(k, v);
+    this.setting = s;
+    const text = ['Model', 'Effort'].filter(x => s.parts.has(x)).map(x => `${x}: ${s.parts.get(x)}`).join(' · ');
+    this.put({ t: 'notice', id: s.id, text, icon: 'sliders' });
   }
   worked(id: string, ms: number) { this.put({ t: 'worked', id, ms }); }
   error(id: string, kind: ErrorKindArg, text: string) { this.put({ t: 'error', id, kind, text }); }
@@ -303,6 +376,7 @@ export class ClaudeFold {
     if (uuid) { this.uuidOf.set(e.id, uuid); this.last = uuid; }
     const replace = this.seen.has(e.id);
     this.seen.add(e.id);
+    this.lastPut = e.id;
     this.emit(e, replace);
   }
 }

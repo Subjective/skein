@@ -19,8 +19,9 @@ import { Machines } from '../core/machines';
 import { machineIO, moveBlocked, moveSession } from '../core/move';
 import { Ptys, ptyAvailable } from '../core/pty';
 import { Handoff } from '../core/handoff';
-import { cwdOf, harnessOf, harnessUnder, listProcs, treeOf } from '../core/detect';
-import { Follows } from '../core/follow';
+import { claudeSessionOf, cwdOf, harnessOf, harnessUnder, listProcs, treeOf } from '../core/detect';
+import { Follows, locate } from '../core/follow';
+import { claudeContextUsed } from '../core/harness/claude/history';
 import type { Store } from '../core/store';
 import { carriedPrompts, ownEvents } from '../core/side';
 import { Threads } from '../core/threads';
@@ -122,7 +123,36 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     },
     read: t => harnesses.history(t, M(t.machine)),
     unknown: () => { void sessionsOn(M('local'), 150).then(f => { for (const t of threads.discover('local', f)) emit({ type: 'thread', thread: t }); }, () => {}); },
+    moved: async (harness, sid) => {
+      const open = ptys.threads().filter(p => p.pid && !M(p.machine).ssh && threads.list().find(t => t.id === p.thread)?.harness === 'claude');
+      if (harness !== 'claude' || !open.length) return undefined;
+      // Claude Code may write the new transcript a moment before it notes the new session for its process
+      for (let i = 0; i < 4; i++) {
+        const procs = await listProcs().catch(() => []);
+        for (const p of open) {
+          for (const pid of treeOf(procs, p.pid!)) {
+            if (await claudeSessionOf(pid) !== sid) continue;
+            log('detect', p.thread, 'moved to session', sid);
+            return threads.update(p.thread, { sessionId: sid });
+          }
+        }
+        await new Promise(r => setTimeout(r, 500));
+      }
+      return undefined;
+    },
   });
+  /** Back in the chat after the terminal drove: the context ring counts what the terminal's turns (or its /compact)
+   *  left. Read from the transcript, as the parked terminal still owns the session. The split by kind is dropped:
+   *  it is for the old count. */
+  const termContext = async (id: string) => {
+    const t = threads.get(id), max = t.ctxTokens?.max;
+    if (t.harness !== 'claude' || !max) return;
+    const found = await locate(t, M(t.machine)); if (!found) return;
+    const used = claudeContextUsed(found.text);
+    if (used == null || used === t.ctxTokens!.used) return;
+    const compactAt = t.ctxTokens!.compactAt;
+    threads.update(id, { ctx: Math.min(100, Math.round((used / max) * 100)), ctxTokens: { used, max, ...(compactAt ? { compactAt } : {}) } });
+  };
   /** A thread's whole record, read through the follower, so live pushes pick up exactly where it ends. */
   const historyOf = async (id: string) => {
     const t = threads.get(id);
@@ -301,6 +331,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
           const d = drivers.get(id); if (d) { await d.release(); drivers.delete(id); }
         } else if (!(await handoff.toChat(id))) return; // the terminal took it back while its turn ran
         threads.update(id, { drive: view });
+        if (view === 'chat') void termContext(id).catch(e => log('chat', 'context', (e as Error).message));
       },
       follow: (id, on) => follows.follow(id, on),
       steerQueued: (id, q) => driver(id).steerQueued(q),
