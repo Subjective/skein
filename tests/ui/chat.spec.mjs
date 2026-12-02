@@ -57,14 +57,18 @@ await test('send: the end of the reply stays in view, clear of the fade, with a 
   c = await clear(); assert.ok(c.end && c.gap >= 56, `the reply's last row in view (${JSON.stringify(c)})`);
 }, { viewport: { width: 1280, height: 520 } });
 
-await test('send: the Thinking line counts from the send, not from when the chat opened or the last turn began', async p => {
+await test('send: the Thinking line has no time; the Working header counts from the send, not from when the chat opened', async p => {
   await openChat(p, 'Add timestamps to chat rows');
-  await settle(p, 3500);   // the chat has been open a while: the old timer started here, so it showed 3s at once
+  await settle(p, 3500);   // the chat has been open a while: a timer started here would be 3s ahead
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
-  const t = p.locator('.pane.focus .live .dim');
-  await t.waitFor();
-  assert.equal(await t.textContent(), '0s');
-  await p.locator('.pane.focus .live').waitFor({ state: 'detached', timeout: 15000 });
+  await p.locator('.pane.focus .live').waitFor();
+  assert.equal(await p.locator('.pane.focus .live').innerText(), 'Thinking');
+  // "slowly" thinks for 4s, then reads a file: the turn's header takes over, timed from the send
+  const h = p.locator('.pane.focus .tool.turn > summary .v.shine');
+  await h.waitFor({ timeout: 15000 });
+  const n = Number(/^Working for (\d+)s$/.exec(await h.innerText())?.[1]);
+  assert.ok(n >= 3 && n <= 6, `Working for ${n}s`);
+  await p.locator('.pane.focus .shine').waitFor({ state: 'detached', timeout: 15000 });
 });
 
 await test('turn: a running turn\'s header counts how long it has worked', async p => {
@@ -2815,21 +2819,6 @@ await test('reader: ctrl-d / ctrl-u cross a picture taller than the window and a
   await pageThrough(p);
 }, { viewport: { width: 1280, height: 400 } });
 
-await test('reader: a cursor on the running turn\'s timer stays drawn as the timer ticks', async p => {
-  await openChat(p, 'Add timestamps to chat rows');
-  await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');   // holds the Thinking line for 4s
-  await p.locator('.pane.focus .live .dim').click(); await settle(p);
-  assert.equal(await mode(p), 'NORMAL');
-  const cur = () => p.evaluate(() => { const h = CSS.highlights.get('vcur')?.values().next().value; return h ? { text: h.startContainer.data, on: !h.collapsed && h.startContainer.parentElement.matches('.live .dim') } : null; });
-  const seen = new Set();
-  for (let i = 0; i < 10; i++) {
-    const c = await cur();
-    assert.ok(c?.on, `the cursor is drawn on the timer (${JSON.stringify(c)})`);
-    seen.add(c.text); await settle(p, 200);
-  }
-  assert.ok(seen.size >= 2, `the timer ticked (${[...seen]})`);
-});
-
 // ---- links in a reply: a click puts the reader's cursor on the link and follows it; enter / g x do from the keys ----
 async function linksReply(p) {
   await openChat(p, 'Add timestamps to chat rows');
@@ -3005,6 +2994,22 @@ await test('command: on the reader cursor its copy buttons show; y copies the co
   await keys(p, 'Shift+Y');
   assert.match(await p.evaluate(() => navigator.clipboard.readText()), /21 passed/);
   assert.equal(await row.evaluate(d => d.open), true, 'copying leaves it open');
+});
+
+await test('command: colours each program, variable and string; a heredoc\'s body stays plain', async p => {
+  await openChat(p, 'Profile slow orders query'); await openTurns(p);
+  const psql = p.locator('.pane.focus details.cx').first();
+  await psql.locator(':scope > summary').click(); await settle(p, 350);
+  const all = sel => psql.locator('.cx-cmd code ' + sel).allInnerTexts();
+  assert.deepEqual(await all('.sh-cmd'), ['cd', 'psql']);
+  assert.deepEqual(await all('.sh-env'), ['PGOPTIONS']);
+  assert.deepEqual(await all('.sh-var'), ['$DATABASE_URL']);
+  assert.deepEqual(await all('.sh-fl'), ['-X', '-v', '-f']);
+  await openChat(p, 'Migrate ETL config to TOML'); await openTurns(p);
+  const py = p.locator('.pane.focus details.cx').last();
+  await py.locator(':scope > summary').click(); await settle(p, 350);
+  assert.deepEqual(await py.locator('.cx-cmd code .sh-cmd').allInnerTexts(), ['python'], 'the python under it is not shell');
+  assert.equal(await py.locator('.cx-cmd code .sh-op').filter({ hasText: ';' }).count(), 0);
 });
 
 await test('command: with no summary (Codex) the row is Ran and the command; a failure shows its exit code', async p => {

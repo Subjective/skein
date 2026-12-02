@@ -299,8 +299,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   the time it has run with a small spinner in the place the grey tick takes when it ends (so the time stays put), or a red Exit N. Each part has its own copy button on hover or the row
   cursor. Codex gives a command's duration and exit code; Claude Code's are from the transcript times and the
   "Exit code N" its failed results begin with. Claude Code sends a running command's output only when it ends (the
-  SDK reports elapsed seconds), so its box shows the timer until then. A background command's row stays one line
-  (its output is in Background processes, whose rows show the summary and whose Output popup shows the command).
+  SDK reports elapsed seconds), so its box shows the timer until then. A background command's row is the same, tagged
+  "background": open, its box reads what the process has printed so far. In Background processes a summary is plain
+  words and a bare command is code; the Output popup has the summary on top and the command over the output.
+  Colours: each program blue, variables orange, assignments purple, strings green, flags and operators quieter; a
+  heredoc's body is another language, so it stays plain.
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
   and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader
