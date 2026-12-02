@@ -291,6 +291,30 @@ test('workspaces menu: New workspace “name”, r renames, d closes', async p =
   assert.doesNotMatch(await p.locator('#status .wsb').innerText(), /review/);
 });
 
+test('workspaces menu: the only workspace can still be renamed from the status bar', async p => {
+  assert.equal(await p.evaluate(() => window.__skein.S.workspaces.length), 1);
+  await p.locator('#status .wsb').click();
+  await p.locator('.menu.ws').waitFor();
+  const row = p.locator('.menu.ws .mi', { has: p.locator('.wact') }).first();
+  await row.hover();
+  assert.equal(await row.locator('.wact button[aria-label="Rename"]').count(), 1, 'rename shown');
+  assert.equal(await row.locator('.wact button[aria-label="Close workspace"]').count(), 0, 'the last workspace cannot close');
+  await row.locator('.wact button[aria-label="Rename"]').dispatchEvent('mousedown');
+  await p.keyboard.type(' one');
+  await keys(p, 'Enter');
+  assert.match(await p.locator('#status .wsb').innerText(), / one/);
+  await p.locator('.menu.ws').waitFor();
+  await keys(p, 'Escape r');
+  await p.keyboard.press('Control+a');
+  await p.keyboard.type('solo');
+  await keys(p, 'Enter');
+  assert.match(await p.locator('#status .wsb').innerText(), /^solo/);
+  await p.locator('.menu.ws').waitFor();
+  await keys(p, 'Escape d');
+  await settle(p, 150);
+  assert.equal(await p.evaluate(() => window.__skein.S.workspaces.length), 1, 'd keeps the last workspace');
+});
+
 test('command line: docked above the status bar, prefix match, arguments', async p => {
   await keys(p, 'Escape');
   await p.keyboard.type(':');
