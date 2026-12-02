@@ -1,4 +1,4 @@
-// An info command's answer (/status, /mcp, /context, /usage: shared/commands COMMAND_KIND), in a popup over the
+// An info command's answer (/status, /mcp, /context, /usage, /recap: shared/commands COMMAND_KIND), in a popup over the
 // composer, like the context popup: a quick look at how things are now, so nothing of it goes in the transcript.
 // Keys: j / k (and the arrows) scroll, ctrl-d / ctrl-u half a screen, gg / G the ends, y copies it, esc / q / enter
 // close and the keys go back to the composer. /mcp is a list of servers instead: j / k move over them, enter / l open
@@ -18,8 +18,9 @@ export function openCommandInfo(thread: string, cmd: string, anchor: HTMLElement
   return openLayer(close => <CommandPopup thread={thread} cmd={cmd} anchor={anchor} onClose={close} />);
 }
 
-/** Claude Code's /context is Markdown (headings, tables); /usage is plain text lined up in columns, kept as it is. */
-const isMarkdown = (t: string) => /^#{1,6} |^\|.*\|$|\*\*[^*]+\*\*|^[-*] /m.test(t);
+/** Claude Code's /context is Markdown (headings, tables) and /recap is prose; /usage is plain text lined up in
+ *  columns, kept as it is. */
+const isMarkdown = (t: string) => /^#{1,6} |^\|.*\|$|\*\*[^*]+\*\*|^[-*] /m.test(t) || !/\S {2,}\S/.test(t);
 
 /** The answer as text, for y and the copy button. */
 export const infoText = (i: CommandInfo) => [...(i.servers ?? []).map(x => `${x.name}: ${mcpLine(x)}`), ...(i.rows ?? []).map(([k, v]) => `${k}: ${v}`), ...(i.limits ?? []).map(l => `${l.label}: ${l.pct}% used${l.resets ? `, resets ${when(l.resets)}` : ''}`)].join('\n') || i.text || i.empty || '';
@@ -40,7 +41,7 @@ const MCP_ACTIONS: Record<McpAction, { key: string; icon: string; label: (x: Mcp
   toggle: { key: 'space', icon: 'power', label: x => (x.state === 'disabled' ? 'Turn on' : 'Turn off') },
 };
 
-const TITLES: Record<string, string> = { status: 'Status', mcp: 'MCP servers', context: 'Context', usage: 'Usage', cost: 'Usage' };
+const TITLES: Record<string, string> = { status: 'Status', mcp: 'MCP servers', context: 'Context', usage: 'Usage', cost: 'Usage', recap: 'Recap' };
 
 function CommandPopup({ thread, cmd, anchor, onClose }: { thread: string; cmd: string; anchor: HTMLElement; onClose(): void }) {
   const ref = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);

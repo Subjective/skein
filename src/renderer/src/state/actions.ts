@@ -162,6 +162,9 @@ export function activate(paneId: string, tabId: string) {
   save();
 }
 
+/** Tabs switched from the terminal back to chat: their chat takes the thread back (ChatView), as it would on Take back. */
+export const backToChat = new Set<string>();
+
 export function setView(t: Tab, v?: ViewKind) {
   if (t.kind !== 'thread') return;
   const next = v || (t.view === 'chat' ? 'term' : 'chat');
@@ -169,6 +172,8 @@ export function setView(t: Tab, v?: ViewKind) {
   const th = thread(t.thread);
   // Claude Code: showing the terminal hands it the thread (G4); the terminal view runs the handoff.
   if (th?.harness === 'claude' && next === 'term' && th.drive !== 'term') void api.chat.drive(th.id, 'term');
+  // and showing chat again gives it back (once the terminal's turn ends), so switching views needs no extra step
+  if (th?.harness === 'claude' && next === 'chat' && th.drive === 'term' && !th.external) backToChat.add(t.id);
   save();
 }
 

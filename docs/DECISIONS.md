@@ -173,7 +173,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Claude Code: one view drives a thread at a time** (G4). Chat drives through the Agent SDK. Showing the
   terminal waits for the turn to end (or "Interrupt and open"), then runs `claude --resume <id>`. While the
   terminal drives, chat is a read-only mirror with Show terminal and Take back; taking back waits for the
-  TUI's turn to end too. The TUI stays open after Take back, so a look at chat and back costs nothing; chat's
+  TUI's turn to end too. Switching a tab from its terminal to chat takes it back by itself (owner, 2026-12-02),
+  so the mirror only shows while the terminal finishes a turn ("Chat takes over when this turn finishes", Cancel). The TUI stays open after Take back, so a look at chat and back costs nothing; chat's
   first send closes it (refused while it is mid-turn), and the terminal view runs `claude --resume` again when it
   next shows, so it has what chat wrote. Two processes must never write one session at once: each chains entries
   off its own last message, the file forks, and a resume shows one branch (`core/handoff.ts`). Claude Code has no
@@ -272,7 +273,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   (`review/start`, the uncommitted changes or the words after it), /init (a prompt to write AGENTS.md, shown as
   /init).
 - **Command answers** (owner, 2026-11-30): a command's answer never looks like a model reply. Info commands
-  (/status, /mcp; Claude's /context, /usage) open a popup over the composer, like the context popup, and leave
+  (/status, /mcp; Claude's /context, /usage, /recap) open a popup over the composer, like the context popup, and leave
   nothing in the transcript (Claude's history drops them too). Each is drawn from the harness's numbers, not its
   text: /context is the context ring's popup, a bar split by what fills it with a legend (like Cursor's); /usage
   shows cost and time as rows and plan limits as bars (SDK usage call, else Claude Code's text); /mcp is a list of

@@ -15,6 +15,16 @@ async function openChat(p, title) {
   await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
 }
 const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content');
+/** The Claude thread its terminal drives, shown as chat while the terminal is mid-turn: the read-only mirror, waiting
+ *  to take the thread back. `release()` lets the terminal's turn end. */
+async function openMirror(p) {
+  await p.evaluate(() => {
+    const c = window.__skein.api.chat, drive = c.drive;
+    c.drive = (id, v) => v === 'chat' ? new Promise(r => { window.__release = () => r(drive(id, v)); }) : drive(id, v);
+  });
+  await openChat(p, 'Migrate ETL config to TOML');
+  await p.locator('.pane.focus .keep.on .mirror').waitFor();
+}
 /** Drag across the start of a reply's first paragraph in the focused popup. */
 async function dragIn(p, scope) {
   const b = await scope.locator('.m-asst p').first().boundingBox();
@@ -584,19 +594,28 @@ await test('error row: Retry now retries the turn', async p => {
   await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).waitFor();
 });
 
-await test('mirror: terminal drives, Take back gives chat the composer', async p => {
-  await openChat(p, 'Migrate ETL config to TOML');
+await test('mirror: switching to chat while the terminal is mid-turn waits for it, then gives chat the composer', async p => {
+  await openMirror(p);
   const bar = p.locator('.pane.focus .keep.on .mirror');
-  await bar.waitFor();
-  assert.ok((await bar.innerText()).includes('driving this thread in its terminal'));
+  assert.ok((await bar.innerText()).includes('Chat takes over when this turn finishes'));
   assert.equal(await p.locator('.pane.focus .keep.on .compw .comp').count(), 0);
+  await p.evaluate(() => window.__release());
+  await p.locator('.pane.focus .keep.on .compw .comp').waitFor();
+});
+
+await test('mirror: Cancel while chat waits leaves the terminal driving, and Take back then takes it', async p => {
+  await openMirror(p);
+  const bar = p.locator('.pane.focus .keep.on .mirror');
+  await bar.getByRole('button', { name: 'Cancel' }).click();
+  await bar.getByRole('button', { name: 'Take back' }).waitFor();
+  assert.ok((await bar.innerText()).includes('driving this thread in its terminal'));
+  await p.evaluate(() => { window.__skein.api.chat.drive = (id, v) => window.__skein.api.threads.update(id, { drive: v }); });
   await bar.getByRole('button', { name: 'Take back' }).click();
   await p.locator('.pane.focus .keep.on .compw .comp').waitFor();
 });
 
 await test('mirror: holding j past the end of the reader never moves the sidebar', async p => {
-  await openChat(p, 'Migrate ETL config to TOML');
-  await p.locator('.pane.focus .keep.on .mirror').waitFor();
+  await openMirror(p);
   const side = () => p.evaluate(() => ({ cur: window.__skein.S.sideCursor, top: document.querySelector('#side .list, #side')?.scrollTop ?? 0, rows: document.querySelectorAll('#side .row.cur').length }));
   await keys(p, 'k k k k');   // the reader, a few lines up from the end
   const before = await side();
@@ -2314,16 +2333,17 @@ await test('handoff: after chat sends, the terminal starts again and resumes (on
   await seg('Terminal').click();
   await p.locator('.pane.focus .keep.on .term-host .xterm').waitFor();
   await p.waitForFunction(() => window.__spawns.length === 1);
-  // a look at chat and back keeps the same TUI
+  // a look at chat and back keeps the same TUI; switching to chat gives it the thread, with no Take back to press
   await seg('Chat').click();
-  await p.locator('.pane.focus .keep.on .mirror').waitFor();
+  await p.locator('.pane.focus .keep.on .compw .comp').waitFor();
+  assert.equal(await p.locator('.pane.focus .keep.on .mirror').count(), 0);
+  assert.equal(await p.locator('.toast', { hasText: 'Chat has the thread again' }).count(), 0, 'no toast for a plain switch');
   await seg('Terminal').click();
   await p.locator('.pane.focus .keep.on .term-host .xterm').waitFor();
   await settle(p, 200);
   assert.equal(await p.evaluate(() => window.__spawns.length), 1, 'no restart when chat sent nothing');
-  // chat takes it back and sends: the TUI closes (no "exited" row), and showing the terminal starts it again
+  // chat sends: the TUI closes (no "exited" row), and showing the terminal starts it again
   await seg('Chat').click();
-  await p.locator('.pane.focus .keep.on .mirror').getByRole('button', { name: 'Take back' }).click();
   await composer(p).fill('Rename the env var too');
   await composer(p).press('Enter');
   await p.locator('.pane.focus .keep.on .m-user', { hasText: 'Rename the env var too' }).waitFor();
@@ -3105,7 +3125,7 @@ await test('command: with no summary (Codex) the row is Ran and the command; a f
 
 await test('command: a long command shows its first lines with Show more over the fade; l / h on the row show and hide the rest', async p => {
   // (Show more sits on the fade, so the shut box is no taller than six lines and the button)
-  await openChat(p, 'Migrate ETL config to TOML'); await openTurns(p);
+  await openMirror(p); await openTurns(p);
   const row = cxRow(p, 'Check every INI key');
   await row.locator(':scope > summary').click();
   const code = row.locator('.cx-cmd code'), more = row.locator('.cx-more');

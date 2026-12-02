@@ -224,6 +224,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (name === 'usage' || name === 'cost') return { title: 'Usage', rows: [['Cost', '$0.42'], ['API time', '2m 14s'], ['Wall time', '18m 3s'], ['Code changes', '+86 −12 lines'], ['Opus 5.5', '375.2k in · 6.8k out']],
         limits: [{ label: '5-hour limit', pct: 41, resets: Date.now() + 2.5 * 3600_000 }, { label: 'Weekly limit', pct: 73, resets: Date.now() + 3 * 86400_000 }] };
       if (name === 'context') return { title: 'Context' };
+      if (name === 'recap') return { title: 'Recap', text: 'You asked why session restores sometimes read a stale `lastActive`, and the cause was a read before the store flushed. The fix takes the restore lock and waits for the flush before reading, with a regression test added. Next: run the full suite and open the PR.' };
       const rows: [string, string][] = [['Model', t.model ?? 'Default'], ['Effort', t.effort ?? 'medium'], ['Permissions', t.perm ?? 'Default'], ['Folder', t.dir], [t.harness === 'codex' ? 'Thread' : 'Session', t.sessionId ?? '']];
       return { title: 'Status', rows: [...rows, ['Account', t.harness === 'codex' ? 'dev@example.com · pro' : 'dev@example.com · max'], ['Context', '64.2k / 200k tokens (32%)']],
         ...(t.harness === 'codex' ? { limits: [{ label: '5-hour limit', pct: 23, resets: Date.now() + 3 * 3600_000 }, { label: 'Weekly limit', pct: 92, resets: Date.now() + 4 * 86400_000 }] } : {}) };

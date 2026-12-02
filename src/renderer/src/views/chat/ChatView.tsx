@@ -102,10 +102,15 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   }, []);
   // the terminal hands the thread back: say so (the mockup's hand → chat)
   const wasMirror = useRef(mirror);
-  useEffect(() => { if (wasMirror.current && !mirror) toast('Chat has the thread again', { icon: 'chat' }); wasMirror.current = mirror; }, [mirror]);
+  // (not after a switch from the terminal, which gives it back as you'd expect)
+  const quietBack = useRef(false);
+  useEffect(() => { if (wasMirror.current && !mirror && !quietBack.current) toast('Chat has the thread again', { icon: 'chat' }); if (!mirror) quietBack.current = false; wasMirror.current = mirror; }, [mirror]);
   const mirrorRef = useRef<(() => void) | null>(null), mirrorRow = useRef<HTMLDivElement>(null);
   const takeOver = () => void api.threads.update(th.id, { external: 0 });
-  mirrorRef.current = outside ? takeOver : mirror && !taking ? () => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); } : null;
+  const takeBack = () => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); };
+  mirrorRef.current = outside ? takeOver : mirror && !taking ? takeBack : null;
+  // switched here from this tab's terminal: chat takes the thread back at once, or when the terminal's turn ends
+  useEffect(() => { if (t.view === 'chat' && A.backToChat.delete(t.id) && mirror && !outside && !taking) { quietBack.current = true; takeBack(); } }, [t.view]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<string | null>(null);
   const qref = useRef<number | null>(null);
   const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)   // the queue row with the keys (QueueTray), for rule 15's place / restore
@@ -607,7 +612,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             {taking
               ? <Button small data-esc onClick={() => { setTaking(false); void api.chat.drive(th.id, 'term'); }}>Cancel</Button>
               : <><Button small onClick={() => A.setView(t, 'term')}>Show terminal</Button>
-                <Button small variant="primary" title="Continue here. The terminal picks up what you send when you open it again" onClick={() => { setTaking(true); void api.chat.drive(th.id, 'chat').finally(() => setTaking(false)); }}>Take back</Button></>}
+                <Button small variant="primary" title="Continue here. The terminal picks up what you send when you open it again" onClick={takeBack}>Take back</Button></>}
           </div>
         ) : locked ? null : (
           <>

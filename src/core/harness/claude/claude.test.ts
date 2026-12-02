@@ -192,12 +192,15 @@ describe('Claude driver', () => {
     expect(u.limits).toEqual([{ label: '5-hour limit', pct: 41, resets: Date.parse('2026-11-30T09:00:00Z') }]);
   });
 
-  it("asks Claude Code /usage in a turn the transcript doesn't show, where the SDK has no structured answer", async () => {
+  const RECAP = 'You asked why session restores sometimes read a stale lastActive, and the cause was a read before the store flushed. ' +
+    'The fix takes the restore lock and waits for the flush before reading, with a regression test added. Next: run the full suite and open the PR.';
+  it("asks Claude Code /usage and /recap in a turn the transcript doesn't show, where the SDK has no structured answer", async () => {
     const synthetic = (text: string): SDKMessage => ({ type: 'assistant', uuid: 's-' + text.length, parent_tool_use_id: null, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text }] } } as never);
     const sent: string[] = [];
     const sdk = fakeSdk(async function* (m) {
       const c = m.message.content, text = typeof c === 'string' ? c : (c as { text?: string }[]).map(b => b.text ?? '').join(''); sent.push(text);
       if (text === '/usage') { yield synthetic('Estimated cost:  $0.01\nTotal duration:  6s'); yield result(0); return; }
+      if (text === '/recap') { yield synthetic(RECAP); yield result(0); return; }
       yield { type: 'assistant', uuid: 'a', parent_tool_use_id: null, message: { id: 'm', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] } } as never;
       yield result();
     });
@@ -207,6 +210,8 @@ describe('Claude driver', () => {
     const usage = await d.info('/usage');
     expect(sent).toEqual(['hello', '/usage']);
     expect(usage).toEqual({ title: 'Usage', text: 'Estimated cost:  $0.01\nTotal duration:  6s' });
+    // a recap is one long paragraph: all of it, not cut to a notice's length
+    expect(await d.info('/recap')).toEqual({ title: 'Recap', text: RECAP });
     await tick(20);
     expect(h.view().map(e => e.t)).toEqual(['user', 'text', 'worked']);
     expect(h.thread('t1').status).toBe('idle');
@@ -682,6 +687,15 @@ describe('Claude subagents', () => {
     const boundary = { type: 'system', subtype: 'compact_boundary', uuid: 'c1', parentUuid: null, logicalParentUuid: 'a1', compactMetadata: { preTokens: 31205, postTokens: 9467 } };
     expect(claudeContextUsed(text([...turn, boundary]))).toBe(9467);
     expect(claudeContextUsed(text([u('u9', null)]))).toBeNull();
+  });
+
+  it('history: /recap sent from the chat was its popup: nothing reads back', () => {
+    const rows = [
+      { type: 'user', uuid: 'r1', parentUuid: null, isMeta: true, entrypoint: 'sdk-ts', message: { role: 'user', content: '<local-command-caveat>Caveat</local-command-caveat>' } },
+      { type: 'user', uuid: 'r2', parentUuid: 'r1', entrypoint: 'sdk-ts', message: { role: 'user', content: '<command-name>/recap</command-name>\n<command-message>recap</command-message>\n<command-args></command-args>' } },
+      { type: 'system', subtype: 'local_command', uuid: 'r3', parentUuid: 'r2', entrypoint: 'sdk-ts', content: '<local-command-stdout>You asked for a three-sentence explanation of what a monad is, and I gave it.</local-command-stdout>' },
+    ];
+    expect(parseClaudeTranscript(rows).events).toEqual([]);
   });
 
   it("history: a local command sent from the chat (the SDK's entries) still reads back as before", () => {

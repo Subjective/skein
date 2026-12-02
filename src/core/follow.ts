@@ -31,7 +31,12 @@ export function claudeTurnState(entries: Rec[]): TurnState {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     if (e.isSidechain) continue;
-    if (e.type === 'system') { if (e.subtype === 'turn_duration') return 'idle'; continue; }
+    if (e.type === 'system') {
+      if (e.subtype === 'turn_duration') return 'idle';
+      // a local command's answer (/recap, /agents): Claude Code ran it, no reply follows
+      if (e.subtype === 'local_command' && /^<local-command-(stdout|stderr)>/.test(String(e.content ?? '').trim())) return 'idle';
+      continue;
+    }
     if (e.type === 'assistant') {
       const m = (e.message ?? {}) as Rec;
       if (e.isApiErrorMessage || e.error) return 'idle';
