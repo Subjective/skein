@@ -327,7 +327,8 @@ export class ClaudeDriver implements ChatDriver {
       if (x.skip_transcript || x.ambient) return;
       const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
       const label = kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description ?? ''}` : x.description ?? '';
-      const k = { id: x.task_id, kind, label: tidy(label, 200), started: Date.now(), ...(x.tool_use_id ? { from: x.tool_use_id } : {}) };
+      const cmd = kind === 'shell' && x.tool_use_id ? this.fold?.commandOf(x.tool_use_id) : undefined;
+      const k = { id: x.task_id, kind, label: tidy(label, 200), started: Date.now(), ...(x.tool_use_id ? { from: x.tool_use_id } : {}), ...(cmd && cmd !== label ? { cmd } : {}) };
       this.known.set(x.task_id, k);
       if (x.is_backgrounded) this.tasks.add({ ...k, status: 'running' });
     } else if (x.subtype === 'task_updated') {

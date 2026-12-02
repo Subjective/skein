@@ -138,7 +138,8 @@ export function BgTray(p: BgTrayProps) {
             <div key={t.id} role="listitem" data-id={t.id} className={cx('bgrow', t.status, p.cursor === i + 1 && 'cur')}
               onMouseDown={e => { if (!(e.target as Element).closest('button')) p.onCursor(i + 1); }} onDoubleClick={() => show(t)}>
               <span className="bgic"><Icon name={t.status === 'running' ? ICON[t.kind] : ENDED[t.status]} /></span>
-              {t.kind === 'agent' ? <span className="bglabel">{t.label}</span> : <code className="bglabel">{t.label}</code>}
+              {/* a task or a command's summary reads as words; a bare command as code */}
+              {t.kind === 'agent' || t.cmd ? <span className="bglabel" title={t.cmd}>{t.label}</span> : <code className="bglabel">{t.label}</code>}
               <span className="bgline">{hasOutput(t) ? lines[t.id] ?? '' : ''}</span>
               <span className={cx('bgmeta', t.status === 'failed' && 'c-del')}>{taskMeta(t)}</span>
               <span className={cx('bgact', p.cursor === i + 1 && 'on')}>
@@ -215,12 +216,12 @@ function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: 
     },
   });
 
-  const label = t?.label ?? '';
+  const label = t?.label ?? '', cmd = t?.cmd ?? label;
   return (
     <section id="task-output" ref={ref} popover="auto" aria-label={`Output of ${label}`} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
       <div className="ci-h">
         {!t || running ? <Spinner label="Running" /> : <Icon name={ENDED[t.status as keyof typeof ENDED]} />}
-        <code className="to-cmd" title={label}>{label}</code>
+        <code className="to-cmd" title={cmd}>{cmd}</code>
         {t && <span className={cx('to-meta', t.status === 'failed' && 'c-del')}>{running ? `Running · ${taskMeta(t)}` : taskMeta(t)}</span>}
         <IconButton small icon="copy" label="Copy" keys="y" onClick={copy} />
         {running && <Button small title="Stop it · x" onClick={() => void api.chat.stopTask(thread, id)}>Stop</Button>}

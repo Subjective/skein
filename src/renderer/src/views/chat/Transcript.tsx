@@ -146,10 +146,93 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
+  // a command; one in the background has its output in Background processes, so its row stays a line
+  if (kind === 'command' && e.arg && !e.bg && e.name !== 'BashOutput' && e.name !== 'KillShell') return <Command e={e} c={c} f={f} src={src} />;
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
   // started in the background: tagged, and running for as long as it does (Background processes over the composer)
   const meta = e.bg ? <><span className="bgtag" title="Runs in the background">background</span>{e.meta && <> {e.meta}</>}</> : e.meta;
+  if (e.bg && e.desc) return <Row src={src} f={f} k={k} icon={icon} verb={e.desc} status={stepStatus(e, c.thread)} meta={meta} />;
   return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={stepStatus(e, c.thread)} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+}
+
+/** A shell line in colour: each command's program, its flags, strings, and the operators between commands. */
+const Sh = memo(function Sh({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  let head = true, open = false, i = 0;   // open: an assignment waiting for its quoted value (A="x y" cmd)
+  for (const [t] of text.matchAll(/"(?:[^"\\]|\\.)*"?|'[^']*'?|&&|\|\||[|;&]|\d?>>?(?:&\d)?|<+|\s+|[^\s|;&<>"']+/g)) {
+    if (/^\s+$/.test(t)) { out.push(t); continue; }
+    const op: boolean = /^(&&|\|\||[|;&]|\d?>>?(&\d)?|<+)$/.test(t), env: boolean = head && /^\w+=/.test(t);
+    const cls = op ? 'sh-op' : /^["']/.test(t) ? 'sx-s' : env ? 'sx-t' : head ? 'sh-cmd' : /^--?[\w-]/.test(t) ? 'sh-fl' : '';
+    head = op || env || (open && /^["']/.test(t)); open = env && /=$/.test(t);
+    out.push(cls ? <span key={i++} className={cls}>{t}</span> : t);
+  }
+  return <>{out}</>;
+});
+
+/** How long a command took: tenths under ten seconds (Codex's 1.9s), then as everywhere else. */
+const took = (ms: number) => (ms < 9950 ? `${(ms / 1000).toFixed(1)}s` : dur(ms));
+/** When a running command was first seen, for one whose harness gives no start (Codex): its clock starts here. */
+const SEEN = new Map<string, number>();
+function Ticking({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  return <>{dur(Date.now() - since)}</>;
+}
+
+/** What a command printed: its end stays in view while it runs, unless you scrolled up to read. */
+function CmdOut({ text, live }: { text: string; live: boolean }) {
+  const r = useRef<HTMLPreElement>(null), end = useRef(true);
+  useLayoutEffect(() => { const b = r.current; if (live && b && end.current) b.scrollTop = b.scrollHeight; }, [text, live]);
+  return <pre ref={r} className="cx-out" onScroll={ev => { const b = ev.currentTarget; end.current = b.scrollHeight - b.scrollTop - b.clientHeight < 8; }}>{text}</pre>;
+}
+
+const copyOf = (text: string, what: string) => void navigator.clipboard?.writeText(text).then(() => toast(`Copied ${what}`, { icon: 'copy' }), () => {});
+/** A long command shows its first lines, fading, with Show more on the fade; the choice is kept per command. */
+const CMD_LINES = 6, CMD_ALL = new Set<string>();
+
+/** A shell command. Its row reads as the harness's summary of it ("Run the config loader tests"), or as Ran and the
+ *  command when there is none (Codex). Open (also while it runs), the box has the whole command on top, then what it
+ *  printed, and bottom right how it ended: the time it has run, a grey tick and its time, or its exit code. Copy
+ *  buttons for the command and the output show on hover and on the reader's cursor (y / Y). */
+function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; src: string }) {
+  const st = stepStatus(e, c.thread), live = st === 'running';
+  if (live && e.at == null && !SEEN.has(e.id)) SEEN.set(e.id, Date.now());
+  const cmd = useRef<HTMLElement>(null), [long, setLong] = useState(false), [all, setAll] = useState(() => CMD_ALL.has(src));
+  useLayoutEffect(() => {
+    const el = cmd.current; if (!el) return;
+    const measure = () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 19; setLong(el.scrollHeight > lh * (CMD_LINES + 1.5)); };
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
+  }, [e.arg]);
+  const showAll = (on: boolean) => { if (on) CMD_ALL.add(src); else CMD_ALL.delete(src); setAll(on); };
+  const failed = st === 'failed', exit = e.exit ?? (failed ? Number(/exit (\d+)/.exec(e.meta ?? '')?.[1] ?? NaN) : NaN);
+  const ended = failed ? [Number.isFinite(exit) ? `Exit ${exit}` : e.meta?.includes('stopped') ? 'Stopped' : 'Failed', e.ms != null ? took(e.ms) : ''].filter(Boolean).join(' · ') : null;
+  const since = e.at ?? SEEN.get(e.id);
+  const head = <>
+    {live ? <Spinner /> : <Icon name="terminal" />}
+    {e.desc ? <span className="v cx-sum">{e.desc}</span> : <><span className="v">Ran</span><code>{e.arg}</code></>}
+    {failed && <span className="meta c-del cx-shut">{Number.isFinite(exit) ? `exit ${exit}` : 'failed'}</span>}
+  </>;
+  return (
+    <Fold f={f} k={e.id} def={false} className="cx" src={src} head={head}>
+      <div className="cx-box" data-cmd={e.arg} data-out={e.out ?? ''}>
+        <div className={cx('cx-cmd', long && !all && 'shut')}>
+          {/* cut short, its faded lines open it too (unless you are selecting them) */}
+          <code ref={cmd} onClick={() => { if (long && !all && !getSelection()?.toString()) showAll(true); }}><span className="cx-ps" aria-hidden>$ </span><Sh text={e.arg} /></code>
+          <IconButton small icon="copy" label="Copy command" keys="y" onClick={() => copyOf(e.arg, 'command')} />
+          {/* as a long message's: on the fade while shut, under the command once open */}
+          {long && <button type="button" className="m-more cx-more" aria-expanded={all} title={all ? 'Show less of the command' : 'Show the whole command'}
+            onClick={() => showAll(!all)}><span>{all ? 'Show less' : 'Show more'}</span><Icon name="down" /></button>}
+        </div>
+        {e.out && <div className="cx-ob"><CmdOut text={e.out} live={live} /><IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copyOf(e.out!, 'output')} /></div>}
+        <div className={cx('cx-end', failed && 'c-del')}>
+          {live ? (since != null ? <Ticking since={since} /> : null)
+            : failed ? <><span>{ended}</span><Icon name="x" /></>
+              : <>{e.ms != null && <span>{took(e.ms)}</span>}<Icon name="check" /></>}
+        </div>
+      </div>
+    </Fold>
+  );
 }
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */

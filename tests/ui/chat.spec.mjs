@@ -2919,3 +2919,104 @@ await test('/new (Codex) and /clear (Claude) start a fresh thread with the same 
     await p.waitForFunction(() => document.querySelector('.pane.focus .chat') && !document.querySelector('.pane.focus .m-user'));
   }
 });
+
+// ---- shell commands: the summary on the row; open, the whole command over its output, and how it ended ----
+const cxRow = (p, text) => p.locator('.pane.focus details.cx', { has: p.locator(':scope > summary', { hasText: text }) }).first();
+const openTurns = p => p.evaluate(() => document.querySelectorAll('.pane.focus details.turn, .pane.focus details.run').forEach(d => { d.open = true; }));
+
+await test('command: the row reads as its summary; open, the box has the command, the output and a grey tick with its time', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Fix session-restore race'); await openTurns(p);
+  const row = cxRow(p, 'Run the sessions tests');
+  await row.waitFor({ state: 'attached' });
+  assert.equal((await row.locator(':scope > summary').innerText()).trim(), 'Run the sessions tests', 'no "Ran", no command on the row');
+  assert.equal(await row.evaluate(d => d.open), false, 'shut until opened');
+  await row.locator(':scope > summary').click(); await row.locator('.cx-cmd code').waitFor(); await settle(p, 250);
+  assert.equal(await row.locator('.cx-cmd code').innerText(), '$ pnpm test sessions');
+  assert.match(await row.locator('.cx-out').innerText(), /21 passed/);
+  assert.equal((await row.locator('.cx-end').innerText()).trim(), '4.2s');
+  assert.equal(await row.locator('.cx-end svg').count(), 1, 'and a tick');
+  // each part's copy shows on hover, and copies only that part
+  const cmdCopy = row.getByRole('button', { name: 'Copy command' }), outCopy = row.getByRole('button', { name: 'Copy output' });
+  await p.mouse.move(0, 0);
+  assert.equal(await cmdCopy.evaluate(b => getComputedStyle(b).opacity), '0');
+  await row.locator('.cx-cmd').hover(); await settle(p, 250);
+  assert.equal(await cmdCopy.evaluate(b => getComputedStyle(b).opacity), '1');
+  assert.equal(await outCopy.evaluate(b => getComputedStyle(b).opacity), '0', 'not the output\'s');
+  await cmdCopy.click();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'pnpm test sessions');
+  await row.locator('.cx-ob').hover(); await settle(p, 250);
+  await outCopy.click();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^ PASS {2}sessions\/store/);
+});
+
+await test('command: on the reader cursor its copy buttons show; y copies the command, Y the output', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Fix session-restore race'); await openTurns(p);
+  const row = cxRow(p, 'Run the sessions tests');
+  await row.locator(':scope > summary').click();
+  await composer(p).click(); await composer(p).press('Escape'); await keys(p, 'k');
+  for (let i = 0; i < 40 && !(await row.locator(':scope > summary.rowcur').count()); i++) await keys(p, 'k');
+  assert.equal(await row.locator(':scope > summary.rowcur').count(), 1, 'the cursor is on the row');
+  await p.mouse.move(0, 0); await settle(p, 250);
+  assert.equal(await row.getByRole('button', { name: 'Copy command' }).evaluate(b => getComputedStyle(b).opacity), '1');
+  assert.equal(await row.getByRole('button', { name: 'Copy output' }).evaluate(b => getComputedStyle(b).opacity), '1');
+  await keys(p, 'y');
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'pnpm test sessions');
+  await keys(p, 'Shift+Y');
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /21 passed/);
+  assert.equal(await row.evaluate(d => d.open), true, 'copying leaves it open');
+});
+
+await test('command: with no summary (Codex) the row is Ran and the command; a failure shows its exit code', async p => {
+  await openChat(p, 'Bump lockfile to fix CI'); await openTurns(p);
+  const row = p.locator('.pane.focus details.cx').first();
+  await row.waitFor();
+  assert.match((await row.locator(':scope > summary').innerText()).replace(/\s+/g, ' '), /^Ran pnpm install --lockfile-only exit 1$/);
+  await row.locator(':scope > summary').click(); await row.locator('.cx-end').waitFor(); await settle(p, 250);
+  assert.equal(await row.locator(':scope > summary .cx-shut').isVisible(), false, 'open, the box says how it ended instead');
+  assert.equal((await row.locator('.cx-end').innerText()).trim(), 'Exit 1 · 3.4s');
+  assert.equal(await row.locator('.cx-end svg').count(), 1, 'and a cross');
+  assert.notEqual(await row.locator('.cx-end').evaluate(el => getComputedStyle(el).color), await p.locator('.pane.focus .thread').evaluate(el => getComputedStyle(el).color), 'in red');
+});
+
+await test('command: a long command shows its first lines with Show more over the fade; l / h on the row show and hide the rest', async p => {
+  // (Show more sits on the fade, so the shut box is no taller than six lines and the button)
+  await openChat(p, 'Migrate ETL config to TOML'); await openTurns(p);
+  const row = cxRow(p, 'Check every INI key');
+  await row.locator(':scope > summary').click();
+  const code = row.locator('.cx-cmd code'), more = row.locator('.cx-more');
+  await more.waitFor();
+  const h = () => code.evaluate(el => el.clientHeight);
+  const shut = await h();
+  assert.ok(await code.evaluate(el => el.scrollHeight > el.clientHeight + 10), 'cut short');
+  await more.click();
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  assert.ok(await h() > shut + 20, 'the whole command');
+  await more.click();
+  assert.equal(await h(), shut);
+  // the keyboard: on the row, l shows all, h hides it again, h once more shuts the row
+  await p.locator('.pane.focus .mirror').waitFor();
+  await keys(p, 'Escape');
+  await p.locator('.pane.focus .thread').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await keys(p, 'G');
+  for (let i = 0; i < 40 && !(await row.locator(':scope > summary.rowcur').count()); i++) await keys(p, 'k');
+  assert.equal(await row.locator(':scope > summary.rowcur').count(), 1, 'the cursor is on the row');
+  await keys(p, 'l'); assert.equal(await more.getAttribute('aria-expanded'), 'true', 'l shows all');
+  await keys(p, 'h'); assert.equal(await more.getAttribute('aria-expanded'), 'false', 'h hides the rest');
+  await keys(p, 'h'); assert.equal(await row.evaluate(d => d.open), false, 'then shuts the row');
+});
+
+await test('command: a running one stays shut, opens like any row, and its box shows its output so far and the time it has run', async p => {
+  await openChat(p, 'Refactor queue worker'); await openTurns(p);
+  const row = p.locator('.pane.focus details.cx').last();
+  await row.waitFor({ state: 'attached' });
+  assert.equal(await row.locator(':scope > summary .spin').count(), 1, 'running');
+  assert.equal(await row.evaluate(d => d.open), false, 'not opened for you');
+  await row.locator(':scope > summary').click(); await row.locator('.cx-out').waitFor(); await settle(p, 250);
+  assert.match(await row.locator('.cx-out').innerText(), /test_worker\.py/);
+  const t0 = (await row.locator('.cx-end').innerText()).trim();
+  assert.match(t0, /^\d+s$/, 'its time, no tick');
+  assert.equal(await row.locator('.cx-end svg, .cx-end .spin').count(), 0, 'no second spinner: the row\'s is enough');
+  await p.waitForFunction(was => [...document.querySelectorAll('.pane.focus details.cx')].pop().querySelector('.cx-end').textContent.trim() !== was, t0, { timeout: 3000 });
+});

@@ -290,6 +290,15 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
   the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
   a restart. agy has no such thing.
+- **Shell commands in the chat** (owner, 2026-12-01): a command's row reads as its harness's summary of it (Claude
+  Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
+  Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,
+  past six lines faded, with Show more over the fade as on a long message), a hairline, what it printed (the end kept in view while it runs), and bottom right
+  the time it has run, a grey tick with its time, or a red Exit N with a cross. Each part has its own copy button on hover or the row
+  cursor. Codex gives a command's duration and exit code; Claude Code's are from the transcript times and the
+  "Exit code N" its failed results begin with. Claude Code sends a running command's output only when it ends (the
+  SDK reports elapsed seconds), so its box shows the timer until then. A background command's row stays one line
+  (its output is in Background processes, whose rows show the summary and whose Output popup shows the command).
 - **Status bar branch and place** (owner, 2026-11-25): the branch opens the branch picker (the same one as
   Changes' branch chip: filter, switch, create; an amber dot on the current branch when the tree is dirty),
   and a thread's machine and folder open the sidebar's move menu. Keys: leader `g` / `:branch [name]`, leader

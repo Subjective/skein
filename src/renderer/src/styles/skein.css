@@ -1347,7 +1347,7 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 #task-output .ci-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); color: var(--fg); font-size: 13px; }
 #task-output .ci-h .spin { width: 12px; height: 12px; }
 #task-output .ci-h svg.i { width: 14px; height: 14px; }
-#task-output .to-cmd { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12.5px var(--mono); }
+#task-output .to-cmd { flex: 1; min-width: 0; max-height: calc(1.5em * 3 + 4px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 2px; font: var(--mono-w) 12.5px/1.5 var(--mono); }   /* the whole command, up to three lines */
 #task-output .to-meta { flex: none; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 #task-output .to-note { color: var(--fg-4); }
 #task-output .to-out { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 12px 12px; font: var(--mono-w) 12px/1.55 var(--mono); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; user-select: text; }

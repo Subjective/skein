@@ -93,3 +93,29 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .seltb { padding: 0 3px; }
 .seltb .btn { padding: 0 8px; margin: 0; }
 .seltb i { margin: 0 3px; }
+
+/* A shell command (Transcript Command): the row is its summary; open, a box with the whole command, a hairline,
+   what it printed, and how it ended bottom right. Copy buttons show on hover and on the reader's cursor. */
+.cx .cx-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cx[open] > summary .cx-shut { display: none; }   /* the box says how it ended */
+.cx-box { position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
+.cx-cmd { position: relative; padding: 8px 40px 8px 12px; color: var(--fg); }
+.cx-cmd > code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: none; padding: 0; border-radius: 0; }
+.cx-cmd.shut > code { max-height: calc(1.6em * 6); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); }
+.cx-cmd.shut { padding-bottom: 28px; }
+.cx-ps { color: var(--fg-4); user-select: none; }
+.cx-more { display: flex; margin: 2px 0 -4px; font-family: var(--sans); }
+.cx-cmd.shut > .cx-more { position: absolute; left: 12px; bottom: 4px; margin: 0; }   /* on the fade: the box keeps its height */
+.cx-cmd.shut > code { cursor: pointer; }
+.cx-ob { position: relative; border-top: 1px solid var(--line); }
+.cx-out { margin: 0; padding: 8px 12px; max-height: calc(1.6em * 10 + 16px); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cx-box > :nth-last-child(2) { padding-bottom: 24px; }   /* room for how it ended, under the last part */
+.cx-box > .cx-ob:nth-last-child(2) { padding-bottom: 0; }
+.cx-box > .cx-ob:nth-last-child(2) > .cx-out { padding-bottom: 24px; }
+.cx-cmd > .ib, .cx-ob > .ib { position: absolute; top: 5px; right: 6px; opacity: 0; background: var(--bg-2); transition: opacity var(--ease); }
+.cx-cmd:hover > .ib, .cx-ob:hover > .ib, .cx > summary.rowcur ~ * .ib, .cx-box .ib:focus-visible { opacity: 1; }
+.cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 4px; font: 11.500px var(--sans); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
+.cx-end.c-del { color: var(--red); }
+.cx-end svg.i { width: 12px; height: 12px; }
+.sh-cmd { font-weight: 500; } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
+@media (prefers-reduced-motion: reduce) { .cx-cmd > .ib, .cx-ob > .ib { transition: none; } }
