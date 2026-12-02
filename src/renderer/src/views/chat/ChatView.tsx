@@ -363,11 +363,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) });
     tc.edit = undefined; bump(); stick.current = true; composer.current?.focus(true);
   };
-  const laterSides = useMemo(() => {
-    if (!tc.edit) return 0;
-    const i = lg.events.findIndex(e => e.id === tc.edit!.event);
-    return S.threads.filter(x => x.side && x.parent?.id === th.id && lg.events.findIndex(e => e.id === x.parent!.at) > i).length;
-  }, [tc.edit, lg.events, th.id]);
 
   // ---- our / commands ----
   const lastText = () => [...lg.events].reverse().find(e => e.t === 'text')?.id;
@@ -424,11 +419,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     thread: th, src: t.kind === 'sub' ? `sub:${t.sub}` : `ev:${th.id}`, main: t.kind !== 'sub' && !th.side, density,
     editing: tc.edit?.event,
     editBox: tc.edit && (
-      <>
-        <Composer ref={editor} tabId={t.id} thread={th} draft={tc.edit.draft} onDraft={d => { tc.edit!.draft = d; bump(); }} placeholder="Edit message"
-          onSend={resend} onLeave={cancelEdit} onCommand={onCommand} onLeaveUp={readAboveEdit} />
-        {laterSides > 0 && <div className="edit-note"><Icon name="branch" /><span>Resending keeps {laterSides === 1 ? 'the side chat' : `the ${laterSides} side chats`} from later replies, unlinked</span></div>}
-      </>
+      <Composer ref={editor} tabId={t.id} thread={th} draft={tc.edit.draft} onDraft={d => { tc.edit!.draft = d; bump(); }} placeholder="Edit message"
+        onSend={resend} onLeave={cancelEdit} onCommand={onCommand} onLeaveUp={readAboveEdit} />
     ),
     onEdit: t.kind === 'sub' || mirror || !canBranch(th.harness) ? undefined : (id, x, y) => {
       const own = x === undefined ? null : read.current?.querySelector(`.m-user[data-ev="${CSS.escape(id)}"] .mt`);

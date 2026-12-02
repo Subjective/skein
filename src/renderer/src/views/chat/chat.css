@@ -50,8 +50,6 @@
 .chat .empty .spin { width: 16px; height: 16px; }
 .seltb .btn { height: 24px; border: 0; background: none; }
 .seltb .btn:hover { background: var(--hover); }
-.edit-note { display: flex; align-items: center; gap: 7px; padding: 6px 4px 0 14px; color: var(--fg-3); font-size: 12.5px; }
-.edit-note svg.i { width: 13px; height: 13px; }
 #context-usage, #command-info { z-index: 60; }
 
 /* Timeline ticks, as in Cursor (Josh, 2026-11-20): a little thicker, and the pointer lengthens and darkens the ticks

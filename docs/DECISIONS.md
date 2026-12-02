@@ -183,7 +183,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   needs you (passphrase, verification code, new host key: one small dialog), red when down.
 - **Requests** (G7): several can wait at once; y / n answer the oldest, the card shows "1 of 3".
 - **Edit and resend** (G8) rewinds the thread to that message. Side chats that branched from later replies are
-  kept, unlinked, and the edit box says so.
+  kept, unlinked, and stay in /sidechats.
 - **Errors** (G9) are a row in the thread with the one action that helps: Restart (crash), Retry now (rate
   limit), Sign in (expired harness login), Copy install command (missing CLI). Context compaction is a quiet
   row. In a terminal the TUI prints its own error; a crashed process shows its exit line and Restart.
