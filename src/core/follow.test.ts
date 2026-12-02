@@ -88,6 +88,10 @@ describe('turn state', () => {
     expect(claudeTurnState(p(user('i', null, [{ type: 'text', text: '[Request interrupted by user]' }])))).toBe('idle');
     expect(claudeTurnState(p(user('c', null, '<local-command-stdout>Set model</local-command-stdout>')))).toBe('idle');
     expect(claudeTurnState(p(J({ type: 'system', subtype: 'turn_duration', durationMs: 10 })))).toBe('idle');
+    // /recap or /agents from Claude Code's terminal: the command is a user entry, its answer a system one
+    const cmd = user('c', null, '<command-name>/recap</command-name>\n<command-message>recap</command-message>\n<command-args></command-args>');
+    expect(claudeTurnState(p(cmd))).toBe('running');   // still writing the recap
+    expect(claudeTurnState(p([cmd, J({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>You asked for a recap.</local-command-stdout>' })].join('\n')))).toBe('idle');
   });
   it('Codex: task_started until task_complete or turn_aborted', () => {
     const ev = (type: string) => ({ type: 'event_msg', payload: { type } });
