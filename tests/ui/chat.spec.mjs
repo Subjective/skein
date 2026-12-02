@@ -740,7 +740,7 @@ await test('/side starts a side chat at once; /sidechats still lists them', asyn
   await openChat(p, 'Add timestamps to chat rows');
   const before = await p.evaluate(() => window.__skein.S.threads.filter(t => t.side).length);
   await composer(p).pressSequentially('/side');
-  await p.locator('.menu .mi', { hasText: 'Open a side chat' }).waitFor();
+  await p.locator('.menu .mi', { hasText: 'Manage side chats' }).waitFor();
   await p.locator('.menu .mi', { hasText: 'New side chat' }).click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
