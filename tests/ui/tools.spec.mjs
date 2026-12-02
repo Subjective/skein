@@ -134,10 +134,40 @@ await test('changes: j k { } move the cursor; enter folds and unfolds a file; h 
 await test('changes: clicking a file header folds it', async p => {
   await openChanges(p);
   const f = C(p).locator('.cfile[data-p="sessions/store.ts"]');
-  await f.locator('summary .f').click();
+  await f.locator('summary .ch').click();
   assert.equal(await f.evaluate(e => e.open), false);
-  await f.locator('summary .f').click();
+  await f.locator('summary .ch').click();
   assert.equal(await f.evaluate(e => e.open), true);
+});
+
+await test('changes: a header\'s name is underlined on hover and opens the file in a tab, without folding', async p => {
+  await openChanges(p);
+  const f = C(p).locator('.cfile[data-p="sessions/store.ts"]'), name = f.locator('summary .fo');
+  assert.equal(await name.evaluate(e => getComputedStyle(e).textDecorationLine), 'none');
+  await name.hover();
+  assert.equal(await name.evaluate(e => getComputedStyle(e).textDecorationLine), 'underline');
+  await name.click();
+  await p.locator('.pane.focus .file-v .src').waitFor();
+  assert.match(await p.locator('.pane.focus .file-v .crumbs').innerText(), /store\.ts/);
+  assert.equal(await p.locator('.changes .cfile[data-p="sessions/store.ts"]').evaluate(e => e.open), true, 'the diff stayed open');
+});
+
+await test('changes: the header copy button shows on hover and copies the relative path; Y does too', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChanges(p);
+  const f = C(p).locator('.cfile[data-p="ui/theme.css"]'), btn = f.getByRole('button', { name: 'Copy relative path' });
+  await C(p).locator('.tool-h').hover();
+  assert.equal(await btn.evaluate(e => getComputedStyle(e).opacity), '0');
+  await f.locator('summary').hover();
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('.pane.focus .cfile[data-p="ui/theme.css"] summary .cp')).opacity === '1');
+  await btn.click();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'ui/theme.css');
+  assert.match(await toastText(p), /Copied ui\/theme\.css/);
+  assert.equal(await f.evaluate(e => e.open), true, 'copying does not fold');
+  await keys(p, 'g g');
+  const first = (await files(p))[0];
+  await keys(p, 'Y');
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), first);
 });
 
 await test('changes: unmodified lines fold into a gap that expands on click and on enter', async p => {
@@ -233,6 +263,53 @@ await test('changes: clicking a file in the tree jumps to it; t hides and shows 
   assert.equal(await C(p).locator('.ctree').count(), 0);
   await C(p).getByRole('button', { name: 'Changed files' }).click();
   assert.equal(await C(p).locator('.ctree').count(), 1);
+});
+
+await test('changes: the whole tree row jumps to its file, the pointer over the counts too', async p => {
+  await openChanges(p);
+  // where the counts stay on hover (no revert outside the working tree): a click on them jumps too
+  await scopeChip(p).click();
+  await menu(p).getByText('All changes', { exact: true }).click();
+  await p.waitForFunction(() => /All changes/.test(document.querySelector('.pane.focus .changes [data-k=scope]')?.textContent || ''));
+  const last = (await files(p)).at(-1), row = C(p).locator('.ctree .tf', { has: p.locator(`.tfn[title="${last}"]`) });
+  const nums = row.locator('.tend');
+  assert.equal(await nums.evaluate(e => getComputedStyle(e).cursor), 'pointer');
+  await nums.click();
+  await settle(p, 200);
+  assert.equal(await curRow(p).evaluate(e => e.closest('.cfile').dataset.p), last);
+});
+
+await test('changes: hovering a tree file trades its counts for revert, which reverts it with Undo', async p => {
+  await openChanges(p);
+  const row = C(p).locator('.ctree .tf', { hasText: 'store.ts' }), rv = row.getByRole('button', { name: 'Revert sessions/store.ts' });
+  assert.equal(await rv.isVisible(), false);
+  assert.equal(await row.locator('.tend').isVisible(), true);
+  await row.hover();
+  assert.equal(await rv.isVisible(), true);
+  assert.equal(await row.locator('.tend').isVisible(), false);
+  await rv.click();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .cfile[data-p="sessions/store.ts"]'));
+  assert.match(await toastText(p), /Reverted store\.ts/);
+  await keys(p, 'u');
+  await p.waitForFunction(() => !!document.querySelector('.pane.focus .cfile[data-p="sessions/store.ts"]'));
+});
+
+await test('changes: a tree folder reverts every file in it on hover (X from the diff), one Undo brings them back', async p => {
+  await openChanges(p);
+  const dir = C(p).locator('.ctree .td', { hasText: 'sessions' }), rv = dir.getByRole('button', { name: 'Revert every file in sessions' });
+  assert.equal(await rv.isVisible(), false);
+  await dir.hover();
+  await rv.click();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .cfile[data-p^="sessions/"]'));
+  assert.match(await toastText(p), /Reverted 2 files in sessions/);
+  await keys(p, 'u');
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .cfile[data-p^="sessions/"]').length === 2);
+  // the keyboard: X on a file reverts its folder
+  while ((await curRow(p).evaluate(e => e.closest('.cfile').dataset.p)) !== 'sessions/store.ts') await keys(p, '}');
+  await keys(p, 'X');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .cfile[data-p^="sessions/"]'));
+  await keys(p, 'u');
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .cfile[data-p^="sessions/"]').length === 2);
 });
 
 await test('changes: V selects lines and y copies them', async p => {

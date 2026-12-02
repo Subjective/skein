@@ -221,7 +221,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Changes** (owner's reference, 2026-11-20): the scope menu shows +/- per scope; Commit is a split button
   (on main it reads "Create branch & commit"); a file tree on the right (search, select-all, stage boxes,
   A/M marks, hidden below 620px of pane); each file header has revert (with Undo) and stage; unchanged
-  runs fold to "N unmodified lines".
+  runs fold to "N unmodified lines". File actions like Cursor (owner, 2026-12-02): a header's name underlines on
+  hover and opens the file in a tab; a copy button on hover copies the relative path; a tree row is one click
+  target, and hovering a file or folder trades its +/- for revert (a folder reverts its files, one Undo, no confirm).
 - **Open file**: back / forward and a clickable path; the same right-hand tree as Changes, showing the whole
   project with the open file picked out, ignored folders dimmed and M/A marks; gutter bars for lines changed
   since the last commit; syntax colours, indent guides, the cursor's line highlighted; language badge in
