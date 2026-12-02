@@ -32,6 +32,9 @@ import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
 import { recentMouse } from '../../ui/VimField';
 import './chat.css';
 
+/** With Vim keys off, what a tab with nothing focused still takes: enter types, up reads, the mirror bar's arrows. */
+const NOVIM_IDLE = new Set(['enter', 'up', 'left', 'right', 'space', 'esc']);
+
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
 setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? e.name : 'Subagent'; });
 
@@ -169,6 +172,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     kind: 'layout', mode: () => 'NORMAL',
     key: k => {
       if ((k === 'y' || k === 'n') && answerKey(k === 'y')) return true;
+      if (!S.settings.vim && !NOVIM_IDLE.has(k)) return false;   // Vim keys off: the letters below are Vim's
       if ((k === 'i' || k === 'a' || k === 'enter') && composer.current) {   // back into the text at its END (mockup keys.js)
         const f = composer.current.field(); if (f) f.set(f.state().text); composer.current.focus(true); return true;
       }
@@ -529,7 +533,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       // (a drag that started on text and ended past a line's or paragraph's end keeps its selection)
       if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(down.x, down.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
       if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
-      reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
+      // with Vim keys off the mouse clicks and selects as in any app: no reader cursor, no NORMAL / VISUAL
+      if (S.settings.vim) reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
       if (tc.edit && (!s || s.isCollapsed)) { tc.edit = undefined; bump(); }
       if (!reader.on) {
         const el = document.activeElement as HTMLElement | null;

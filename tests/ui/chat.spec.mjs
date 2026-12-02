@@ -2133,6 +2133,39 @@ await test('reader: a mouse drag past a reply stops at its end, across a code bl
   assert.ok(!sel.includes('business hours'), 'not into the next message');
 });
 
+// ---- Vim keys off: the mouse clicks and selects as in any app; the arrows still read ----
+const vcur = p => p.evaluate(() => { const h = [...(CSS.highlights.get('vcur') || [])][0]; return h ? Math.round(h.getBoundingClientRect().top) : null; });
+await test('vim keys off: a click on a reply draws no reader cursor and a drag is a plain selection', async p => {
+  await openChat(p, 'Profile slow orders query');
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await p.locator('.pane.focus .m-asst').getByText('then on the primary').first().click();
+  await settle(p);
+  assert.equal(await p.locator('.pane.focus [data-read].rd').count(), 0, 'no reader on a click');
+  assert.equal(await vcur(p), null, 'no block cursor');
+  assert.equal(await p.locator('#status .vim').count(), 0, 'no mode in the status bar');
+  const b = await p.locator('.pane.focus .m-asst p').first().boundingBox();
+  await p.mouse.move(b.x + 4, b.y + 8); await p.mouse.down(); await p.mouse.move(b.x + 120, b.y + 8, { steps: 6 }); await p.mouse.up();
+  await p.locator('.seltb').waitFor();
+  assert.ok((await p.evaluate(() => getSelection().toString())).length > 3, 'the drag selected text');
+  assert.equal(await p.locator('.pane.focus [data-read].rd').count(), 0, 'no VISUAL: the browser\'s own selection');
+  await p.locator('.pane.focus .m-asst').getByText('then on the primary').first().click({ clickCount: 3 });
+  await settle(p);
+  assert.equal(await p.locator('.pane.focus [data-read].rd').count(), 0, 'a triple click is no V either');
+});
+
+await test('vim keys off: esc then up from the composer still reads; letters are not commands there; esc goes back', async p => {
+  await openChat(p, 'Profile slow orders query');
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await composer(p).click();
+  await p.keyboard.press('Escape'); await p.keyboard.press('ArrowUp'); await settle(p);
+  assert.ok(await p.locator('.pane.focus [data-read].rd').count(), 'the arrow keys read');
+  const at = await vcur(p) ?? await p.locator('.pane.focus .rowcur').count();
+  await keys(p, 'k k g g');
+  assert.equal(await vcur(p) ?? await p.locator('.pane.focus .rowcur').count(), at, 'k and g g do not move it');
+  await p.keyboard.press('Escape'); await settle(p);
+  assert.equal(await p.locator('.pane.focus [data-read].rd').count(), 0, 'esc leaves the reader');
+});
+
 // ---- V then y copies the Markdown behind the lines; v then y the text as shown (KNOWN-56) ----
 const clip = p => p.evaluate(() => navigator.clipboard.readText());
 async function readAt(p, text, position) {

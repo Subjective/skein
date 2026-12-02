@@ -1227,6 +1227,25 @@ await test('file: a drag selects in VISUAL with Add to Chat; the line number put
   assert.deepEqual([s.line, s.col], [3, 0], 'line 3, column 0');
 });
 
+await test('changes: with Vim keys off a click draws no cursor and a triple click is a plain selection; the arrows bring it back', async p => {
+  await openChanges(p);
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  const line = C(p).locator('.diff.flat .dl.add .c').filter({ hasText: 'import { load }' }).first();
+  const w = await wordAt(line, 'load');
+  await p.mouse.click(w.x, w.y);
+  await settle(p, 150);
+  assert.equal(await C(p).locator('.vc').count(), 0, 'no character cursor');
+  assert.equal(await curRow(p).count(), 0, 'no cursor row');
+  await p.mouse.click(w.x, w.y, { clickCount: 3 });
+  await settle(p, 150);
+  assert.equal(await C(p).locator('.dl.vsel').count(), 0, 'not V-LINE rows');
+  assert.match(await selText(p), /import \{ load \}/);
+  assert.equal(await p.locator('#status .vim').count(), 0, 'no mode in the status bar');
+  await p.keyboard.press('ArrowDown');
+  await settle(p, 100);
+  assert.equal(await curRow(p).count(), 1, 'the keys show the cursor again');
+});
+
 await test('changes: a click draws the character cursor; double click, drag and triple select with Add to Chat, not open the file', async p => {
   await openChanges(p);
   const tabs = await p.locator('.tab').count();
