@@ -20,6 +20,7 @@
   --mono-w: 350;
   --ease: 120ms ease;
   --fade: 220ms cubic-bezier(.2, .7, .2, 1);   /* things that come and go as a pane resizes (MOTION.slow + MOTION.ease) */
+  --shine: 1.6s;   /* one shimmer cycle ("Thinking", "Working for", "Compacting context"): the light crosses the text in half of it, Cursor's pace */
   /* the timeline's tick bars and their spacing (Josh, 2026-12-01: a touch thicker than 1.5px, spacing kept in proportion).
      Ticks rounds both to whole device pixels and draws the bars with crisp edges, so every tick looks alike at 125% or 150% scaling. */
   --tick-h: 1.75px; --tick-pitch: 10px;
