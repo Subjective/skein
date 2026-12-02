@@ -62,7 +62,8 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 9. **Some things are one unit.** A row in a thread (tool call, subagent, side-chat chip) and a quoted
    selection in a composer take the cursor as a whole: no sideways movement inside, deleted whole.
 10. **The mouse does what the keys do.** Click a field: INSERT at that spot. Click read-only text: the
-    NORMAL cursor goes there. Double-click: the word, in VISUAL. Drag: VISUAL. Triple-click: V-LINE.
+    NORMAL cursor goes there. Double-click: the word, in VISUAL. Drag: VISUAL. Triple-click: V-LINE (in a chat
+    reply, the paragraph in VISUAL; in a code block, the line clicked).
 11. **A terminal belongs to the program running in it.** The harness TUI (or the shell) owns its input line,
     so in TERMINAL every key goes to the program, `esc` included: `esc` interrupts a turn, `esc` `esc` clears
     the line or opens the harness's rewind list, `ctrl-c`, `shift-tab` and the TUI's own menus all work as they

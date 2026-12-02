@@ -546,7 +546,7 @@ export class Reader {
     const from = e.detail >= 3 && down ? pt(down.x, down.y) ?? at : at;
     if (e.detail >= 3 && from) {
       const PARA = 'p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, .mt, summary';
-      const edges = (p: Pt) => { const para = p.n.parentElement?.closest(PARA); const ns = para ? this.texts(para).filter(n => n.data.trim()) : []; return ns.length ? { a: { n: ns[0], o: ns[0].data.length - ns[0].data.trimStart().length }, z: { n: ns[ns.length - 1], o: Math.max(0, ns[ns.length - 1].data.trimEnd().length - 1) } } : null; };
+      const edges = (p: Pt) => { const para = p.n.parentElement?.closest(PARA); if (para?.matches('pre')) return this.codeLine(para, p); const ns = para ? this.texts(para).filter(n => n.data.trim()) : []; return ns.length ? { a: { n: ns[0], o: ns[0].data.length - ns[0].data.trimStart().length }, z: { n: ns[ns.length - 1], o: Math.max(0, ns[ns.length - 1].data.trimEnd().length - 1) } } : null; };
       const p0 = edges(from), bd = this.blockOf(from), to = at && bd?.contains(at.n) && edges(at) ? at : from, p1 = edges(to);
       if (p0 && p1) {
         const back = !!(to.n.compareDocumentPosition(from.n) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -562,6 +562,21 @@ export class Reader {
       if (a && f) return this.begin(root, 'v', f, a);
     }
     if (at) this.begin(root, 'n', at);
+  }
+
+  /** The line of a code block (`pre`) that `p` is on, from its first character to its last: one line of code, as a
+   *  triple click shows it with Vim keys off, not the whole block. Its text runs over many nodes (one per coloured
+   *  token, the line breaks between them), so the line is found in the block's whole text. */
+  private codeLine(pre: Element, p: Pt): { a: Pt; z: Pt } | null {
+    const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), ns: Text[] = [], at: number[] = [];
+    let all = '', i0 = -1;
+    for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) { if (n === p.n) i0 = all.length + p.o; ns.push(n); at.push(all.length); all += n.data; }
+    if (i0 < 0) return null;
+    const s = all.lastIndexOf('\n', i0 - 1) + 1, e = all.indexOf('\n', i0), line = all.slice(s, e < 0 ? all.length : e);
+    if (!line.trim()) return null;
+    const a = s + line.length - line.trimStart().length, z = a + line.trim().length - 1;
+    const pt = (g: number): Pt => { let k = ns.length - 1; while (k > 0 && at[k] > g) k--; return { n: ns[k], o: g - at[k] }; };
+    return { a: pt(a), z: pt(z) };
   }
 
   /** Put the cursor at the start of an element (a quote's source, a timeline tick's message). */

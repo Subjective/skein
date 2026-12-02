@@ -2395,6 +2395,31 @@ await test('a triple click selects the whole paragraph, not one wrapped line, an
   assert.equal(await p.evaluate(() => getSelection().toString()), await para.innerText());
 });
 
+await test('a triple click in a code block selects the line clicked, not the block; dragged on, the lines dragged over', async p => {
+  await openChat(p, 'Profile slow orders query');
+  const pre = p.locator('.pane.focus .keep.on .m-asst pre.code').first();
+  await pre.scrollIntoViewIfNeeded();
+  const r = await pre.boundingBox(), lh = r.height / 2 - 5;
+  const line = async (y, n = 3) => { for (let i = 1; i <= n; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); } await settle(p, 200); };
+  // the second line, indented: from its first character to its last
+  await p.mouse.move(r.x + 60, r.y + lh * 1.5); await line();
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await p.evaluate(() => getSelection().toString()), 'ON orders (account_id, created_at);');
+  await keys(p, 'Escape');
+  // the first line, then dragged down onto the second: both lines
+  await p.mouse.move(r.x + 30, r.y + lh / 2);
+  for (let i = 1; i < 3; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); }
+  await p.mouse.down({ clickCount: 3 }); await p.mouse.move(r.x + 60, r.y + lh * 1.5, { steps: 6 }); await p.mouse.up({ clickCount: 3 });
+  await settle(p, 200);
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await p.evaluate(() => getSelection().toString()), 'CREATE INDEX orders_account_created\n  ON orders (account_id, created_at);');
+  await keys(p, 'Escape');
+  // with Vim keys off, the browser's own triple click: that line alone
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await p.mouse.move(r.x + 30, r.y + lh / 2); await line();
+  assert.equal((await p.evaluate(() => getSelection().toString())).trim(), 'CREATE INDEX orders_account_created');
+});
+
 await test('popups fit the window: the model picker of an edit box near the top opens below its button', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await p.locator('.pane.focus .keep.on .m-user').first().click();
