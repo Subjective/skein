@@ -213,6 +213,7 @@ describe('Claude driver', () => {
     const sdk = fakeSdk(async function* (m) {
       const c = m.message.content, text = typeof c === 'string' ? c : (c as { text?: string }[]).map(b => b.text ?? '').join(''); sent.push(text);
       if (text === '/usage') { yield synthetic('Estimated cost:  $0.01\nTotal duration:  6s'); yield result(0); return; }
+      if (text === '/recap') { yield synthetic(RECAP); yield result(0); return; }
       yield { type: 'assistant', uuid: 'a', parent_tool_use_id: null, message: { id: 'm', role: 'assistant', content: [{ type: 'text', text: 'Hi' }] } } as never;
       yield result();
     });
@@ -222,6 +223,8 @@ describe('Claude driver', () => {
     const usage = await d.info('/usage');
     expect(sent).toEqual(['hello', '/usage']);
     expect(usage).toEqual({ title: 'Usage', text: 'Estimated cost:  $0.01\nTotal duration:  6s' });
+    // a recap is one long paragraph: all of it, not cut to a notice's length
+    expect(await d.info('/recap')).toEqual({ title: 'Recap', text: RECAP });
     await tick(20);
     expect(h.view().map(e => e.t)).toEqual(['user', 'text', 'worked']);
     expect(h.thread('t1').status).toBe('idle');

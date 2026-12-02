@@ -1,4 +1,4 @@
-// An info command's answer (/status, /mcp, /context, /usage: shared/commands COMMAND_KIND), in a popup over the
+// An info command's answer (/status, /mcp, /context, /usage, /recap: shared/commands COMMAND_KIND), in a popup over the
 // composer, like the context popup: a quick look at how things are now, so nothing of it goes in the transcript.
 // Keys: j / k (and the arrows) scroll, ctrl-d / ctrl-u half a screen, gg / G the ends, y copies it, esc / q / enter
 // close and the keys go back to the composer. /mcp is a list of servers instead: j / k move over them, enter / l open
@@ -41,7 +41,7 @@ const MCP_ACTIONS: Record<McpAction, { key: string; icon: string; label: (x: Mcp
   toggle: { key: 'space', icon: 'power', label: x => (x.state === 'disabled' ? 'Turn on' : 'Turn off') },
 };
 
-const TITLES: Record<string, string> = { status: 'Status', mcp: 'MCP servers', context: 'Context', usage: 'Usage', cost: 'Usage' };
+const TITLES: Record<string, string> = { status: 'Status', mcp: 'MCP servers', context: 'Context', usage: 'Usage', cost: 'Usage', recap: 'Recap' };
 
 function CommandPopup({ thread, cmd, anchor, onClose }: { thread: string; cmd: string; anchor: HTMLElement; onClose(): void }) {
   const ref = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
