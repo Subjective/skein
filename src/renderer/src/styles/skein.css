@@ -285,9 +285,9 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .thread { flex: 1; min-height: 0; overflow: auto; padding: 20px 0 12px; }
 /* text running under the composer fades out over the last 36px instead of stopping at a hard edge (the padding keeps
-   the last line clear of it when scrolled to the end); a mask, so it
+   the last line clear of it, with a gap above the composer, when scrolled to the end); a mask, so it
    works on any theme's background (the scrollbar fades with it, only there) */
-.chat > .thread { padding-bottom: 36px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
+.chat > .thread { padding-bottom: 64px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
 .col { width: min(740px, calc(100% - 48px)); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 .m-user { align-self: flex-end; max-width: 84%; overflow-wrap: anywhere; margin-top: 12px; padding: 9px 15px; border-radius: 18px; background: var(--bubble); font-size: 14px; line-height: 1.550; }
 .m-user:first-child { margin-top: 0; }
