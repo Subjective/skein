@@ -154,7 +154,7 @@ export function useHarnessCommands(h: Harness, machine = 'local', dir = '~'): Sl
 export const slashHit = (c: Slash, q: string) => c.cmd.slice(1).startsWith(q.replace(/^[/$]/, ''));
 
 /** A thread's own (not side chats or subagents): after the harness's commands. */
-export const THREAD_SLASH: Slash[] = ([['/fork', 'Fork into a new thread'], ['/side', 'New side chat'], ['/sidechats', 'Open a side chat'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
+export const THREAD_SLASH: Slash[] = ([['/fork', 'Fork into a new thread'], ['/side', 'New side chat'], ['/sidechats', 'Manage side chats'], ['/subagents', "List this thread's subagents"]] as [string, string][]).map(slash);
 /** Ours that fork the thread (a new thread, a side chat): only where the harness can fork (shell/meta canBranch). */
 export const branches = (cmd: string) => cmd === '/fork' || cmd.startsWith('/side');
 /** Commands Skein acts on itself instead of sending them, where the harness only answers them in its terminal UI
