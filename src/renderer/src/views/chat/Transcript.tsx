@@ -140,7 +140,8 @@ const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'too
 /** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
 function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   const src = `${c.src}:${e.id}`, k = e.id;
-  if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text}</div>} />;
+  // trimmed: Claude's thinking ends in blank lines, which pre-wrap would show as an empty line under the text
+  if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text.trim()}</div>} />;
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
