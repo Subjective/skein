@@ -2976,7 +2976,7 @@ await test('command: with no summary (Codex) the row is Ran and the command; a f
   await row.locator(':scope > summary').click(); await row.locator('.cx-end').waitFor(); await settle(p, 250);
   assert.equal(await row.locator(':scope > summary .cx-shut').isVisible(), false, 'open, the box says how it ended instead');
   assert.equal((await row.locator('.cx-end').innerText()).trim(), 'Exit 1 · 3.4s');
-  assert.equal(await row.locator('.cx-end svg').count(), 1, 'and a cross');
+  assert.equal(await row.locator('.cx-end svg').count(), 0, 'no tick');
   assert.notEqual(await row.locator('.cx-end').evaluate(el => getComputedStyle(el).color), await p.locator('.pane.focus .thread').evaluate(el => getComputedStyle(el).color), 'in red');
 });
 

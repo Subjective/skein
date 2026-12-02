@@ -227,7 +227,7 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
         {e.out && <div className="cx-ob"><CmdOut text={e.out} live={live} /><IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copyOf(e.out!, 'output')} /></div>}
         <div className={cx('cx-end', failed && 'c-del')}>
           {live ? (since != null ? <Ticking since={since} /> : null)
-            : failed ? <><span>{ended}</span><Icon name="x" /></>
+            : failed ? <span>{ended}</span>
               : <>{e.ms != null && <span>{took(e.ms)}</span>}<Icon name="check" /></>}
         </div>
       </div>
