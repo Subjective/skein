@@ -262,6 +262,8 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
   const { own } = useSurface(t.id, focused, {
     kind: 'terminal',
     mode: () => (st.page ? 'TERMINAL' : 'NORMAL'),
+    // the address bar keeps the keys only while you type in it: coming back to the tab is the page, in NORMAL
+    fieldOwns: () => document.activeElement === bar.current?.el(),
     key: k => {
       if (st.page) {
         // the page lost the keys to the app (a palette closed, a click on the bar): esc leaves, anything else goes back in
@@ -289,12 +291,14 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
     },
   });
 
-  // coming back to a tab whose page had the keys (alt-l, a closed palette) gives them back to the page
+  // coming back to a tab whose page had the keys (alt-l, a closed palette) gives them back to the page; H / L from
+  // NORMAL land in NORMAL (VIM-MODEL rule 15), so the next H / L steps on instead of reaching the page
   useEffect(() => {
+    if (focused && st.page && A.steppedInsert() === false) { st.page = false; update(s => { s.tick++; }); return; }
     if (focused && st.page && !topLayer() && !S.sideFocus && !S.leader && !S.seq && fr && document.activeElement !== fr.el) fr.focus();
   });
-  // a new, empty Browser tab starts in its address bar
-  useEffect(() => { if (focused && !t.url) editAddress(); }, [focused]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new, empty Browser tab starts in its address bar; H / L from NORMAL land in NORMAL, so the next H / L still steps
+  useEffect(() => { if (focused && !t.url && A.steppedInsert() !== false) editAddress(); }, [focused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () => {
     const raw = st.draft ?? '';

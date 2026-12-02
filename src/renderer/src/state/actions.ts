@@ -152,7 +152,8 @@ let stepped = { at: 0, insert: false };
 export const steppedInsert = (ms = 600): boolean | undefined => (Date.now() - stepped.at < ms ? stepped.insert : undefined);
 export function tabStep(d: number) {
   const el = document.activeElement;
-  stepped = { at: Date.now(), insert: !!el && ((el.tagName === 'TEXTAREA' && !el.classList.contains('vn')) || editorTyping(el, S.settings.vim)) };
+  // typing: a field in INSERT, a terminal (xterm's textarea) or a Browser tab's page (TERMINAL)
+  stepped = { at: Date.now(), insert: !!el && ((el.tagName === 'TEXTAREA' && !el.classList.contains('vn')) || el.tagName === 'IFRAME' || el.tagName === 'WEBVIEW' || editorTyping(el, S.settings.vim)) };
   update(s => { const p = focusedPane(); const i = p.tabs.indexOf(activeTab(p)); p.active = p.tabs[(i + d + p.tabs.length) % p.tabs.length].id; s.tick++; });
   save();
 }

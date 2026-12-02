@@ -65,7 +65,7 @@ export function scrollback(tabId: string) {
   t.term.blur(); paint(tabId); update(s => { s.tick++; });
 }
 
-function leave(tabId: string) {
+export function leave(tabId: string) {
   const t = termOf(tabId), r = reading.get(tabId);
   if (r) { for (const x of r.marks) { x.d?.dispose(); x.m.dispose(); } }
   reading.delete(tabId);
@@ -96,6 +96,7 @@ export function readerKey(tabId: string, k: string, _e: KeyLike): boolean {
       leave(tabId); return true;
     case 'i': case 'a': case 'q': leave(tabId); return true;
   }
-  return k.length === 1 || !S.settings.vim;
+  // the app's NORMAL layer gets the rest (H L | \ :), as in any reader; the dispatcher drops what nobody takes
+  return !S.settings.vim;
 }
 export const readingVisual = (tabId: string) => reading.get(tabId)?.anchor != null;

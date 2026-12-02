@@ -92,6 +92,8 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     back there; `ctrl-i` returns to where you were in the popup. The same holds coming back to a chat from the sidebar
     or another pane: a reading cursor comes back where it was (the composer keeps its own mode and caret). Stepping
     tabs with `H` / `L` still carries the mode you came from, and opening a thread again starts it ready to type.
+    No tab keeps `H` / `L` from NORMAL: from NORMAL a terminal opens on its scrollback and a Browser tab stays out
+    of its page and address bar, so the next `H` / `L` steps on (`i` types).
 16. **A row of buttons can stand in for a field.** Where a pane has nothing to type into (the chat view of a
     Claude Code thread its terminal is driving, the terminal of one that is still waiting to open, a failed
     upload, an SSH dialog's buttons) the row takes the keys: `h` / `l` move, `enter` presses, `esc` presses its
@@ -161,7 +163,7 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 | Composer, edit box | Field (the code editor, rule 23) | INSERT | The same CodeMirror Vim as an open file, so motions, text objects, operators, `.` and registers behave as there. `enter` sends from INSERT or NORMAL. While a turn runs `enter` queues and `mod-enter` steers (Settings swaps them); after a stop, `enter` with nothing typed continues a Codex turn |
 | Queued messages (above the composer) | List | NORMAL | `k` from the composer's first line lands on the last row; `j` / `k` move (`gg` / `G`), `j` past the last row is the composer, `k` past the first goes to the background processes when there are any, else reads the thread. `h` / `l` ring the row's buttons and `enter` / `space` press (Steer first); `s` steers (Send now when idle), `x` / `dd` delete (Undo in the toast), `e` / `i` / `a` / `c` edit it in the composer (`enter` saves, `esc` `esc` keeps it as it was and brings back what the composer held; it is not sent meanwhile), `K` / `J` move the row, `r` resumes a queue a stop paused |
 | Background processes (above the queue) | List | NORMAL | `k` from the composer (past the queue) lands on the tray; its first row is the heading, where `enter` / `space` / `l` open or shut it and `h` shuts it. `j` / `k` move (`gg` / `G`), `j` past the last row is the queue or the composer, `k` past the heading reads the thread. On a row `enter` / `o` shows its output (a subagent opens its popup), `x` / `dd` stop it (dismiss an ended one), `h` goes back to the heading |
-| Terminal (TUI or shell) | Terminal | TERMINAL | rule 11; leader `[` for its scrollback |
+| Terminal (TUI or shell) | Terminal | TERMINAL (NORMAL, its scrollback, when `H` / `L` step onto it from NORMAL) | rule 11; leader `[` for its scrollback |
 | Mirror bar, handoff card, upload error, SSH dialog buttons, move dialog | List (one row) | NORMAL | rule 16 |
 | SSH sign-in (passphrase, code) | Field | INSERT | `enter` connects; `esc` NORMAL on the buttons, `esc` again cancels |
 | Composer controls (attach, permissions, model, send; machine, directory) | List | NORMAL | `j` from the text's last line; `h` `l` along, `enter` presses (a menu it opens closes back onto the same control, and an edit box stays open), `k` back to the text |
