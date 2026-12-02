@@ -20,8 +20,13 @@
 .dl.vsel, .cfile > summary.vsel { background: var(--sel) !important; }
 .dl.note .c { font-family: var(--sans); font-size: 12px; }
 .cfile > summary { padding: 0 2px; border-radius: 6px; transition: background var(--ease); }
-.cfile > summary .f { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfile > summary .f { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0; }   /* room for the name's hover underline */
 .cfile > summary .sp { flex: 1; }
+/* a header's name opens the file (underlined on hover, like a link); its copy button shows on hover or under the cursor */
+.cfile > summary .fo { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-underline-offset: 2px; }
+.cfile > summary .fo:hover, .cfile > summary .fo:focus-visible { text-decoration: underline; outline: 0; }
+.cfile > summary .ib.cp { opacity: 0; pointer-events: none; transition: opacity var(--ease); }
+.cfile > summary:hover .ib.cp, .cfile > summary.rowcur .ib.cp, .cfile > summary .ib.cp:focus-visible { opacity: 1; pointer-events: auto; }
 .cfile .tag.del { color: var(--red); }
 .cfile > .diff { animation: unfold var(--ease, 120ms) ease-out; }
 .dgap { scroll-margin: 36px 0 8px; transition: background var(--ease), color var(--ease); }
@@ -33,6 +38,16 @@
 .tq textarea { flex: 1; min-width: 0; height: 18px !important; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--fg); font: inherit; line-height: 18px; white-space: nowrap; }
 .tf .tfn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .tf.on { background: var(--hover); color: var(--fg); }
+/* a file row is one target (pointer over the counts too); hovering trades the counts for revert, as does a folder's */
+.ctree .tf:not(.all):not(.none) { cursor: pointer; }
+.tf .tend { flex: none; display: flex; align-items: center; gap: 7px; }
+.td > .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the button (20px) centred on the status mark's column (11px, at the row's right padding), on files and folders alike */
+.tf .ib.rv, .td .ib.rv { display: none; flex: none; width: 20px; height: 20px; margin-right: -4.5px; }
+.ctree .td:has(.rv):hover { background: var(--hover); }
+.tf:is(:hover, :focus-within) .ib.rv, .td:is(:hover, :focus-within) .ib.rv { display: inline-grid; }
+.tf:is(:hover, :focus-within):has(.rv) .tend { display: none; }
+.ctree .ib.rv:hover { background: var(--active); }
 .fst.d { color: var(--red); } .fst.r { color: var(--blue); }
 .fst.d::after { content: ""; position: absolute; left: 50%; top: 50%; width: 5px; height: 1.3px; background: currentColor; transform: translate(-50%, -50%); }
 .fst.r::after { content: ""; position: absolute; inset: 4px; border-radius: 1px; background: currentColor; }

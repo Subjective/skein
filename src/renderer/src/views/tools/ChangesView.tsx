@@ -1,8 +1,10 @@
 // Changes: what a scope changed, file by file, with the changed files as a tree on the right.
 // Scopes: last agent turn, uncommitted, staged, unstaged, and any unbroken run of commits.
 // Keys (a reader over rows): j k move, { } between files, enter / o open or fold, h l fold and unfold,
-// s stage, S stage all, x revert (u undoes it), / searches the tree, V selects lines and y copies them,
-// gs scope, gb branch, c commit, C the commit menu, t the tree. The mouse reaches the same things.
+// s stage, S stage all, x revert (u undoes it), X revert the file's folder, Y copy the file's path, g f open the file,
+// / searches the tree, V selects lines and y copies them, gs scope, gb branch, c commit, C the commit menu, t the tree.
+// The mouse reaches the same things: a header's name opens the file, its copy button copies the path; a tree row
+// jumps to its file and, on hover, trades its counts for a revert button (a folder's reverts every file in it).
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Commit, DiffLine, DiffScope, FileDiff, RepoState, RevertUndo, ScopeCounts, ScopeSpec } from '@shared/api';
 import { api } from '../../api';
@@ -190,12 +192,17 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const run = async (what: () => Promise<unknown>) => { try { await what(); } catch (e) { toast(errText(e), { icon: 'alert' }); } refresh(); };
   const stage = (ps: string[], on: boolean) => repo && run(() => api.git.stage(ctx.machine, repo.root, ps, on));
   const stageAll = () => { const all = files.every(f => f.staged === 'yes'); void stage(files.map(f => f.path), !all); };
-  const revert = (f: FileDiff) => repo && run(async () => {
-    const undo = await api.git.revert(ctx.machine, repo.root, [f.path]);
-    const name = baseName(f.path);
+  /** Revert files (one, or every file in a folder): one undo brings them all back, from the toast or with u. */
+  const revertAll = (fs: FileDiff[], name: string) => repo && fs.length > 0 && run(async () => {
+    const undo = await api.git.revert(ctx.machine, repo.root, fs.map(f => f.path));
     v.lastUndo = { undo, name };
     toast(`Reverted ${name}`, { icon: 'retry', action: { label: 'Undo', run: () => void unrevert(undo) } }, 6000);
   });
+  const revert = (f: FileDiff) => revertAll([f], baseName(f.path));
+  const dirOf = (p: string) => (p.includes('/') ? p.replace(/\/[^/]*$/, '') : '');
+  const revertDir = (d: string) => { const fs = files.filter(f => dirOf(f.path) === d); return revertAll(fs, `${fs.length} file${fs.length === 1 ? '' : 's'} in ${d || 'the root'}`); };
+  const copyPath = (f: FileDiff) => { yankReg(f.path); toast(<>Copied <b>{f.path}</b></>, { icon: 'copy' }); };
+  const openF = (f: FileDiff, line = 1) => openFile({ machine: ctx.machine, dir: repo?.root || ctx.dir }, f.path, { line, from: t, newTab: true });
   const unrevert = (undo: RevertUndo) => repo && run(async () => {
     await api.git.unrevert(ctx.machine, repo.root, undo);
     if (v.lastUndo?.undo.id === undo.id) v.lastUndo = null;
@@ -332,7 +339,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
         v.count.clear();
         if (k === 's') { pickScope(); return true; }
         if (k === 'b') { void pickBranch(); return true; }
-        if (k === 'f') { const r = rows[v.cur]; if (r) openFile({ machine: ctx.machine, dir: repo?.root || ctx.dir }, r.f.path, { line: r.k === 'line' ? r.l.b ?? r.l.a : 1, from: t, newTab: true }); return true; }
+        if (k === 'f') { const r = rows[v.cur]; if (r) openF(r.f, r.k === 'line' ? r.l.b ?? r.l.a ?? 1 : 1); return true; }
         return true;
       }
       const r = rows[v.cur];
@@ -357,6 +364,8 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
         case 's': case 'space': if (r && working(v.scope)) void stage([r.f.path], r.f.staged !== 'yes'); return true;
         case 'S': if (working(v.scope)) stageAll(); return true;
         case 'x': if (r && working(v.scope)) void revert(r.f); return true;
+        case 'X': if (r && working(v.scope)) void revertDir(dirOf(r.f.path)); return true;
+        case 'Y': if (r) copyPath(r.f); return true;
         case 'u': if (v.lastUndo) void unrevert(v.lastUndo.undo); else toast('Nothing to undo'); return true;
         case 'f': searchTree(); return true;
         case 't': side.toggle(); return true;
@@ -432,7 +441,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   };
   const q = v.tq.trim().toLowerCase();
   const shown = files.filter(f => !q || f.path.toLowerCase().includes(q));
-  const dirs = [...new Set(shown.map(f => (f.path.includes('/') ? f.path.replace(/\/[^/]*$/, '') : '')))].sort((a, b) => Number(a === '') - Number(b === '') || a.localeCompare(b));
+  const dirs = [...new Set(shown.map(f => dirOf(f.path)))].sort((a, b) => Number(a === '') - Number(b === '') || a.localeCompare(b));
   const allOn = files.length > 0 && files.every(f => f.staged === 'yes'), someOn = files.some(f => f.staged && f.staged !== 'no');
 
   if (repo === undefined) return <div className="changes"><div className="r-empty"><Spinner label="Reading the repository" /></div></div>;
@@ -467,8 +476,11 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
                   <summary className={cx(v.cur === start && focused && 'rowcur', sel && start >= sel[0] && start <= sel[1] && 'vsel')}
                     onClick={e => { e.preventDefault(); v.cur = start; toggle(f); }}>
                     <Icon name="chev" className="ch" /><LangBadge path={f.path} />
-                    <span className="f">{f.old ? <>{f.old} <span className="dim">→</span> {f.path}</> : f.path}</span>
+                    <span className="f">{f.old && <>{f.old} <span className="dim">→</span> </>}
+                      <button type="button" className="fo" title={`Open ${f.path} · ${kb('g f')}`} onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); own(); openF(f); }}>{f.path}</button>
+                    </span>
                     <Nums add={f.add} del={f.del} />
+                    <IconButton icon="copy" small className="cp" label="Copy relative path" keys="Y" onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); copyPath(f); }} />
                     {f.status === 'A' && <span className="tag">New</span>}{f.status === 'D' && <span className="tag del">Deleted</span>}
                     {!open && f.hunks.reduce((a, h) => a + h.lines.length, 0) >= BIG && <span className="tag dim">Large diff</span>}
                     <span className="sp" />
@@ -506,13 +518,19 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
             {!working(v.scope) && files.length > 0 && <div className="tf all"><span className="t">{files.length} file{files.length === 1 ? '' : 's'} changed</span></div>}
             {dirs.map(d => (
               <div key={d || '.'} role="group" aria-label={d || 'root'}>
-                {d && <div className="td"><Icon name="down" size="sm" /><span>{d}</span></div>}
-                {shown.filter(f => (f.path.includes('/') ? f.path.replace(/\/[^/]*$/, '') : '') === d).map(f => (
-                  <div key={f.path} className={cx('tf', d && 'in', rowFile()?.path === f.path && 'on')}>
+                {d && <div className="td"><Icon name="down" size="sm" /><span className="t">{d}</span>
+                  {working(v.scope) && <IconButton icon="retry" small className="rv" label={`Revert every file in ${d}`} keys="X" onMouseDown={e => e.preventDefault()} onClick={() => void revertDir(d)} />}
+                </div>}
+                {shown.filter(f => dirOf(f.path) === d).map(f => (
+                  // the whole row jumps to the file; its controls (the box, revert) do their own thing
+                  <div key={f.path} className={cx('tf', d && 'in', rowFile()?.path === f.path && 'on')} onMouseDown={e => e.preventDefault()} onClick={() => { own(); jump(f.path); }}>
                     {working(v.scope) && <Checkbox on={staged(f)} label={`Stage ${f.path}`} onChange={on => void stage([f.path], on)} />}
-                    <button type="button" className="tfn" title={f.path} onMouseDown={e => e.preventDefault()} onClick={() => { own(); jump(f.path); }}><LangBadge path={f.path} /><span className="t">{baseName(f.path)}</span></button>
-                    <Nums add={f.add} del={f.del} small />
-                    <span className={cx('fst', f.status.toLowerCase())} title={({ A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' } as Record<string, string>)[f.status]} />
+                    <button type="button" className="tfn" title={f.path}><LangBadge path={f.path} /><span className="t">{baseName(f.path)}</span></button>
+                    <span className="tend">
+                      <Nums add={f.add} del={f.del} small />
+                      <span className={cx('fst', f.status.toLowerCase())} title={({ A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' } as Record<string, string>)[f.status]} />
+                    </span>
+                    {working(v.scope) && <IconButton icon="retry" small className="rv" label={`Revert ${f.path}`} keys="x" onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); void revert(f); }} />}
                   </div>
                 ))}
               </div>
