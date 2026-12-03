@@ -29,6 +29,8 @@
   --tick-h: 1.75px; --tick-pitch: 10px;
   /* what's behind the focus recedes: panes that aren't focused, and every pane while a popup is (a hover brings an unfocused pane partway back, but not from under a popup) */
   --recede: .68; --recede-hover: .85;
+  /* how far a row under the reader's cursor (.rowcur) reaches past its box, and its ghost with it */
+  --row-ring: 3px;
   /* every drag-to-resize edge (.rsz): the line it shows on hover and while dragging, and how wide it can be grabbed */
   --rsz-line: var(--blue); --rsz-w: 2px; --rsz-hit: 9px; --rsz-delay: 150ms;
   --sel: rgba(74, 163, 255, .3);   /* every selection: text, VISUAL, V-LINE rows */
@@ -518,6 +520,11 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 ::highlight(vcur) { background-color: #ececec; color: #212121; }
 [data-theme="light"] ::highlight(vcur) { background-color: #1a1a1a; color: #ffffff; }
 .bk .vcur { background: var(--fg-3); border-radius: 1px; }
+/* the reader's ghost: where its cursor was left when the composer took the keys, hollow as the composer's own cursor is
+   while the reader has them (k comes back here). On a row it rings what the cursor lit: the row, or its ringed button */
+.chat > .thread { position: relative; }
+.rghost { position: absolute; pointer-events: none; border-radius: var(--r, 1px); outline: 1px solid var(--fg-4); }
+.rghost.wide { box-sizing: content-box; margin: calc(-1 * var(--row-ring)); padding: var(--row-ring); border-radius: calc(var(--r) + var(--row-ring)); }
 .thread button, .m-acts, .tool-h { user-select: none; }
 
 /* tool tabs: header row, diff viewer, file inspector, vimrc */
@@ -879,7 +886,7 @@ code.flink:hover { text-decoration: underline; text-underline-offset: 2px; }
 .m-s { cursor: text; }
 
 /* reading from the keyboard: a row under the cursor is highlighted as a whole */
-.rowcur { background: var(--active); border-radius: 6px; box-shadow: 0 0 0 3px var(--active); color: var(--fg); }
+.rowcur { background: var(--active); border-radius: 6px; box-shadow: 0 0 0 var(--row-ring) var(--active); color: var(--fg); }
 
 /* commits flyout: partial selection, and the git range the ticks amount to */
 .cb.mix { background: var(--fg-3); box-shadow: none; position: relative; }
