@@ -180,7 +180,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       setDens(to); toast(`${DENSITY_NAME[to]} in this view`, { icon: 'layers' });
     },
   }), [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => reader.clear(), [reader]);
+  useEffect(() => () => { reader.clear(); reader.unghost(); }, [reader]);
 
   // ---- answering requests (G7): y the main answer, n the last one ----
   const answerKey = (yes: boolean) => {

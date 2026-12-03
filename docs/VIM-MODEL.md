@@ -52,7 +52,9 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
    never scrolls the reader above it: the cursor lands where the reader left it if that is still on screen, else on
    the bottom line on screen. Leader `[` goes back to where the reader left its cursor, scrolling to it (the
    conversation's last line the first time). The same holds for every field under a reader: the composer, a side
-   chat's and a subagent popup's.
+   chat's and a subagent popup's. Each side keeps a hollow ghost of its cursor while the other has the keys: the
+   composer where typing resumes, the reader where `k` comes back to (only while that is on screen; on a row, the
+   row or button it ringed). A click in the transcript leaves no ghost, and with Vim keys off there is none.
 8. **A visual selection stays inside the message it started in.** In a thread that is one whole reply (everything
    between two of your messages: prose, code blocks, tool rows and their output together) or one of your bubbles;
    paragraphs, list items and code blocks are not bounds of their own, so text and code select together. In a

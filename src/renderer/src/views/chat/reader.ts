@@ -171,7 +171,7 @@ export class Reader {
     return true;
   }
   begin(root: HTMLElement, mode: 'n' | 'v' | 'V', f: Pt, a?: Pt) {
-    this.clear();
+    this.clear(); this.unghost();
     if (document.activeElement && document.activeElement !== document.body) (document.activeElement as HTMLElement).blur();
     Object.assign(this, { on: true, mode, root, f, a: a || f, bound: null, g: false, br: null });
     if (mode !== 'n') {
@@ -187,7 +187,11 @@ export class Reader {
   }
   private own() {
     if (!this.offDown) {   // any mousedown outside the quote bar ends reading (the mockup's Reader.off); a click on the text starts it again on mouseup
-      this.offDown = (e: MouseEvent) => { if (this.on && !(e.target as Element | null)?.closest?.('.seltb')) this.clear(); };
+      this.offDown = (e: MouseEvent) => {
+        const el = e.target as Element | null; if (!this.on || el?.closest?.('.seltb')) return;
+        this.quiet = !!el && !!this.root?.parentElement?.contains(el);   // a press in the transcript moves the cursor there: no ghost meanwhile
+        try { this.clear(); } finally { this.quiet = false; }
+      };
       document.addEventListener('mousedown', this.offDown, true);
       document.addEventListener('wheel', () => { this.keep = 0; }, { capture: true, passive: true });   // you scrolled: the view is yours
     }
@@ -251,6 +255,7 @@ export class Reader {
     this.sized?.disconnect(); this.sized = null;
     if (!this.on) return;
     this.mem = this.f;   // where k from the field below (or leader [) comes back to
+    this.ghostOn();
     HL?.delete('vcur');
     this.root?.querySelectorAll('.rowcur, .kcur').forEach(x => x.classList.remove('rowcur', 'kcur'));
     this.root?.classList.remove('rd', 'rv');
@@ -260,6 +265,54 @@ export class Reader {
     this.unreg?.(); this.unreg = null; this.pilled = null;
     this.host.selection?.(null);
     update(s => { s.tick++; });
+  }
+  // ---------- the ghost ----------
+  /** A hollow cursor where the reader's cursor was left, as the composer keeps one while the reader reads: it shows
+   *  where k from the field below comes back to, so it shows only while that is on screen (rule 7). Drawn over the
+   *  transcript, not in it: the text the cursor reads stays as it is. */
+  private ghost: { el: HTMLElement; at: Element | null; host: HTMLElement; ro: ResizeObserver; mo: MutationObserver; redraw: () => void } | null = null;
+  /** A press in the transcript ends reading on its way to a new cursor: no ghost for that moment. */
+  private quiet = false;
+  /** Set the ghost on the cursor being let go of (called as reading ends, while the cursor's marks are still on). */
+  private ghostOn() {
+    this.unghost();
+    const f = this.f, root = this.root, host = root?.parentElement;
+    if (!S.settings.vim || this.quiet || !f || !root?.isConnected || !host) return;
+    // on a row, what the cursor lit: the ringed button of a row of buttons, a picture's image, else the row itself
+    const row = this.row, at = !row ? null : row.matches(KROWS) ? row.querySelector('.kcur') : row.matches('.m-pic') ? row.querySelector('.m-img') : row;
+    const el = document.createElement('div'); el.className = 'rghost'; el.setAttribute('aria-hidden', 'true'); el.hidden = true;
+    if (at) { const cs = getComputedStyle(at); el.style.setProperty('--r', cs.borderTopLeftRadius); el.classList.toggle('wide', at === row && cs.boxShadow !== 'none'); }
+    host.appendChild(el);
+    let raf = 0;
+    const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; this.ghostDraw(); }); };
+    const ro = new ResizeObserver(redraw), mo = new MutationObserver(redraw);
+    ro.observe(root); ro.observe(host); mo.observe(root, { characterData: true, childList: true, subtree: true });
+    host.addEventListener('scroll', redraw, { passive: true });
+    this.ghost = { el, at, host, ro, mo, redraw };
+    this.ghostDraw();
+  }
+  /** Take the ghost away (the reader has the keys again, or the transcript is going). */
+  unghost() {
+    const g = this.ghost; if (!g) return;
+    g.ro.disconnect(); g.mo.disconnect(); g.host.removeEventListener('scroll', g.redraw); g.el.remove();
+    this.ghost = null;
+  }
+  /** Place the ghost, or hide it while where it stands is off screen (k would then land on the bottom line instead). */
+  private ghostDraw() {
+    const g = this.ghost, m = this.mem, root = this.root; if (!g) return;
+    let box: DOMRect | null = null;
+    if (!this.on && m && root && m.n.isConnected && root.contains(m.n) && this.inside(m.n)) {
+      const c = document.createRange(); c.setStart(m.n, m.o); c.setEnd(m.n, Math.min(m.o + 1, m.n.data.length));
+      const r = c.getBoundingClientRect(), band = this.band();
+      const lit = g.at ? (g.at.isConnected ? g.at : null) : m.n.parentElement;
+      if (lit && r.height > 0 && (!band || (r.top >= band.lo && r.bottom <= band.hi)) && !hidden(lit, root)) box = g.at ? g.at.getBoundingClientRect() : r;
+    }
+    g.el.hidden = !box; if (!box) return;
+    const h = g.host, b = h.getBoundingClientRect();
+    Object.assign(g.el.style, {
+      left: `${box.left - b.left - h.clientLeft + h.scrollLeft}px`, top: `${box.top - b.top - h.clientTop + h.scrollTop}px`,
+      width: `${box.width}px`, height: `${box.height}px`,
+    });
   }
   /** The link the cursor is on: a link in a reply (.clink) or a file named in one (.flink). */
   private linkAt() { const el = this.f?.n.parentElement; return el?.closest<HTMLElement>('.clink') || el?.closest<HTMLElement>('.flink') || null; }
@@ -741,6 +794,11 @@ export class Reader {
   }
 }
 
+/** Faded out (a reply's action row away from the pointer and the cursor): its ghost would ring nothing. */
+function hidden(el: Element, root: Element): boolean {
+  for (let e: Element | null = el; e && e !== root; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return true;
+  return false;
+}
 /** Is the point over a character (not the blank space beside a line, a margin, the gap next to a bubble)? */
 export function onText(x: number, y: number): boolean {
   const c = caretAt(x, y), n = c?.startContainer; if (!c || !n || n.nodeType !== 3) return false;
