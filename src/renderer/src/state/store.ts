@@ -79,6 +79,9 @@ export function until<T>(get: () => T | undefined, ms: number): Promise<T | unde
 }
 /** Re-render this component on every state change. */
 export function useApp(): AppState { useSyncExternalStore(subscribe, () => version); return S; }
+/** Re-render this component only when what `pick` reads from the state changes. It returns a string or number made
+ *  of everything the component draws from the state (compared by value). For things drawn many times, like rows. */
+export function useSel(pick: () => string | number): AppState { useSyncExternalStore(subscribe, pick); return S; }
 
 export const ws = (): Workspace => S.workspaces.find(w => w.id === S.wid) || S.workspaces[0];
 export const thread = (id?: string) => (id ? S.threads.find(t => t.id === id) : undefined);
