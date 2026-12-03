@@ -172,9 +172,10 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       composer.current.focus(how === 'insert');
       if (how === 'end') { const f = composer.current.field(); const s = f?.state(); if (f && s) f.set(s.text); }
     },
-    edit: (id, offset, key) => startEdit(id, offset, key),
+    edit: (id, offset, key) => startEdit(id, offset, key, false, true),
     toEdit: from => {
       const ed = editor.current, f = ed?.field(); if (!ed || !f) return;
+      if (tc.edit) tc.edit.reader = true;
       if (from === 'below') { ed.controls(); return; }
       f.focus(false); f.at(0);
       read.current?.querySelector('.m-edit .cm-editor')?.scrollIntoView({ block: 'nearest' });
@@ -376,13 +377,13 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // ---- edit and resend (G8) ----
   // `insert`: a click on the message, so INSERT with the caret before the clicked character; else the reader's
   // NORMAL cursor carried over. A message's trailing newlines stay out of the box (the bubble never shows them).
-  const startEdit = (id: string, offset?: number, key?: string, insert?: boolean) => {
+  const startEdit = (id: string, offset?: number, key?: string, insert?: boolean, fromReader?: boolean) => {
     if (t.kind === 'sub' || mirror) return;
     const e = lg.events.find(x => x.id === id); if (!e || e.t !== 'user') return;
     reader.clear();
     const back = incoming(e.text.replace(/\s+$/, ''));   // its block quotes are chips again
     if (offset !== undefined) offset = back.at(offset);
-    tc.edit = { event: id, draft: { ...blank(), text: back.text, quotes: back.quotes, images: e.images || [] } }; bump();
+    tc.edit = { event: id, draft: { ...blank(), text: back.text, quotes: back.quotes, images: e.images || [] }, reader: fromReader }; bump();
     // the box takes the keys a frame from now: keys typed before then (the w of c w) wait for it, then go in
     const held: KeyLike[] = [];
     const unhold = registerTab(t.id, { kind: 'field', mode: () => offset === undefined || insert ? 'INSERT' : 'NORMAL', local: () => true, key: (_k, ev) => { held.push(keyCopy(ev)); return true; } });
@@ -450,15 +451,16 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const root = read.current, box = root?.querySelector('.m-edit');
     return !!root && !!box && reader.fromEdit(root, box, d);
   };
-  // esc out of an edit box puts the reader's cursor back on that message (the mockup's editCancel), not the composer
+  // esc out of an edit box goes back to where it was opened from: the reader's cursor on that message when you were
+  // reading (the mockup's editCancel), else the composer (a click on the message left no reading cursor to go back to)
   const cancelEdit = () => {
-    const id = tc.edit?.event; tc.edit = undefined; bump();
+    const id = tc.edit?.event, reading = tc.edit?.reader; tc.edit = undefined; bump();
     requestAnimationFrame(() => {
       // you already went on to a field (the composer) in the frame the box took to close: it keeps the keys
       const on = document.activeElement;
       if (on?.matches('textarea, input, [contenteditable]') && !on.closest('.m-edit')) return;
       const root = read.current, el = id && root?.querySelector(`.m-user[data-ev="${CSS.escape(id)}"] .mt`);
-      if (root && el) { reader.root = root; reader.at(el); } else composer.current?.focus(false);
+      if (reading && root && el) { reader.root = root; reader.at(el); } else composer.current?.focus(false);
     });
   };
   const resend = () => {

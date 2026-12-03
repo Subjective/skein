@@ -101,7 +101,7 @@ export const blank = (): Draft => ({ text: '', images: [], quotes: [] });
 
 /** A tab's composer draft, the box that edits one of its messages (G8), and a queued message being edited in the
  *  composer (`saved`: what the composer held before, back when that edit ends). */
-export interface TabChat { draft: Draft; edit?: { event: string; draft: Draft }; queued?: { id: string; saved: Draft } }
+export interface TabChat { draft: Draft; edit?: { event: string; draft: Draft; /** Opened from the reader (x i a c on the message, j / k into the box): esc goes back to reading it. */ reader?: boolean }; queued?: { id: string; saved: Draft } }
 const tabs = new Map<string, TabChat>();
 export function tabChat(tabId: string): TabChat {
   let t = tabs.get(tabId);

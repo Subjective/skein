@@ -449,6 +449,19 @@ await test('edit: a click on your message puts the caret before the clicked lett
   assert.equal(await box.inputValue(), 'Ends with a newline');
 });
 
+await test('edit: esc esc after a click on the message goes back to the composer, with no reading cursor left on the message', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.locator('.pane.focus .keep.on .m-user .mt').first().click();
+  const box = p.locator('.pane.focus .keep.on .m-edit .cm-content');
+  await box.waitFor(); await settle(p);
+  await box.press('Escape'); await box.press('Escape');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .m-edit'));
+  await settle(p, 200);
+  assert.ok(await composer(p).evaluate(el => document.activeElement === el), 'the composer has the keys');
+  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await p.evaluate(() => [...(CSS.highlights.get('vcur') || [])].length + document.querySelectorAll('.pane.focus .keep.on [data-read].rd').length), 0, 'no reader cursor on the message');
+});
+
 await test('edit: esc esc then straight to the composer, before the reader takes the message, types and sends there', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await p.locator('.pane.focus .keep.on .m-user .mt').first().click();
@@ -579,6 +592,9 @@ await test('edit box: j / k from the conversation above and below it come back i
   for (let i = 0; i < 6 && (await where()) === 'below'; i++) await keys(p, 'k');
   assert.equal(await until('controls'), 'controls', 'k a line at a time lands on the box, not past it');
   assert.ok(await p.locator('.pane.focus .keep.on .m-edit').count(), 'the box stays open throughout');
+  // opened from the reader, esc esc goes back to reading that message
+  await keys(p, 'k Escape');   // the text, in NORMAL: esc ends the edit
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .m-edit') && document.querySelector('.pane.focus .keep.on [data-read].rd'));
 });
 
 await test('edit from the reader: i, a and cw on your message type into it in INSERT', async p => {
