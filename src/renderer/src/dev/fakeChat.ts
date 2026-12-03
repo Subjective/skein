@@ -300,6 +300,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     queue,
     fork: (spec: NewThread, t: ThreadMeta) => {
       const src = spec.parent && ev(spec.parent.id);
+      if (src && t.parent) t.parent.carried = src.slice(0, src.findIndex(x => x.id === spec.parent!.at) + 1).filter(x => x.t === 'user').length;
       if (src && !t.side) { const i = src.findIndex(x => x.id === spec.parent!.at); histories[t.id] = src.slice(0, i + 1).map(x => ({ ...x })); }
     },
   };
