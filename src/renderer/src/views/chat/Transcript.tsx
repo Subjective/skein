@@ -260,6 +260,18 @@ function CmdOut({ text, live }: { text: string; live: boolean }) {
 }
 
 const copyOf = (text: string, what: string) => void navigator.clipboard?.writeText(text).then(() => toast(`Copied ${what}`, { icon: 'copy' }), () => {});
+/** Measure an element once it has been laid out, and again each time its size changes. Not on mount: reading a size
+ *  then would lay out the whole transcript at once, replies scrolled out of view included (content-visibility skips
+ *  them until they near the screen). A ResizeObserver runs before paint, so the measured state still lands in the
+ *  first frame the element shows in. */
+function observeSize(el: Element, measure: () => void) {
+  // one observer for all of them, so the replies that come into view together redraw once
+  sizes ??= new ResizeObserver(es => flushSync(() => { for (const e of es) sized.get(e.target)?.(); }));
+  sized.set(el, measure); sizes.observe(el);
+  return () => { sized.delete(el); sizes?.unobserve(el); };
+}
+const sized = new Map<Element, () => void>();
+let sizes: ResizeObserver | undefined;
 /** A long command shows its first lines, fading, with Show more on the fade; the choice is kept per command. */
 const CMD_LINES = 6, CMD_ALL = new Set<string>();
 
@@ -277,9 +289,7 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
   const cmd = useRef<HTMLElement>(null), [long, setLong] = useState(false), [all, setAll] = useState(() => CMD_ALL.has(src));
   useLayoutEffect(() => {
     const el = cmd.current; if (!el) return;
-    const measure = () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 19; setLong(el.scrollHeight > lh * (CMD_LINES + 1.5)); };
-    measure();
-    const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
+    return observeSize(el, () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 19; setLong(el.scrollHeight > lh * (CMD_LINES + 1.5)); });
   }, [e.arg]);
   const showAll = (on: boolean) => { if (on) CMD_ALL.add(src); else CMD_ALL.delete(src); setAll(on); };
   const failed = st === 'failed', exit = e.exit ?? task?.exit ?? (failed ? Number(/exit (\d+)/.exec(e.meta ?? '')?.[1] ?? NaN) : NaN);
@@ -395,9 +405,7 @@ function UserMsg({ e, c, src }: { e: Ev<'user'>; c: TranscriptCtx; src: string }
   const shut = long && !open;
   useLayoutEffect(() => {
     const el = clip.current; if (!el) return;
-    const measure = () => setLong(el.scrollHeight > CLIP * 1.25);
-    measure();
-    const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
+    return observeSize(el, () => setLong(el.scrollHeight > CLIP * 1.25));
   }, [src, e.text, e.images?.length]);
   // the reader moving onto words below the fold opens the message (j, w, a search), so the cursor is never hidden
   useEffect(() => {
