@@ -1,7 +1,7 @@
 // A thread's events as a conversation: your messages as bubbles, each reply as one block of prose,
 // tool rows, diffs, plans and requests. Rows the reader treats as one line carry the classes in reader.ts ROWS.
 import { openLightbox } from '../../ui/Lightbox';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { BgTask, Density, Harness, StepKind, ThreadEvent, ThreadMeta } from '@shared/types';
 import { dur, workedMs, workedSpan } from '@shared/duration';
@@ -588,7 +588,9 @@ export function transcriptDeps(c: TranscriptCtx): string {
 }
 
 /** The whole transcript, grouped into your messages and replies. */
-export function Transcript({ events, c, running, since, deps }: { events: ThreadEvent[]; c: TranscriptCtx; running: boolean; since: number; deps: string }) {
+export function Transcript({ events, c, running, since, deps, fork }: { events: ThreadEvent[]; c: TranscriptCtx; running: boolean; since: number; deps: string;
+  /** A fork: how many of your messages it carried over, and the line drawn after their turns. */
+  fork?: { carried: number; line: ReactNode } }) {
   const f = useFolds(c.density);
   // group: a user message, then everything until the next one is its reply
   const groups: { user?: Ev<'user'>; reply: ThreadEvent[] }[] = [];
@@ -597,11 +599,16 @@ export function Transcript({ events, c, running, since, deps }: { events: Thread
     else { if (!groups.length) groups.push({ reply: [] }); groups[groups.length - 1].reply.push(e); }
   }
   const waiting = pending(c.thread.id).length > 0;
+  let n = 0;
+  const own = !fork ? -1 : groups.findIndex(g => g.user && ++n > fork.carried), cut = own < 0 ? groups.length : own;
   return <>{groups.map((g, gi) => {
     const last = gi === groups.length - 1;
-    return <Group key={g.user?.id ?? 'g' + gi} user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} last={last}
-      nextAt={groups[gi + 1]?.user?.at} since={since} deps={deps} />;
-  })}</>;
+    return <Fragment key={g.user?.id ?? 'g' + gi}>
+      {fork && gi === cut && fork.line}
+      <Group user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} last={last}
+        nextAt={groups[gi + 1]?.user?.at} since={since} deps={deps} />
+    </Fragment>;
+  })}{fork && cut === groups.length && fork.line}</>;
 }
 
 interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; last: boolean; nextAt?: number; since: number; deps: string }
