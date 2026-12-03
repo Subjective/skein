@@ -1036,7 +1036,11 @@ await test('popups: resize from an edge or a corner; holding alt swaps the x for
   assert.equal(await pk.locator('.rz').count(), 8);
   const before = await pk.boundingBox(), g = await pk.locator('.rz-sw').boundingBox();
   await p.mouse.move(g.x + 6, g.y + 6); await p.mouse.down();
-  await p.mouse.move(g.x + 6 - 80, g.y + 6 + 60, { steps: 4 }); await p.mouse.up();
+  await p.mouse.move(g.x + 6 - 80, g.y + 6 + 60, { steps: 4 });
+  const mid = await pk.boundingBox();
+  assert.ok(Math.abs(mid.width - before.width - 80) < 3, 'it follows the pointer before it is let go');
+  assert.equal(await p.evaluate(() => getSelection().toString()), '', 'no text is selected on the way');
+  await p.mouse.up();
   const after = await pk.boundingBox();
   assert.ok(Math.abs(after.width - before.width - 80) < 3, `wider by 80 (${before.width} -> ${after.width})`);
   assert.ok(Math.abs(after.height - before.height - 60) < 3, 'taller by 60');
@@ -1045,6 +1049,14 @@ await test('popups: resize from an edge or a corner; holding alt swaps the x for
   const n = await pk.locator('.rz-n').boundingBox();
   await p.mouse.move(n.x + 20, n.y + 3); await p.mouse.down(); await p.mouse.move(n.x + 20, n.y + 2000, { steps: 3 }); await p.mouse.up();
   assert.ok(Math.abs((await pk.boundingBox()).height - 220) < 3, 'stops at 220px');
+  // dragged by its header it follows the pointer, and stays where it is let go
+  const h = await pk.locator(':scope > header').boundingBox(), at = await pk.boundingBox();
+  await p.mouse.move(h.x + 40, h.y + h.height / 2); await p.mouse.down(); await p.mouse.move(h.x + 40 - 120, h.y + h.height / 2 + 50, { steps: 4 });
+  const moving = await pk.boundingBox();
+  assert.ok(Math.abs(moving.x - (at.x - 120)) < 3 && Math.abs(moving.y - (at.y + 50)) < 3, `moves with the pointer (${at.x},${at.y} -> ${moving.x},${moving.y})`);
+  await p.mouse.up(); await settle(p);
+  const moved = await pk.boundingBox();
+  assert.ok(Math.abs(moved.x - moving.x) < 1 && Math.abs(moved.y - moving.y) < 1 && Math.abs(moved.width - at.width) < 1, 'and stays where it was let go');
   assert.equal(await pk.locator('.px').getAttribute('title'), 'Close · hold alt to put it back as a tab');
   assert.equal(await p.locator('.pane .tab .tx').first().getAttribute('title'), 'Close tab · hold alt to pop it out');
   await p.keyboard.down('Alt');

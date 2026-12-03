@@ -168,6 +168,8 @@ function Popups() {
     if (p.x == null && p.tab.pop) Object.assign(p, clampPop(p.tab.pop));
     const style: React.CSSProperties = p.x == null ? { right: 28 + i * 26, top: 56 + i * 26 } : { left: p.x, top: p.y };
     if (p.w) { style.width = p.w; style.height = p.h; }
+    // while it moves or resizes, only the popup is placed again: the app redraws once, when it is let go
+    const put = (el: HTMLElement) => { Object.assign(el.style, { left: p.x + 'px', top: p.y + 'px', right: '', width: p.w + 'px', height: p.h + 'px' }); };
     const keep = () => { if (p.x != null && p.y != null && p.w && p.h) p.tab.pop = { x: p.x, y: p.y, w: p.w, h: p.h }; A.save(); };
     // drag it by its header (kept inside the work area)
     const move = (e: React.MouseEvent) => {
@@ -175,27 +177,28 @@ function Popups() {
       e.preventDefault();
       // taking hold of a popup leaves any field: the keys are back in NORMAL
       const f = document.activeElement as HTMLElement | null; if (f?.matches('textarea, input, [contenteditable]')) f.blur();
-      const o = placeOf(e.currentTarget.parentElement as HTMLElement), dx = e.clientX - o.work.left - o.x, dy = e.clientY - o.work.top - o.y;
-      const mv = (ev: MouseEvent) => { p.x = Math.max(0, Math.min(o.work.width - 80, ev.clientX - o.work.left - dx)); p.y = Math.max(0, Math.min(o.work.height - 40, ev.clientY - o.work.top - dy)); p.w ||= o.w; p.h ||= o.h; update(); };
-      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); keep(); };
+      const el = e.currentTarget.parentElement as HTMLElement, o = placeOf(el), dx = e.clientX - o.work.left - o.x, dy = e.clientY - o.work.top - o.y;
+      const mv = (ev: MouseEvent) => { p.x = Math.max(0, Math.min(o.work.width - 80, ev.clientX - o.work.left - dx)); p.y = Math.max(0, Math.min(o.work.height - 40, ev.clientY - o.work.top - dy)); p.w ||= o.w; p.h ||= o.h; put(el); };
+      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); update(); keep(); };
       addEventListener('mousemove', mv); addEventListener('mouseup', up);
     };
     // resize it from any edge or corner
     const resize = (e: React.MouseEvent, d: string) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
-      const o = placeOf(e.currentTarget.parentElement as HTMLElement), px = e.clientX, py = e.clientY;
+      const el = e.currentTarget.parentElement as HTMLElement, o = placeOf(el), px = e.clientX, py = e.clientY;
       const mv = (ev: MouseEvent) => {
         let { x, y, w: ww, h } = o; const dx = ev.clientX - px, dy = ev.clientY - py;
         if (d.includes('e')) ww = Math.max(MW, o.w + dx);
         if (d.includes('s')) h = Math.max(MH, o.h + dy);
         if (d.includes('w')) { ww = Math.max(MW, o.w - dx); x = o.x + o.w - ww; }
         if (d.includes('n')) { h = Math.max(MH, o.h - dy); y = o.y + o.h - h; }
-        Object.assign(p, { x, y, w: ww, h }); update();
+        Object.assign(p, { x, y, w: ww, h }); put(el);
       };
-      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('resizing'); keep(); };
-      document.body.classList.add('resizing');
-      addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      // no text is selected on the way (a class on body for that restyled the whole window as it started and ended)
+      const noSel = (ev: Event) => ev.preventDefault();
+      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); removeEventListener('selectstart', noSel, true); update(); keep(); };
+      addEventListener('mousemove', mv); addEventListener('mouseup', up); addEventListener('selectstart', noSel, true);
     };
     return (
       <section key={p.tab.id} className={cx('peek', !(p.tab.kind === 'thread' && thread(p.tab.thread)?.side) && 'wide', w.pf === p.tab.id && 'focus')} data-tab={p.tab.id} style={style} onMouseDown={() => { if (w.pf !== p.tab.id) update(x => { w.pf = p.tab.id; x.sideFocus = false; x.tick++; }); }}>

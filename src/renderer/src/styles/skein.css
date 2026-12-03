@@ -861,7 +861,6 @@ body.alt .tx .i-popout { width: 12px; height: 12px; }
 .rz-ne, .rz-nw, .rz-se, .rz-sw { width: 12px; height: 12px; }
 .rz-ne { top: -2px; right: -2px; cursor: nesw-resize; } .rz-sw { bottom: -2px; left: -2px; cursor: nesw-resize; }
 .rz-nw { top: -2px; left: -2px; cursor: nwse-resize; } .rz-se { bottom: -2px; right: -2px; cursor: nwse-resize; }
-body.resizing { user-select: none; }
 
 /* file references open the file */
 code.flink { color: var(--blue); cursor: pointer; }
