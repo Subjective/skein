@@ -17,6 +17,7 @@ import { keymap } from '../../shell/overlays';
 import { S, toast, update } from '../../state/store';
 import { KEEPS } from '../VimField';
 import { route } from './route';
+import { inlinePreview } from './markdown';
 import { skeinTheme } from './theme';
 import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey } from './vim';
 
@@ -60,6 +61,9 @@ export interface CodeFieldProps {
   chips?: { re: RegExp; lead?: string; hot: number };
   /** The cursor moved or the text changed. */
   onCursor?(): void;
+  /** Draw inline Markdown (code, bold, italics, links) and quote lines rendered, marks shown where the cursor is
+   *  (editor/markdown.ts inlinePreview). The text stays as typed. */
+  markdown?: boolean;
 }
 
 /** Marks a transaction that only says Vim's mode changed (the chip under the NORMAL cursor draws as the block). */
@@ -256,6 +260,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       skeinTheme, Prec.highest(fieldTheme),
       comp.ph.of(cmPlaceholder(props.current.placeholder ?? '')),
       comp.chips.of(chipsExt(chipCfg(props.current.chips))),
+      props.current.markdown ? inlinePreview(() => props.current.chips?.re) : [],
       EditorView.contentAttributes.of({ spellcheck: 'false', 'data-input': '', 'aria-multiline': 'true', role: 'textbox' }),
       EditorView.editorAttributes.compute(['selection'], s => ({ class: s.selection.ranges.some(r => !r.empty) ? 'has-sel' : '' })),
       EditorView.domEventHandlers({ paste: e => { props.current.onPaste?.(e); return e.defaultPrevented; } }),
