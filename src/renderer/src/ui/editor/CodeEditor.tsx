@@ -20,6 +20,7 @@ import { keymap } from '../../shell/overlays';
 import { S, update } from '../../state/store';
 import { languageFor } from './lang';
 import { livePreview } from './markdown';
+import type { ImgBase } from '../images';
 import { route } from './route';
 import { skeinHighlight, skeinTheme } from './theme';
 import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, vimSel } from './vim';
@@ -56,6 +57,8 @@ export interface CodeEditorProps {
   wrap?: boolean;
   /** Markdown drawn as it reads while it is edited (editor/markdown.ts): the file's Preview. */
   live?: boolean;
+  /** Where the Preview's images are read from (the file's machine and folder, ui/images.ts). */
+  images?: ImgBase;
   /** Painted as search hits (the shared search popup's query), smart case. */
   find?: string;
   /** For a quote's source (mod-l, Add to Chat). */
@@ -286,11 +289,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     } finally { outside.current = false; }
   }, [p.value]);
   useEffect(() => {
-    if (p.live) { view.current?.dispatch({ effects: comp.lang.reconfigure(livePreview()) }); return; }
+    if (p.live) { view.current?.dispatch({ effects: comp.lang.reconfigure(livePreview(p.images)) }); return; }
     let ok = true;
     void languageFor(p.path).then(l => { if (ok && view.current) view.current.dispatch({ effects: comp.lang.reconfigure(l ?? []) }); });
     return () => { ok = false; };
-  }, [p.path, p.live]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.path, p.live, p.images?.machine, p.images?.dir, p.images?.root]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const v = view.current; if (v) v.dispatch({ effects: comp.marks.reconfigure(marksExt(v.state, p.marks)) }); }, [p.marks]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { view.current?.dispatch({ effects: comp.find.reconfigure(findExt(p.find)) }); }, [p.find]);
   useEffect(() => { const v = view.current; if (v) v.dispatch({ effects: comp.diff.reconfigure(diffExt(v.state, p.diff)) }); }, [p.diff]); // eslint-disable-line react-hooks/exhaustive-deps

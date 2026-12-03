@@ -277,8 +277,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (/\bbackground\b/i.test(m.text)) background(thread);
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
+      // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)
       // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
-      reply(thread, /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
+      reply(thread, /\bimages\b/i.test(m.text) ? 'Here is the screenshot:\n\n![The app](docs/screenshot.png)\n\nAnd one that is gone: ![Old logo](docs/old-logo.png)'
+        : /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
         : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
     },
     interrupt: async (thread: string) => {

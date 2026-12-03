@@ -10,7 +10,7 @@ import { machine, S, toast } from '../../state/store';
 import type { IconName } from '../../ui/icons';
 import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
 import { harnessName } from '../../shell/meta';
-import { Markdown } from './markdown';
+import { ImageBase, Markdown } from './markdown';
 import { MOTION, reduced } from '../../ui/motion';
 import { INSTALL } from './options';
 import { Nums } from '../tools/code';
@@ -601,14 +601,15 @@ export function Transcript({ events, c, running, since, deps, fork }: { events: 
   const waiting = pending(c.thread.id).length > 0;
   let n = 0;
   const own = !fork ? -1 : groups.findIndex(g => g.user && ++n > fork.carried), cut = own < 0 ? groups.length : own;
-  return <>{groups.map((g, gi) => {
+  const imgs = useMemo(() => ({ machine: c.thread.machine, dir: c.thread.dir }), [c.thread.machine, c.thread.dir]);
+  return <ImageBase.Provider value={imgs}>{groups.map((g, gi) => {
     const last = gi === groups.length - 1;
     return <Fragment key={g.user?.id ?? 'g' + gi}>
       {fork && gi === cut && fork.line}
       <Group user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} last={last}
         nextAt={groups[gi + 1]?.user?.at} end={last ? c.thread.updatedAt : undefined} since={last ? since : 0} deps={deps} />
     </Fragment>;
-  })}{fork && cut === groups.length && fork.line}</>;
+  })}{fork && cut === groups.length && fork.line}</ImageBase.Provider>;
 }
 
 interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; last: boolean; nextAt?: number; end?: number; since: number; deps: string }

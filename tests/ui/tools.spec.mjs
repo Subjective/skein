@@ -954,6 +954,40 @@ await test('file: preview links: tab moves to the next and shows where it goes; 
   await crumbIs(p, /theme\.css/);
 });
 
+await test('file: images in the preview draw in place of their syntax; on the cursor\'s line both show; a click or enter opens one large', async p => {
+  await openFiles(p);
+  await keys(p, '/');
+  await p.keyboard.type('SHOTS.md');
+  await p.keyboard.press('Enter');
+  // a path from the file's folder, one from the project root, and one that is gone (its alt text, after an icon)
+  await F(p).locator('.md-live img.md-img').nth(1).waitFor();
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .file-v img.md-img')].every(i => i.complete && i.naturalWidth > 0));
+  assert.equal(await F(p).locator('.md-img-x').innerText(), 'Old logo');
+  const shot = F(p).locator('img.md-img').first();
+  const box = await shot.boundingBox();
+  assert.ok(box.width <= 461 && box.height <= 361, `fits the shared size: ${box.width} × ${box.height}`);
+  assert.equal(await F(p).locator('.cm-line', { hasText: '![' }).count(), 0, 'no image syntax shows off the cursor\'s line');
+  // the cursor onto the image's line: its syntax shows, and the image stays after it
+  await keys(p, 'g g');
+  const text = (await ed(p)).text, ln = text.split('\n').findIndex(l => l.startsWith('![The app]')) + 1;
+  await keys(p, `${ln} G`);
+  await F(p).locator('.cm-line', { hasText: '![The app](screenshot.png)' }).waitFor();
+  assert.equal(await F(p).locator('.cm-line', { hasText: '![The app]' }).locator('img.md-img').count(), 1, 'the image stays on the cursor\'s line');
+  // enter opens it large; esc closes it and the keys come back to the file
+  await keys(p, 'Enter');
+  await p.locator('.lightbox img').waitFor();
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+  assert.equal(await curLn(p), ln, 'the cursor stayed');
+  // a click on an image opens it too, without moving the cursor
+  await F(p).locator('img.md-img').nth(1).click();
+  await p.locator('.lightbox img').waitFor();
+  await p.locator('.lightbox').click();
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+  assert.equal(await curLn(p), ln);
+  assert.equal((await ed(p)).text, text, 'the file is unchanged');
+});
+
 await test('file: a right-click on a web link in the preview offers New tab and Default browser; shift-f10 from the keys', async p => {
   await p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));   // no 404 from the network
   await openGuide(p);

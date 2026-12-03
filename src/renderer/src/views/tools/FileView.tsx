@@ -22,7 +22,9 @@ import { openCmdline, openMenu } from '../../shell/overlays';
 import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
-import { mdHeadings, mdLinks } from '../../ui/editor/markdown';
+import { mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
+import { imageUrl } from '../../ui/images';
+import { openLightbox } from '../../ui/Lightbox';
 import { LangBadge } from './code';
 import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
@@ -133,6 +135,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const ready = doc.disk != null && !doc.binary && !doc.err;
   const preview = isMd && v.md === 'preview';
   const source = ready;
+  // the preview's images: a path against the file's folder, a leading / against the project (as its links)
+  const imgBase = useMemo(() => ({ machine: ctx.machine, dir: join(ctx.dir, path.includes('/') ? path.replace(/\/[^/]*$/, '') : ''), root: ctx.dir }), [ctx.machine, ctx.dir, path]);
 
   /** Once the editor is on screen, do `then` in it. */
   const inEditor = (then: (e: CodeEditorHandle) => void) => {
@@ -212,7 +216,10 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && menuKey(k)) return linkMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
-    if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) { const l = linkHere(); if (l) { void follow(l.href, splitKey(k)); return true; } }
+    if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
+      const im = imageHere(); if (im) { imageUrl(im.src, imgBase).then(openLightbox, () => toast(`Couldn't load ${im.src}`)); return true; }
+      const l = linkHere(); if (l) { void follow(l.href, splitKey(k)); return true; }
+    }
     if (!c.idle) return false;
     if (k === '/' || k === '?' || ((k === 'n' || k === 'N') && v.search.active)) return v.search.key(k, 1);
     if (k === 'n' || k === 'N') { v.search.next(1); return true; }
@@ -224,6 +231,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
 
   // ---------- links in the preview (the editor's syntax tree, ui/editor/markdown.ts) ----------
   const st = () => ed.current?.view()?.state;
+  const imageHere = () => { const s = st(); if (!s) return null; const h = s.selection.main.head; return mdImages(s).find(l => h >= l.from && h < l.to) ?? null; };
   const linkHere = () => { const s = st(); if (!s) return null; const h = s.selection.main.head; return mdLinks(s).find(l => h >= l.from && h < l.to) ?? null; };
   const showHeading = (id: string) => {
     const s = st(); if (!s) return false;
@@ -338,7 +346,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>
             : <CodeEditor key={key} ref={ed} tabId={t.id} id={key} value={text} onChange={onEdit} path={path} marks={drows ? null : marks} diff={drows}
-                numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onMouseSel={x => tsel.show(x)} onCursor={onCursor} />}
+                numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} images={imgBase} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onMouseSel={x => tsel.show(x)} onCursor={onCursor} />}
         </div>
         {tip && <div className="link-tip" role="status">{tip}</div>}
         {side.show && (<>

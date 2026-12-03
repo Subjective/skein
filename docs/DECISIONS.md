@@ -40,6 +40,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   2026-12-03): a span's marks show while the cursor touches it (a quote's `>` on its line), so Vim acts on the text
   as typed and the text sent is that Markdown. Headings, lists, fences and tables stay raw (`markdown` inlinePreview).
   `vimtext` / `VimField` remain for the small fields (menu search, dialogs).
+- Markdown images (`![alt](src)`) draw in a file's Preview and in replies (owner, 2026-12-03). `ui/images` reads a path
+  from the file's or thread's machine (SSH too): relative to the file's folder (a leading `/` is the project, as for
+  links) or the thread's folder; web addresses load as they are. In the Preview the image replaces its syntax; on the
+  cursor's line the syntax shows and the image stays after it. In a reply it is a picture row (`.m-pic`). A click or
+  enter opens the Lightbox; one that can't be read is its alt text (Preview) or a link (reply).
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.

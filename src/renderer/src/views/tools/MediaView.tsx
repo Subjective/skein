@@ -21,6 +21,8 @@ import { update } from '../../state/store';
 import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import type { ReaderSearch, Searchable } from '../../ui/search';
 import { halfPage, nativeTarget, useSurface } from './surface';
+import { IMAGE, mediaKind, type MediaKind } from '../../ui/images';
+export { mediaKind, type MediaKind };
 import type { Ctx } from './repo';
 
 /** pdf.js, loaded the first time a PDF opens: it is most of a megabyte that startup need not read. */
@@ -32,12 +34,6 @@ const here = (p: string) => new URL(`./pdfjs/${p}/`, document.baseURI).href;
 const PDF_DATA = { cMapUrl: here('cmaps'), cMapPacked: true, standardFontDataUrl: here('standard_fonts'), wasmUrl: here('wasm'), iccUrl: here('iccs') };
 
 export const MEDIA_CAP = 50 << 20;
-const IMAGE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', svg: 'image/svg+xml' };
-export type MediaKind = 'image' | 'svg' | 'pdf';
-export function mediaKind(path: string): MediaKind | null {
-  const ext = path.toLowerCase().split('.').pop() || '';
-  return ext === 'pdf' ? 'pdf' : ext === 'svg' ? 'svg' : IMAGE[ext] ? 'image' : null;
-}
 
 /** A page's text as pdf.js lays it out: the items' strings in order, joined, and where each starts. */
 interface PageText { text: string; starts: number[]; strs: string[] }

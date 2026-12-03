@@ -2,8 +2,10 @@
 // @lezer/markdown (the editor's parser) and drawn as React. No HTML passes through: tags show as text. A line break
 // in a paragraph stays a line break, as you wrote it.
 import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown';
-import { Fragment, memo, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useState, type ReactNode } from 'react';
 import { copyCode } from '../../ui/copy';
+import { imageTarget, imageUrl, type ImgBase } from '../../ui/images';
+import { openLightbox } from '../../ui/Lightbox';
 import { FileIcon } from '../../ui/FileIcon';
 import { cx, Icon, IconButton } from '../../ui/primitives';
 import { fenceLabel, langOfFence, tokenizeAll } from '../tools/highlight';
@@ -108,9 +110,10 @@ class Draw {
         }
         case 'Link': case 'Image': {
           const url = marks.find(x => x.name === 'URL'), close = marks.find(x => x.name === 'LinkMark' && this.src[x.from] === ']');
-          if (!url || !close || !links) { text(c.from, c.to); break; }   // a reference link ([^1], [x][y]) shows as written
-          const label = this.inline(c, m0.to, close.from, false);
-          out.push(clink(this.k++, this.src.slice(url.from, url.to), c.name === 'Image' && !label.length ? this.src.slice(url.from, url.to) : label));
+          if (!url || !close || (!links && c.name === 'Link')) { text(c.from, c.to); break; }   // a reference link ([^1], [x][y]) shows as written
+          const href = this.src.slice(url.from, url.to);
+          if (c.name === 'Image') { out.push(<MdImage key={this.k++} src={href} alt={this.src.slice(m0.to, close.from)} />); break; }
+          out.push(clink(this.k++, href, this.inline(c, m0.to, close.from, false)));
           break;
         }
         case 'Autolink': {
@@ -224,6 +227,31 @@ class Draw {
 
 /** A code block: its language and a copy button over the code (Codex), coloured as diffs and files are. The label is
  *  drawn by CSS, so the reader's cursor and a yank pass over it; `pre` holds the code alone. */
+/** Where a reply's image paths are from: its thread's machine and folder (Transcript provides it). */
+export const ImageBase = createContext<ImgBase | null>(null);
+
+/** An image in Markdown (ui/images.ts reads a path from the thread's machine): a picture row as your messages'
+ *  pictures are (.m-pic), so the reader's cursor lands on it and enter opens it large, as a click does. Its alt text
+ *  is the row's text. One that can't be shown is a link to it, as before images were drawn. */
+function MdImage({ src, alt }: { src: string; alt: string }) {
+  const base = useContext(ImageBase), t = imageTarget(src, base ?? { machine: '', dir: '' });
+  const to = t && ('url' in t || base) ? t : null;   // a path needs a thread to be read from
+  const [url, setUrl] = useState<string | null | false>(to && 'url' in to ? to.url : to ? null : false);
+  useEffect(() => {
+    if (!to || 'url' in to || !base) return;
+    let ok = true;
+    imageUrl(src, base).then(u => ok && setUrl(u), () => ok && setUrl(false));
+    return () => { ok = false; };
+  }, [src, base?.machine, base?.dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (url === false) return clink(0, src, alt || src);
+  return (
+    <span className="m-pic">
+      {url && <img className="m-img md-img" src={url} alt={alt} data-zoom onClick={ev => { ev.stopPropagation(); openLightbox(url); }} onError={() => setUrl(false)} />}
+      <span className="m-pic-n">{alt || 'Image'}</span>
+    </span>
+  );
+}
+
 const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence }: { ml: string; lang: string; code: string; fence?: boolean }) {
   const l = lang ? langOfFence(lang) : null, name = fenceLabel(lang);
   const lines = code.split('\n');
