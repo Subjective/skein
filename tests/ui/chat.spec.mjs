@@ -3052,6 +3052,52 @@ await test('links in a reply: enter and g x follow the link under the cursor', a
   assert.equal(await p.evaluate(() => window.__external.length), 2, 'g x follows it too');
 });
 
+// ---- a web link's right-click menu: New tab (a Skein browser) or Default browser ----
+const linkMenu = p => p.locator('.layer .menu.link-menu');
+const browserSrc = p => p.locator('.pane.focus .browser-v iframe').getAttribute('src');
+
+/** example.com stands in for the web: the Browser tab gets a page instead of a 404 from the network. */
+const fakeWeb = p => p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));
+
+await test('links in a reply: a right-click on a web link offers New tab and Default browser', async p => {
+  await fakeWeb(p);
+  await linksReply(p);
+  await link(p, 'the docs').click({ button: 'right' });
+  await linkMenu(p).waitFor();
+  assert.deepEqual(await linkMenu(p).locator('.mi').allInnerTexts(), ['New tab', 'Default browser']);
+  await linkMenu(p).getByText('Default browser').click();
+  assert.deepEqual(await p.evaluate(() => window.__external), ['https://example.com/skein']);
+  assert.equal(await linkMenu(p).count(), 0, 'a pick closes it');
+  await link(p, 'the docs').click({ button: 'right' });
+  await linkMenu(p).getByText('New tab').click();
+  await p.locator('.pane.focus .browser-v').waitFor();
+  assert.equal(await browserSrc(p), 'https://example.com/skein');
+  assert.equal(await p.evaluate(() => window.__external.length), 1, 'not in the default browser too');
+});
+
+await test('links in a reply: a file link keeps the normal right-click (no link menu)', async p => {
+  await linksReply(p);
+  await link(p, 'the README').click({ button: 'right' });
+  await settle(p);
+  assert.equal(await linkMenu(p).count(), 0);
+});
+
+await test('links in a reply: shift-f10 on a web link opens its menu; O opens it in a new tab', async p => {
+  await fakeWeb(p);
+  await linksReply(p);
+  await composer(p).press('Escape');
+  await keys(p, 'k');
+  await keys(p, '/'); await p.keyboard.type('the docs'); await keys(p, 'Enter');
+  assert.equal(await cursorLink(p), 'the docs');
+  await keys(p, 'Shift+F10');
+  await linkMenu(p).waitFor();
+  await keys(p, 'j Enter');   // Default browser
+  assert.deepEqual(await p.evaluate(() => window.__external), ['https://example.com/skein']);
+  await keys(p, 'O');
+  await p.locator('.pane.focus .browser-v').waitFor();
+  assert.equal(await browserSrc(p), 'https://example.com/skein');
+});
+
 // ---- harness commands that only work in the harness's terminal UI: Skein acts on them instead ----
 const threadOf = (p, title) => p.evaluate(t => window.__skein.S.threads.find(x => x.title === t), title);
 

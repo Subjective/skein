@@ -9,7 +9,7 @@ import { yank } from '../../input/register';
 import * as A from '../../state/actions';
 import type { Tab } from '../../state/layout';
 import { machine, openLayer, S, toast, update, useApp } from '../../state/store';
-import { Menu, type MenuItem } from '../../ui/Menu';
+import { Menu, menuSep, type MenuItem } from '../../ui/Menu';
 import { cx } from '../../ui/primitives';
 import { baseName } from './highlight';
 import { tabHook } from './hooks';
@@ -44,9 +44,9 @@ export const numbersOn = () => S.settings.fileNumbers !== false;
 export const wrapOn = () => !!S.settings.fileWrap;
 const setSetting = async (patch: Partial<typeof S.settings>) => { const v = await api.app.setSettings(patch); update(s => { s.settings = v; }); };
 
-const revealLabel = () => (S.info.platform === 'mac' ? 'Reveal in Finder' : S.info.platform === 'win' ? 'Reveal in File Explorer' : 'Show in folder');
+export const revealLabel = () => (S.info.platform === 'mac' ? 'Reveal in Finder' : S.info.platform === 'win' ? 'Reveal in File Explorer' : 'Show in folder');
 const sw = (on: boolean) => <span className={cx('sw', on && 'on')} aria-hidden="true" />;
-const sep = (): MenuItem<FileAction> => ({ head: true, label: '', block: <i className="msep" /> });
+const sep = () => menuSep<FileAction>();
 const isToggle = (a?: FileAction) => a === 'diffview' || a === 'numbers' || a === 'wrap';
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

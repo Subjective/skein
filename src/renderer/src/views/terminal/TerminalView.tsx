@@ -15,11 +15,11 @@ import { api } from '../../api';
 import type { Surface } from '../../input/dispatcher';
 import { keyOf } from '../../input/keys';
 import { registerTab } from '../../input/surfaces';
-import type { Tab } from '../../state/layout';
+import { allTabs, type Tab } from '../../state/layout';
 import type { Harness } from '@shared/types';
 import * as A from '../../state/actions';
 import { harnessName } from '../../shell/meta';
-import { machine, S, toast, update } from '../../state/store';
+import { machine, S, toast, update, ws } from '../../state/store';
 import { LinkNote } from '../../ui/LinkNote';
 import { discardUpload, pasteClipboard, pasteImage, uploadCause, uploads } from './paste';
 import { OS } from '../../input/platform';
@@ -27,6 +27,7 @@ import { Button, cx, Icon } from '../../ui/primitives';
 import { isReading, leave, readerKey, scrollback } from './scrollback';
 import { mouseGate, type MouseGate } from './mouse';
 import { closesOnExit } from './exit';
+import { openLinkMenu, pointAt, webUrl } from '../tools/linkmenu';
 
 export interface TermEntry {
   term: Terminal;
@@ -91,7 +92,14 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon((_e, url) => void api.app.openExternal(url)));
+  // a link opens the default browser; a right-click on one offers a Browser tab too (the link under the pointer)
+  let hovered: string | null = null;
+  term.loadAddon(new WebLinksAddon((_e, url) => void api.app.openExternal(url), { hover: (_e, url) => { hovered = url; }, leave: () => { hovered = null; } }));
+  el.addEventListener('contextmenu', ev => {
+    if (!hovered || !webUrl(hovered)) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openLinkMenu(hovered, pointAt(ev), allTabs(ws()).find(x => x.tab.id === tabId)?.tab);
+  }, true);
   term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: true }));
   const mouse = mouseGate(d => { if (entry.ptyId) api.pty.write(entry.ptyId, d); });
   t = { term, fit, el, ptyId: null, exited: undefined, spec, onExit, mouse };

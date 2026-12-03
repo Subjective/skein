@@ -159,6 +159,12 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .sidebar-name-input { width: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
 .s-d .add { opacity: 0; }
 .s-d:hover .add { opacity: 1; }
+/* a pinned project's pin sits where its compose button shows on hover */
+.s-d .tail { display: grid; place-items: center; flex: none; }
+.s-d .tail > * { grid-area: 1 / 1; }
+.s-d .dpin { display: grid; place-items: center; color: var(--fg-3); transition: opacity var(--ease); }
+.s-d .dpin svg.i { width: 14px; height: 14px; }
+.s-d:hover .dpin { opacity: 0; }
 .row { position: relative; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; cursor: pointer; font-size: 13.500px; transition: background var(--ease); }
 .row:hover { background: var(--hover); }
 .row.vis { background: var(--hover); }
@@ -571,6 +577,9 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 
 /* model menu: one list, the harness mark on each row; a small gap between harnesses, no rules or labels */
 .menu.model .mr svg.i-check { color: var(--fg); }
+.mx:has(.msep) { margin: 4px 0; padding: 0; height: 0; }   /* menuSep: a rule between groups */
+/* a context menu's letter accelerators, plain on the right (Menu `letters`) */
+.menu.letters .mr kbd { background: none; padding: 0; min-width: 1ch; font: 12.5px var(--sans); color: var(--fg-4); text-align: center; }
 .mx:has(.mgap) { height: 8px; margin: 0; padding: 0; border: 0; }
 .menu.model .mx:has(.eff) { margin-top: 8px; padding-top: 12px; }
 
