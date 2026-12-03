@@ -9,7 +9,7 @@
 // Keys: j k h l scroll, ctrl-d / ctrl-u half a page, gg / G the top and end, + - zoom, = fit, 0 actual size;
 // in a PDF J / K go to the next / previous page, / ? n N search, and y copies the text selected with the mouse.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GlobalWorkerOptions, getDocument, TextLayer, type PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, TextLayer } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api } from '../../api';
 import type { Mode } from '../../input/dispatcher';
@@ -23,7 +23,9 @@ import type { ReaderSearch, Searchable } from '../../ui/search';
 import { halfPage, nativeTarget, useSurface } from './surface';
 import type { Ctx } from './repo';
 
-GlobalWorkerOptions.workerSrc = workerUrl;   // the worker ships as its own file in the build
+/** pdf.js, loaded the first time a PDF opens: it is most of a megabyte that startup need not read. */
+let pdfLib: Promise<typeof import('pdfjs-dist')> | undefined;
+const pdfjs = () => (pdfLib ??= import('pdfjs-dist').then(m => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m; }));   // the worker ships as its own file in the build
 /** pdf.js's on-demand data (scripts/pdfjs-assets.mjs), beside the page: CJK maps, standard fonts, image decoders. */
 // Absolute, since the worker reads them and it resolves a relative URL against its own file.
 const here = (p: string) => new URL(`./pdfjs/${p}/`, document.baseURI).href;
@@ -143,7 +145,7 @@ export function MediaBody({ tabId, focused, ctx, path, kind, m, search, setReade
     m.loading = true;
     void api.fs.readBytes(ctx.machine, full, MEDIA_CAP).then(async b => {
       if (kind === 'pdf') {
-        const pdf = await getDocument({ data: b, ...PDF_DATA }).promise;
+        const pdf = await (await pdfjs()).getDocument({ data: b, ...PDF_DATA }).promise;
         const pages = [];
         for (let i = 1; i <= pdf.numPages; i++) { const vp = (await pdf.getPage(i)).getViewport({ scale: 1 }); pages.push({ w: vp.width, h: vp.height }); }
         Object.assign(m, { pdf, pages, texts: [] });
@@ -401,7 +403,7 @@ const PdfPage = memo(function PdfPage({ root, pdf, n, w, h, rs, text, hits, cur 
     if (!near.current || spans.current || !layer.current) return;
     let tl: TextLayer | null = null, gone = false;
     void (async () => {
-      const page = await pdf.getPage(n); if (gone) return;
+      const [{ TextLayer }, page] = await Promise.all([pdfjs(), pdf.getPage(n)]); if (gone) return;
       tl = new TextLayer({ textContentSource: page.streamTextContent(), container: layer.current!, viewport: page.getViewport({ scale: 1 }) });
       try { await tl.render(); } catch { return; }
       if (!gone) { spans.current = tl.textDivs; bump(); }
