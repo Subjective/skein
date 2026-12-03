@@ -66,7 +66,7 @@ export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
     e0.onAttention = text => attention(th.id, text);
   }
   // a thread is read once its tab is on screen and focused (G13); a bell's "waiting" clears the same way
-  useEffect(() => { if (focused && th && (th.status === 'unread' || (th.status === 'wait' && th.drive === 'term'))) void api.threads.update(th.id, { status: 'idle' }); }, [focused, th?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (th && !focused) A.releaseUnread(th.id); else if (focused && th && ((th.status === 'unread' && !A.unreadHeld(th.id)) || (th.status === 'wait' && th.drive === 'term'))) void api.threads.update(th.id, { status: 'idle' }); }, [focused, th?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!th) return <div className="empty">This thread is gone.</div>;
   if (waiting) return <Handoff t={t} th={th} focused={focused} />;
   const e = termOf(t.id);
