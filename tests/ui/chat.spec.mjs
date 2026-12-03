@@ -1161,6 +1161,34 @@ await test('images: j and k cross a tall image to the text on its other side', a
   assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'still reading');
 });
 
+await test('images: a reply\'s Markdown images draw from the thread\'s folder; the reader lands on one and enter opens it; a missing one is a link', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('Show me the images');
+  await composer(p).press('Enter');
+  const reply = p.locator('.pane.focus .keep.on .m-asst').last();
+  await reply.locator('img.md-img').waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+  await p.waitForFunction(() => { const i = [...document.querySelectorAll('.pane.focus .keep.on .m-asst img.md-img')].pop(); return i?.complete && i.naturalWidth > 0; });
+  const box = await reply.locator('img.md-img').boundingBox();
+  assert.ok(box.width <= 461 && box.height <= 361, `fits the shared size: ${box.width} × ${box.height}`);
+  assert.equal(await reply.locator('a.clink', { hasText: 'Old logo' }).count(), 1, 'an image that can\'t be read is a link to it');
+  // the reader: down from the first line onto the picture (a row), enter opens it, esc gives the keys back
+  await reply.getByText('Here is the screenshot').click();
+  await settle(p);
+  await keys(p, 'j');
+  assert.equal(await p.locator('.pane.focus .keep.on .m-asst .m-pic.rowcur').count(), 1, 'the cursor is on the picture');
+  await keys(p, 'Enter');
+  await p.locator('.lightbox img').waitFor();
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+  assert.equal(await p.locator('.pane.focus .keep.on .m-asst .m-pic.rowcur').count(), 1, 'back on the picture');
+  // a click opens it too
+  await reply.locator('img.md-img').click();
+  await p.locator('.lightbox img').waitFor();
+  await p.locator('.lightbox').click();
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+});
+
 await test('images: a message of only images is reachable; its images and Show more are rows', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   const send = async h => {

@@ -1,7 +1,8 @@
 // Markdown edited as it reads (the file's Preview): the text stays the file's own Markdown, byte for byte, and only
 // its look changes. Headings, emphasis, inline code, links, lists, task boxes, quotes and rules draw rendered while
 // you edit; the syntax marks (`**`, `#`, `- [ ]`, `](url)`) show only on the cursor's line, with the styling kept
-// (Josh, 2026-11-23), so they can be changed or deleted in place. A table draws as a table until the cursor is in it,
+// (Josh, 2026-11-23), so they can be changed or deleted in place. An image (`![alt](src)`) draws in place of its
+// syntax; on the cursor's line the syntax shows and the image stays, after it. A table draws as a table until the cursor is in it,
 // then shows its source in the code font, where it can be edited. Fenced code is the file's text, coloured in its
 // language, under a header like a chat reply's code block. Every key is still
 // Vim's; nothing here takes one.
@@ -10,6 +11,8 @@ import { StateField, type EditorState, type Extension, type Range } from '@codem
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { fenceLabel } from '../../views/tools/highlight';
 import { copyCode } from '../copy';
+import { imageUrl, type ImgBase } from '../images';
+import { openLightbox } from '../Lightbox';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownLang } from './lang';
 
@@ -50,6 +53,32 @@ class FenceHead extends WidgetType {
     return h;
   }
   ignoreEvent(e: Event) { return (e.target as Element).closest?.('button') != null; }
+}
+/** An image, loaded from its file or address (ui/images.ts); a click opens it large. One that can't be loaded shows
+ *  its alt text (or file name) after an image icon, so the line still says what is there. */
+class Img extends WidgetType {
+  constructor(readonly src: string, readonly alt: string, readonly base: ImgBase) { super(); }
+  eq(o: Img) { return o.src === this.src && o.alt === this.alt && o.base.machine === this.base.machine && o.base.dir === this.base.dir; }
+  toDOM(view: EditorView) {
+    const w = document.createElement('span'); w.className = 'md-imgw';
+    imageUrl(this.src, this.base).then(url => {
+      const img = document.createElement('img');
+      img.className = 'md-img'; img.alt = this.alt; img.src = url; img.dataset.zoom = '';
+      img.onload = () => view.requestMeasure();
+      img.onerror = () => this.broken(w);
+      img.onmousedown = e => { if (e.button === 0) e.preventDefault(); };
+      img.onclick = e => { e.preventDefault(); openLightbox(url); };
+      w.replaceChildren(img);
+    }, () => this.broken(w));
+    return w;
+  }
+  private broken(w: HTMLElement) {
+    const s = document.createElement('span'); s.className = 'md-img-x'; s.title = `Couldn't load ${this.src}`;
+    s.innerHTML = '<svg class="i i-image" aria-hidden="true"><use href="#i-image"/></svg>';
+    s.append(this.alt || this.src.replace(/[?#].*$/, '').split(/[\\/]/).pop() || this.src);
+    w.replaceChildren(s);
+  }
+  ignoreEvent(e: Event) { return (e.target as Element).tagName === 'IMG'; }
 }
 class Rule extends WidgetType {
   eq() { return true; }
@@ -182,7 +211,7 @@ const selMark = Decoration.mark({ class: 'md-sel' });
 const MARK: Record<string, string> = { Emphasis: 'md-em', StrongEmphasis: 'md-strong', Strikethrough: 'md-s', InlineCode: 'md-code' };
 const INLINE_MARK = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark']);
 
-function build(view: EditorView): DecorationSet {
+function build(view: EditorView, base?: ImgBase): DecorationSet {
   const st: EditorState = view.state, doc = st.doc, out: Range<Decoration>[] = [];
   // the lines the cursor (or each cursor) is on: their marks show
   const lines = cursorLines(st);
@@ -224,6 +253,18 @@ function build(view: EditorView): DecorationSet {
             // ](url "title") as one mark: it shows while the cursor is anywhere on it, so the address can be edited
             mark(close.from, n.to);
           }
+          return false;
+        }
+        if (name === 'Image' && base) {
+          const marks = n.node.getChildren('LinkMark'), url = n.node.getChild('URL');
+          if (marks.length < 2 || !url) return false;   // a reference image (![x][y]) stays as written
+          const open = marks[0], close = marks[1];
+          const img = new Img(st.sliceDoc(url.from, url.to), st.sliceDoc(open.to, close.from), base);
+          if (!on(n.from, n.to)) { out.push(Decoration.replace({ widget: img }).range(n.from, n.to)); return false; }
+          // the cursor's line: the syntax, as a link's, and the image after it
+          if (close.from > open.to) out.push(cls('md-link').range(open.to, close.from));
+          mark(n.from, open.to); mark(close.from, n.to);
+          out.push(Decoration.widget({ widget: img, side: 1 }).range(n.to));
           return false;
         }
         if ((name === 'BulletList' || name === 'OrderedList') && n.node.parent?.name !== 'ListItem') {
@@ -293,18 +334,19 @@ function build(view: EditorView): DecorationSet {
   return Decoration.set(out, true);
 }
 
-const live = ViewPlugin.fromClass(class {
+const live = (base?: ImgBase) => ViewPlugin.fromClass(class {
   decorations: DecorationSet;
-  constructor(v: EditorView) { this.decorations = build(v); }
+  constructor(v: EditorView) { this.decorations = build(v, base); }
   update(u: ViewUpdate) {
-    if (u.docChanged || u.selectionSet || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view);
+    if (u.docChanged || u.selectionSet || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view, base);
   }
 }, { decorations: v => v.decorations });
 
-/** The live Preview: Markdown (with GFM tables, tasks, strikethrough) drawn as it reads. */
-export const livePreview = (): Extension => [
+/** The live Preview: Markdown (with GFM tables, tasks, strikethrough) drawn as it reads. `base` is where its images'
+ *  paths are from (the file's folder); without one they stay as written. */
+export const livePreview = (base?: ImgBase): Extension => [
   markdownLang(),
-  live,
+  live(base),
   tableField,
   EditorView.editorAttributes.of({ class: 'md-live' }),
   EditorView.lineWrapping,
@@ -319,6 +361,20 @@ export function mdLinks(state: EditorState): { from: number; to: number; href: s
       if (n.name !== 'Link') return;
       const u = n.node.getChild('URL');
       if (u) out.push({ from: n.from, to: n.to, href: state.sliceDoc(u.from, u.to) });
+      return false;
+    },
+  });
+  return out;
+}
+
+/** The file's images, in order: their range and source. */
+export function mdImages(state: EditorState): { from: number; to: number; src: string }[] {
+  const out: { from: number; to: number; src: string }[] = [];
+  syntaxTree(state).iterate({
+    enter: n => {
+      if (n.name !== 'Image') return;
+      const u = n.node.getChild('URL');
+      if (u) out.push({ from: n.from, to: n.to, src: state.sliceDoc(u.from, u.to) });
       return false;
     },
   });
