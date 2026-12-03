@@ -143,9 +143,8 @@
 /* line numbers are not part of a quoted selection (mod-l from a reader's VISUAL selects the painted text) */
 .diff.flat .dl .n { user-select: none; }
 
-/* The open file's ⋯ menu (fileactions.tsx): rule rows between groups, switches on the right. Its line numbers, word
-   wrap and diff view toggles are the code editor's (ui/editor/theme.ts). */
-.mx:has(.msep) { margin: 4px 0; padding: 0; height: 0; }
+/* The open file's ⋯ menu (fileactions.tsx): switches on the right. Its line numbers, word wrap and diff view toggles
+   are the code editor's (ui/editor/theme.ts). */
 .file-menu .mr .sw { margin-left: 6px; }
 
 /* ---------- images and PDFs (MediaView) ---------- */

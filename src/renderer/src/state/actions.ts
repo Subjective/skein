@@ -10,7 +10,7 @@ import {
   activeTab, allTabs, findPane, leaves, mkPane, mkTab, neighbour, placeFor, removePane, resize as resizeTree, splitAt, swap as swapPanes,
   type Pane, type Popup, type Rect, type Tab, type Workspace,
 } from './layout';
-import { blankWs, S, thread, toast, update, ws } from './store';
+import { blankWs, S, thread, toast, update, ws, type Toast } from './store';
 import { guardClose } from '../shell/unsaved';
 
 // ---------- focus ----------
@@ -185,9 +185,22 @@ export function turnEnded(id: string) {
   update(() => { th.status = 'unread'; });
   void api.threads.update(id, { status: 'unread' });
 }
-/** The thread is in front of you: a blue dot clears. */
-export function markRead(id: string) {
-  const th = thread(id); if (!th || th.status !== 'unread') return;
+/** Mark as unread (the sidebar's menu, `u`): the blue dot, as if a reply came while you were away. Not activity, so
+ *  the thread keeps its place in Recent. Only a thread at rest: a running or waiting one already shows its state. */
+export function markUnread(id: string) {
+  const th = thread(id); if (!th || th.status !== 'idle') return;
+  heldUnread = id;   // marked while it is on screen: it stays unread until you leave it or open it again
+  update(() => { th.status = 'unread'; });
+  void api.threads.update(id, { status: 'unread' });
+}
+let heldUnread: string | null = null;
+/** The thread you marked unread went out of view: the next time it is in front of you it reads as read again. */
+export const releaseUnread = (id: string) => { if (heldUnread === id) heldUnread = null; };
+export const unreadHeld = (id: string) => heldUnread === id;
+/** The thread is in front of you (or you chose Mark as read, `asked`): a blue dot clears. */
+export function markRead(id: string, asked = false) {
+  if (asked) releaseUnread(id);
+  const th = thread(id); if (!th || th.status !== 'unread' || heldUnread === id) return;
   update(() => { th.status = 'idle'; });
   void api.threads.update(id, { status: 'idle' });
 }
@@ -201,7 +214,7 @@ export const justOpened = (ms = 600) => Date.now() - opened < ms;
  *  focused thread's tab (/clear, /new). */
 export function openThread(id: string, o: { split?: boolean; view?: ViewKind; replace?: boolean } = {}) {
   const th = thread(id); if (!th) return;
-  opened = Date.now();
+  opened = Date.now(); heldUnread = null;
   update(s => {
     const w = ws();
     s.sideFocus = false; s.sideCursor = id;
@@ -391,7 +404,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 export function save() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    void api.app.save('ui', { workspaces: S.workspaces, wid: S.wid, sideOpen: S.sideOpen, collapsed: S.collapsed, projects: S.projects, names: S.names, dirOrder: S.dirOrder });
+    void api.app.save('ui', { workspaces: S.workspaces, wid: S.wid, sideOpen: S.sideOpen, collapsed: S.collapsed, projects: S.projects, names: S.names, dirOrder: S.dirOrder, pinnedDirs: S.pinnedDirs });
   }, 400);
 }
 
@@ -402,9 +415,17 @@ export function notImplemented(what: string) { toast(`${what} is not built yet`)
  *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. A side
  *  chat archived is deleted: no list shows archived side chats (the harness keeps its session, as archiving does). */
 export function archiveThread(id: string, archived = true) {
-  void api.threads.update(id, { archived });
-  if (!archived) return;
-  const mine = (t: Tab) => (t.kind === 'thread' || t.kind === 'sub') && !!t.thread && (t.thread === id || thread(t.thread)?.parent?.id === id);
+  if (!archived) { void api.threads.update(id, { archived: false }); return; }
+  const t = thread(id), name = t?.title || 'Thread';
+  archiveThreads([id], t?.side ? `Deleted ${name}` : `Archived ${name}`, t?.side ? 'trash' : 'archive');
+}
+
+/** Archive several threads with one toast, whose Undo brings them all back with their tabs (a project's Archive
+ *  chats and Remove). `undo` runs too, for what the caller changed besides. */
+export function archiveThreads(ids: string[], text: Toast['text'], icon = 'archive', undo?: () => void) {
+  for (const id of ids) void api.threads.update(id, { archived: true });
+  const gone = new Set(ids);
+  const mine = (t: Tab) => (t.kind === 'thread' || t.kind === 'sub') && !!t.thread && (gone.has(t.thread) || gone.has(thread(t.thread)?.parent?.id ?? ''));
   const shut: { w: Workspace; pane: string; at: number; tab: Tab; active: boolean; pop?: Popup }[] = [];
   update(s => {
     for (const w of S.workspaces) {
@@ -417,7 +438,7 @@ export function archiveThread(id: string, archived = true) {
           if (p.active === t.id && p.tabs.length) p.active = p.tabs[Math.max(0, i - 1)].id;
         }
         if (p.tabs.length) continue;
-        // the pane showed only this thread: it goes, unless it is the last one, which keeps a new-thread tab
+        // the pane showed only these threads: it goes, unless it is the last one, which keeps a new-thread tab
         const r = removePane(w.tree, p.id);
         if (r) { w.tree = r.root; if (w.focus === p.id) w.focus = r.focus; }
         else { const t = shut[shut.length - 1].tab, l = launcherFor(t); p.tabs.push(l); p.active = l.id; }
@@ -427,9 +448,8 @@ export function archiveThread(id: string, archived = true) {
     s.tick++;
   });
   save();
-  const t = thread(id), name = t?.title || 'Thread';
-  toast(t?.side ? `Deleted ${name}` : `Archived ${name}`, { icon: t?.side ? 'trash' : 'archive', action: { label: 'Undo', run: () => {
-    void api.threads.update(id, { archived: false });
+  toast(text, { icon, action: { label: 'Undo', run: () => {
+    for (const id of ids) void api.threads.update(id, { archived: false });
     update(s => {
       for (const x of shut) {
         if (x.pop) { if (!x.w.pops.some(p => p.tab.id === x.tab.id)) x.w.pops.push(x.pop); continue; }
@@ -440,6 +460,7 @@ export function archiveThread(id: string, archived = true) {
       }
       s.tick++;
     });
+    undo?.();
     save();
   } } }, 6000);
 }

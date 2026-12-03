@@ -47,7 +47,7 @@ export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
 }
 
 function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) {
-  useEffect(() => { if (focused && !t.sub) A.markRead(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focused && !t.sub) A.markRead(th.id); else if (!focused) A.releaseUnread(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const lg = log(th.id);
   const sub = t.kind === 'sub' ? lg.events.find((e): e is Sub => e.t === 'sub' && e.id === t.sub) : undefined;
   const subTurns = useSubTurns(th, sub);
