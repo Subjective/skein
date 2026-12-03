@@ -1360,12 +1360,14 @@ await test('file: with Vim keys off a double click selects the word, a triple cl
   await p.mouse.dblclick(w.x, w.y);
   await settle(p, 200);
   assert.equal((await ed(p)).sel, 'name');
+  assert.ok(await p.evaluate(() => [...document.querySelectorAll('.pane.focus .file-v .cm-selectionBackground')].some(e => e.getBoundingClientRect().width > 4 && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)')), 'the highlight is drawn');
   assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
   assert.equal(await p.locator('#status .vim').count(), 0, 'no mode in the status bar');
   await settle(p, 500);   // past the double click, so the next clicks count from one
   await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
   await settle(p, 200);
-  assert.equal((await ed(p)).sel.replace(/\n$/, ''), '  "name": "skein",');
+  assert.equal((await ed(p)).sel, '  "name": "skein",', 'the line alone, not on into the next');
+  assert.ok(await p.evaluate(() => [...document.querySelectorAll('.pane.focus .file-v .cm-selectionBackground')].some(e => e.getBoundingClientRect().width > 4 && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)')), 'the highlight is drawn');
   assert.ok(await bar(p).isVisible());
   // a click elsewhere lets it go
   await F(p).locator('.cm-line').nth(3).click();
