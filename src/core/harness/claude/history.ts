@@ -1,7 +1,7 @@
 // Claude Code history: ~/.claude/projects/<slug>/<session-id>.jsonl folded into ThreadEvents.
 // A transcript is a tree: an edit-and-resend or a rewind starts a new branch from an older entry, so the
 // conversation is the chain from the newest entry back through parentUuid, not the file in order.
-import type { Machine, SubHistory, ThreadEvent } from '../../../shared/types';
+import type { Machine, SubHistory, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import { harnessFileWith, jsonLines, readHarnessFile } from '../common';
 import { ClaudeFold, collector, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
 
@@ -142,4 +142,19 @@ export async function claudeSubHistory(m: Machine, sessionId: string | undefined
   if (!text) return { events: [] };
   const h = parseClaudeTranscript(text, toolId);
   return { events: h.events, ...(h.model ? { model: h.model } : {}) };
+}
+
+export type ForkFn = (sessionId: string, o: { upToMessageId?: string }) => Promise<{ sessionId: string }>;
+const sdkFork: ForkFn = async (id, o) => (await import('@anthropic-ai/claude-agent-sdk')).forkSession(id, o);
+
+/** A fork (not a side chat) on this computer gets its own session now, through the Agent SDK's forkSession: its
+ *  transcript holds the parent's turns up to the fork point from the start, so the chat shows them before the first
+ *  message and after a restart. forkSession works on this computer's files: over SSH (or when it fails) the first
+ *  message forks it instead (ClaudeDriver), and the chat shows the parent's turns until then (main/services). */
+export async function forkClaude(m: Machine, t: ThreadMeta, parent: ThreadMeta | undefined, fork: ForkFn = sdkFork): Promise<string | undefined> {
+  if (m.ssh || t.side || !t.parent || !parent?.sessionId) return undefined;
+  const text = await readClaudeTranscript(m, parent.sessionId).catch(() => null);
+  if (!text) return undefined;
+  const at = t.parent.at ? parseClaudeTranscript(text).fold.uuidOf.get(t.parent.at) : undefined;
+  return (await fork(parent.sessionId, at ? { upToMessageId: at } : {})).sessionId;
 }

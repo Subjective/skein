@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadEvent } from '../shared/types';
-import { carriedPrompts, ownEvents } from './side';
+import { carriedEvents, carriedPrompts, ownEvents } from './side';
 
 const u = (id: string): ThreadEvent => ({ t: 'user', id, text: id });
 const r = (id: string): ThreadEvent => ({ t: 'text', id, text: id });
@@ -14,6 +14,12 @@ describe('side chat history', () => {
     expect(carriedPrompts(parent)).toBe(3);            // no fork point: the whole thread
     expect(carriedPrompts(parent, 'gone')).toBe(3);    // a fork point the parent no longer has
     expect(carriedPrompts([], 'r1')).toBe(0);
+  });
+
+  it("shows a fork the parent's turns up to its fork point until the harness records the fork", () => {
+    expect(carriedEvents(parent, 'r2').map(e => e.id)).toEqual(['u1', 'r1', 'u2', 'r2']);
+    expect(carriedEvents(parent, 'u2').map(e => e.id)).toEqual(['u1', 'r1', 'u2', 'r2']);   // the whole turn
+    expect(carriedEvents(parent, 'gone')).toBe(parent);
   });
 
   it("keeps only the side chat's own turns, as both harnesses record a fork (the parent's turns first)", () => {
