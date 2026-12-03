@@ -1,0 +1,33 @@
+name: text-probe
+on:
+  push:
+    branches: [claude/project-thread-v5m8te]
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: System info
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          [System.Environment]::OSVersion
+          Get-ItemProperty 'HKCU:\Control Panel\Desktop' | Select FontSmoothing, FontSmoothingType, FontSmoothingGamma
+          Get-ChildItem C:\Windows\Fonts | Where-Object Name -match 'segoe|Cascadia|consola' | Select Name
+      - name: Probe
+        shell: bash
+        run: |
+          (pnpm dev:web > devweb.log 2>&1 &)
+          for i in $(seq 1 120); do curl -s localhost:5199 >/dev/null && break; sleep 1; done
+          mkdir -p probe-out
+          E=$(node -p "require('path').join('node_modules/electron/dist', require('fs').readFileSync('node_modules/electron/path.txt','utf8').trim())")
+          for d in 1 1.25 1.5; do PROBE_OUT=probe-out PROBE_DPR=$d "$E" scripts/probe/text-probe.cjs || echo "dpr $d failed"; done
+          cat probe-out/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-${{ matrix.os }}, path: probe-out/ }
