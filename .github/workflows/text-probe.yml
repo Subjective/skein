@@ -17,6 +17,8 @@ jobs:
         shell: pwsh
         run: |
           [System.Environment]::OSVersion
+          Set-DisplayResolution -Width 2560 -Height 1440 -Force
+          Get-CimInstance Win32_VideoController | Select CurrentHorizontalResolution, CurrentVerticalResolution
           Get-ItemProperty 'HKCU:\Control Panel\Desktop' | Select FontSmoothing, FontSmoothingType, FontSmoothingGamma
           Get-ChildItem C:\Windows\Fonts | Where-Object Name -match 'segoe|Cascadia|consola' | Select Name
       - name: Probe
@@ -27,6 +29,7 @@ jobs:
           mkdir -p probe-out
           E=$(node -p "require('path').join('node_modules/electron/dist', require('fs').readFileSync('node_modules/electron/path.txt','utf8').trim())")
           for d in 1 1.25 1.5; do PROBE_OUT=probe-out PROBE_DPR=$d "$E" scripts/probe/text-probe.cjs || echo "dpr $d failed"; done
+          mkdir -p probe-out/sw; for d in 1 1.25 1.5; do PROBE_OUT=probe-out/sw PROBE_DPR=$d PROBE_SWITCH=disable-prefer-compositing-to-lcd-text "$E" scripts/probe/text-probe.cjs || echo "sw dpr $d failed"; done
           cat probe-out/*.json
       - uses: actions/upload-artifact@v4
         if: always()

@@ -3,6 +3,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs'), path = require('node:path');
 const out = process.env.PROBE_OUT, dpr = process.env.PROBE_DPR || '1', extra = process.env.PROBE_CSS || '';
 app.commandLine.appendSwitch('force-device-scale-factor', dpr);
+if (process.env.PROBE_SWITCH) app.commandLine.appendSwitch(process.env.PROBE_SWITCH);
 const SAMPLE = `<p>From <code>docs/feature-list.md</code>, the <strong>MVP is largely done</strong>:</p>
 <ul><li>Menu bar app with settings and debug console</li><li>Focus detection and text extraction for supported fields</li><li>Ghost text + popover rendering</li></ul>
 <p><strong>Not yet built or partial:</strong></p><ul><li>OCR / Vision scene understanding and context retrieval store</li><li>Broad app compatibility (Gmail, Slack, Notion, rich text editors)</li></ul>`;
@@ -14,7 +15,7 @@ const VARIANTS = [
 ];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: 1300, height: 900, show: true, backgroundColor: '#fdfdfd', titleBarStyle: 'hidden',
+  const win = new BrowserWindow({ width: 1400, height: 880, show: true, backgroundColor: '#fdfdfd', titleBarStyle: 'hidden',
     titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#4a4a4a', height: 40 } : undefined });
   await win.loadURL('http://localhost:5199/');
   const js = s => win.webContents.executeJavaScript(s);
@@ -48,14 +49,12 @@ app.whenReady().then(async () => {
     for (let i = 0; i < b.length; i += 4) { const x = b[i], y = b[i + 1], z = b[i + 2]; if (Math.abs(x - bg[0]) + Math.abs(y - bg[1]) + Math.abs(z - bg[2]) > 40) { n++; c += Math.max(x, y, z) - Math.min(x, y, z); } }
     return +(c / Math.max(n, 1)).toFixed(1);
   };
+  const BG = '.thread { background: var(--bg) !important; } ';
+  const NOTICKS = '.ticks { overflow: visible !important; } ';
+  const NOMASK = '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } ';
   const TWEAKS = [
-    ['none', ''],
-    ['no-mask', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; }'],
-    ['thread-bg', '.thread { background: var(--bg) !important; }'],
-    ['no-cv', '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
-    ['no-body-transition', '.pane > .body { transition: none !important; }'],
-    ['mask+bg', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } .thread { background: var(--bg) !important; }'],
-    ['all', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } .thread { background: var(--bg) !important; } .chat .col[data-read] > .reply { content-visibility: visible !important; } .pane > .body { transition: none !important; }'],
+    ['none', ''], ['no-mask', NOMASK], ['bg', BG], ['bg+noticks', BG + NOTICKS], ['bg+nomask+noticks', BG + NOMASK + NOTICKS],
+    ['bg+sidebg', BG + '.s-list { background: var(--side) !important; }'],
   ];
   report.tweaks = {};
   for (const [n, css] of TWEAKS) {
@@ -68,7 +67,7 @@ app.whenReady().then(async () => {
   await dbg.sendCommand('LayerTree.enable');
   const layers = await new Promise(res => { const h = (_e, m, p) => { if (m === 'LayerTree.layerTreeDidChange' && p.layers) { dbg.removeListener('message', h); res(p.layers); } }; dbg.on('message', h); js('document.body.offsetHeight'); setTimeout(() => res([]), 3000); });
   report.layers = [];
-  for (const l of layers.filter(l => l.width > 100 && l.height > 100 && l.drawsContent)) {
+  for (const l of layers.filter(l => l.drawsContent)) {
     let why = []; try { why = (await dbg.sendCommand('LayerTree.compositingReasons', { layerId: l.layerId })).compositingReasons; } catch {}
     let node = null; if (l.backendNodeId) { try { const d = await dbg.sendCommand('DOM.describeNode', { backendNodeId: l.backendNodeId }); node = d.node.localName + '.' + (d.node.attributes || []).join(' '); } catch {} }
     report.layers.push({ w: l.width, h: l.height, x: l.offsetX, y: l.offsetY, why, node });
