@@ -18,6 +18,7 @@ import { registerTab } from '../../input/surfaces';
 import { S, update } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { rawAt, rawLines } from './markdown';
+import { menuKey, menuOn } from '../tools/linkmenu';
 
 /** Keys a count repeats. */
 const COUNTED = new Set(['h', 'l', 'w', 'b', 'e', 'j', 'k', '{', '}', 'left', 'right', 'up', 'down']);
@@ -682,7 +683,9 @@ export class Reader {
       }
       if ('wbe0$'.includes(k) && k.length === 1) return true;
     }
-    // enter (o, or shift-enter / O for a new split) on a link in the text follows it, as g x does
+    // shift-f10 / the menu key on a link: its menu (a web link's New tab / Default browser), as a right-click opens it
+    if (this.mode === 'n' && menuKey(k)) { const l = this.linkAt(); if (l) menuOn(l); return !!l; }
+    // enter (o, or shift-enter / O for a new split, or a Browser tab for a web link) on a link in the text follows it, as g x does
     const here = this.mode === 'n' && !this.row && ['enter', 'o', 'shift-enter', 'O'].includes(k) ? this.linkAt() : null;
     if (here) { this.follow(here, k === 'shift-enter' || k === 'O'); return true; }
     // on one of your messages, an editing key edits it (edit and resend)

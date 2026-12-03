@@ -58,6 +58,9 @@ export interface MenuProps<D = unknown> {
   empty?: string | ((q: string) => string | undefined);
   /** Keep the menu open after a pick (toggles). */
   keep?: boolean | ((it: MenuItem<D>) => boolean);
+  /** A context menu's accelerators: a row whose `kbd` is one letter is picked by that letter (NORMAL), and the
+   *  letters are drawn plain, as macOS and Codex draw them. */
+  letters?: boolean;
   /** Extra keys handled by the menu's owner while an item is selected (NORMAL only). */
   keys?: (k: string, it: MenuItem<D> | undefined) => boolean;
   /** `keys` also hears left / right while the search field is typing (the model picker's effort). */
@@ -94,6 +97,9 @@ function triggerOf(r: DOMRect | null | undefined): HTMLElement | null {
 let pt = [NaN, NaN], prevPt = [NaN, NaN];
 if (typeof document !== 'undefined') document.addEventListener('pointermove', e => { prevPt = pt; pt = [e.clientX, e.clientY]; }, true);
 const pointerMoved = () => pt[0] !== prevPt[0] || pt[1] !== prevPt[1];
+
+/** A rule between groups of rows (not a row: the keys and the pointer pass over it). */
+export const menuSep = <D,>(): MenuItem<D> => ({ head: true, label: '', block: <i className="msep" /> });
 
 const defaultMatch = (it: MenuItem, q: string) => !q || (it.label + ' ' + (it.hint || '')).toLowerCase().includes(q.toLowerCase());
 
@@ -210,6 +216,10 @@ export function Menu<D>(p: MenuProps<D>) {
         if (typing) return k0 !== k; // the search field types it (ctrl-h / ctrl-l are not typing)
         if (S.settings.vim && k === 'space') { pick(true); return true; }   // NORMAL: space picks without closing
         if (p.keys?.(k, st.current.items[st.current.i])) return true;
+        if (p.letters && k.length === 1 && !p.search) {
+          const n = st.current.items.findIndex(it => !it.head && !it.dis && it.kbd?.toLowerCase() === k.toLowerCase());
+          if (n >= 0) { st.current.i = n; pick(); return true; }
+        }
         // a count moves the list too (3j); an operator already started (d w, c b) belongs to the field
         const pend = p.search ? fs.current.pending : '', cnt = /^\d+$/.test(pend) ? Math.min(999, +pend) : 1;
         if (pend && (k === 'j' || k === 'k' || k === 'down' || k === 'up') && /^\d+$/.test(pend)) { fs.current = { ...fs.current, pending: '' }; move(k === 'j' || k === 'down' ? cnt : -cnt); return true; }
@@ -328,7 +338,7 @@ export function Menu<D>(p: MenuProps<D>) {
         <span className="mr">{it.right}{it.kbd && <kbd>{it.kbd}</kbd>}{it.on && <Icon name="check" />}</span>
       </div>);
   const body = (
-    <div ref={ref} className={cx('menu', p.className, composer && 'composer-menu', !ins && 'nm', !p.search && !items.length && !emptyText && 'none')} style={p.modal ? undefined : pos} role="dialog">
+    <div ref={ref} className={cx('menu', p.className, p.letters && 'letters', composer && 'composer-menu', !ins && 'nm', !p.search && !items.length && !emptyText && 'none')} style={p.modal ? undefined : pos} role="dialog">
       {p.search && (
         <div className="m-s" onMouseDown={e => { if (!ins) { e.preventDefault(); fs.current = { ...fs.current, mode: 'INSERT', pending: '', insertFrom: { text: fs.current.text, pos: fs.current.pos } }; setIns(true); } }}>
           {p.search.prefix ? <span className="pfx">{p.search.prefix}</span> : <Icon name="search" />}

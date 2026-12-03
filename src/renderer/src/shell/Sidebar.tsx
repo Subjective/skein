@@ -14,6 +14,8 @@ import { run } from './commands';
 import { projectName } from './meta';
 import { moveMenu, startThreadDrag } from './move';
 import { openAddProject, openMachines, openMenu, openSettings } from './overlays';
+import { menuSep, type MenuItem } from '../ui/Menu';
+import { revealLabel } from '../views/tools/fileactions';
 import { showAuth } from './AuthDialog';
 import { pending, useChat } from '../views/chat/state';
 import { dragEdge, ResizeHandle, resetEdge, restoreEdge, SIDEBAR_EDGE } from '../ui/resize';
@@ -59,9 +61,12 @@ function navOrder(): string[] {
  *  they were dragged into. */
 function dirsOf(m: string, ts: ThreadMeta[]): string[] {
   const dirs = new Set([...[...ts].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.dir), ...(S.projects[m] || [])]);
-  const saved = (S.dirOrder[m] || []).filter(d => dirs.delete(d));
-  return saved.concat([...dirs]);
+  const saved = (S.dirOrder[m] || []).filter(d => dirs.delete(d)), all = saved.concat([...dirs]);
+  // pinned projects come first, in the order they were pinned
+  const pins = (S.pinnedDirs[m] || []).filter(d => all.includes(d));
+  return pins.concat(all.filter(d => !pins.includes(d)));
 }
+const dirPinned = (m: string, d: string) => (S.pinnedDirs[m] || []).includes(d);
 const hasProjects = (m: string, ts: ThreadMeta[]) => ts.length > 0 || (S.projects[m] || []).length > 0;
 
 /** Whether a heading or project is folded. Archived starts folded; everything else starts open. */
@@ -70,6 +75,98 @@ const archivedThreads = (ts: ThreadMeta[]) => ts.filter(t => t.archived && !t.si
 const fold = (k: string) => update(s => { s.collapsed = { ...s.collapsed, [k]: !shut(k, s.collapsed) }; });
 const archive = (t: ThreadMeta) => A.archiveThread(t.id, !t.archived);
 const pin = (t: ThreadMeta) => { void api.threads.update(t.id, { pinned: !t.pinned }); };
+function pinDir(m: string, d: string) {
+  update(s => { const was = s.pinnedDirs[m] || []; s.pinnedDirs = { ...s.pinnedDirs, [m]: was.includes(d) ? was.filter(x => x !== d) : [...was, d] }; });
+  A.save();
+}
+/** The threads a project's menu acts on: its live ones (pinned too), not side chats. */
+const threadsIn = (m: string, d: string) => S.threads.filter(t => t.machine === m && t.dir === d && !t.archived && !t.side);
+const projectKept = (m: string, d: string) => (S.projects[m] || []).includes(d);
+/** Archive chats: every thread in the project, one Undo. The project stays in the sidebar, empty. */
+function archiveChats(m: string, d: string) {
+  const ids = threadsIn(m, d).map(t => t.id), added = !projectKept(m, d);
+  if (!ids.length) return;
+  if (added) update(s => { s.projects = { ...s.projects, [m]: [...(s.projects[m] || []), d] }; });
+  A.archiveThreads(ids, <span>Archived {ids.length === 1 ? '1 thread' : `${ids.length} threads`} in <b>{projectName(m, d)}</b></span>, 'archive',
+    () => { if (added) update(s => { s.projects = { ...s.projects, [m]: (s.projects[m] || []).filter(x => x !== d) }; }); });
+}
+/** Remove project: it leaves the sidebar, its threads archived (Skein only: the harness keeps every session). Undo
+ *  brings it back where it was. A thread restored from Archived brings its project back too. */
+function removeProject(m: string, d: string) {
+  const ids = threadsIn(m, d).map(t => t.id), was = { projects: S.projects, dirOrder: S.dirOrder, pinnedDirs: S.pinnedDirs };
+  const drop = (r: Record<string, string[]>) => (r[m]?.includes(d) ? { ...r, [m]: r[m].filter(x => x !== d) } : r);
+  update(s => {
+    s.projects = drop(s.projects); s.dirOrder = drop(s.dirOrder); s.pinnedDirs = drop(s.pinnedDirs);
+    if (s.sideCursor === 'fold:' + m + ':' + d || ids.includes(s.sideCursor || '')) s.sideCursor = 'fold:h:' + m;
+  });
+  A.save();
+  const text = <span>Removed <b>{projectName(m, d)}</b></span>;
+  const back = () => { update(s => { s.projects = was.projects; s.dirOrder = was.dirOrder; s.pinnedDirs = was.pinnedDirs; }); A.save(); };
+  if (ids.length) A.archiveThreads(ids, text, 'x', back);
+  else toast(text, { icon: 'x', action: { label: 'Undo', run: back } }, 6000);
+}
+function revealProject(m: string, d: string) {
+  const mm = S.machines.find(x => x.id === m);
+  if (mm?.ssh) { toast(`${projectName(m, d)} is on ${mm.name}, not this computer`, { icon: 'host' }); return; }
+  void api.app.reveal(d).catch(e => toast(`Couldn't reveal it: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
+}
+const renameRow = (key: string) => update(s => { s.sideEdit = key; });
+
+type Act = () => void;
+/** A thread's right-click menu (also `.`, shift-f10 or the menu key on the sidebar cursor). Its letters are the
+ *  sidebar's own keys where it has them. */
+function threadItems(t: ThreadMeta): MenuItem<Act>[] {
+  if (t.archived) return [{ label: 'Restore', icon: <Icon name="retry" />, kbd: 'A', data: () => archive(t) }];
+  const unread = t.status === 'unread';
+  return [
+    { label: 'Rename', icon: <Icon name="pencil" />, kbd: 'R', data: () => renameRow('thread:' + t.id) },
+    { label: t.pinned ? 'Unpin' : 'Pin', icon: <Icon name="pin" />, kbd: 'P', data: () => pin(t) },
+    { label: unread ? 'Mark as read' : 'Mark as unread', icon: <Icon name="eye" />, kbd: 'U', dis: !unread && t.status !== 'idle', data: () => (unread ? A.markRead(t.id, true) : A.markUnread(t.id)) },
+    menuSep(),
+    { label: 'Move…', icon: <Icon name="swap" />, kbd: 'M', data: () => { const row = rowEl(t.id); if (row) moveMenu(t.id, row); } },
+    { label: 'Archive', icon: <Icon name="archive" />, kbd: 'A', data: () => archive(t) },
+  ];
+}
+/** A project's right-click menu (Codex's, trimmed to what Skein's projects do). */
+function projectItems(m: string, d: string): MenuItem<Act>[] {
+  const remote = !!S.machines.find(x => x.id === m)?.ssh, n = threadsIn(m, d).length;
+  return [
+    { label: dirPinned(m, d) ? 'Unpin' : 'Pin', icon: <Icon name="pin" />, kbd: 'P', data: () => pinDir(m, d) },
+    { label: 'Rename', icon: <Icon name="pencil" />, kbd: 'R', data: () => renameRow('dir:' + m + ':' + d) },
+    menuSep(),
+    { label: revealLabel(), icon: <Icon name="folderOpen" />, kbd: 'O', dis: remote, hint: remote ? 'Not on this computer' : undefined, data: () => revealProject(m, d) },
+    menuSep(),
+    { label: 'Archive chats', icon: <Icon name="archive" />, kbd: 'A', dis: !n, data: () => archiveChats(m, d) },
+    menuSep(),
+    { label: 'Remove project', icon: <Icon name="x" />, data: () => removeProject(m, d) },
+  ];
+}
+const rowEl = (id: string) => document.querySelector<HTMLElement>(`#side .row[data-thread="${CSS.escape(id)}"]`);
+const dirEl = (m: string, d: string) => [...document.querySelectorAll<HTMLElement>('#side .s-d')].find(x => x.dataset.machine === m && x.dataset.dir === d) ?? null;
+/** Where a menu opened from the keyboard goes: just under the start of its row, as a right-click there would. */
+const under = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return new DOMRect(r.left + 24, r.bottom, 0, 0); };
+
+/** Open the menu for a sidebar item (a thread id or 'fold:<key>') at `at`; the cursor moves onto it first. */
+function sideMenu(item: string, at: DOMRect) {
+  let items: MenuItem<Act>[] | null = null;
+  if (!item.startsWith('fold:')) { const t = S.threads.find(x => x.id === item); if (t) items = threadItems(t); }
+  else {
+    const key = item.slice(5);
+    if (key.startsWith('h:')) { const mid = key.slice(2); if (S.machines.some(x => x.id === mid)) machineActions(mid, at); return; }
+    const m = key.split(':')[0]; items = projectItems(m, key.slice(m.length + 1));
+  }
+  if (!items) return;
+  update(s => { s.sideCursor = item; });
+  openMenu<Act>({ anchor: at, place: 'bottom-start', width: 200, className: 'side-menu', letters: true, items, onPick: it => it.data?.() });
+}
+/** The sidebar cursor's menu, from the keyboard. */
+function cursorMenu(cur: string) {
+  let el: HTMLElement | null = null;
+  if (!cur.startsWith('fold:')) el = rowEl(cur);
+  else { const key = cur.slice(5); if (key.startsWith('h:')) el = document.querySelector<HTMLElement>(`#side .s-h[data-machine="${CSS.escape(key.slice(2))}"]`); else { const m = key.split(':')[0]; el = dirEl(m, key.slice(m.length + 1)); } }
+  if (el) sideMenu(cur, under(el));
+}
+const pointAt = (e: React.MouseEvent) => new DOMRect(e.clientX, e.clientY, 0, 0);
 function newIn(machine: string, dir: string) {
   const p = A.focusedPane();
   update(s => { A.addTab(p, mkTab('new', { machine, dir })); s.sideFocus = false; s.tick++; });
@@ -87,10 +184,10 @@ function addProject(mid: string, el: HTMLElement) {
     toast(<span>Added <b>{projectName(mid, d)}</b></span>, { icon: 'folder' });
   });
 }
-function machineActions(mid: string, el: HTMLElement) {
+function machineActions(mid: string, at: DOMRect) {
   const k = 'h:' + mid;
   openMenu<() => void>({
-    anchor: el.getBoundingClientRect(), place: 'bottom-start', width: 200,
+    anchor: at, place: 'bottom-start', width: 200,
     items: [
       { label: S.collapsed[k] ? 'Expand section' : 'Collapse section', icon: <Icon name="tree" />, data: () => fold(k) },
       { label: 'Machine settings', icon: <Icon name="sliders" />, data: () => openSettings('Machines', Math.max(0, S.machines.findIndex(m => m.id === mid))) },
@@ -200,7 +297,13 @@ const sideSurface: Surface = {
         return true;
       case '/': searchSidebar(); return true;
       case 'x': if (t) { go(i + 1); archive(t); } return true;
-      case 'p': if (t) pin(t); return true;
+      case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
+      case 'r':
+        if (t && !t.archived) renameRow('thread:' + t.id);
+        else if (isFold && !key!.startsWith('h:')) renameRow('dir:' + key);
+        return true;
+      case 'u': if (t && !t.archived) (t.status === 'unread' ? A.markRead(t.id, true) : A.markUnread(t.id)); return true;
+      case '.': case 'shift-f10': case 'ContextMenu': if (cur && cur !== 'new') cursorMenu(cur); return true;
       case 'm': {
         const row = t && !t.archived ? document.querySelector<HTMLElement>(`#side .row[data-thread="${CSS.escape(t.id)}"]`) : null;
         if (t && row) moveMenu(t.id, row);
@@ -319,7 +422,8 @@ const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: 
         A.openThread(t.id, { split: mod });
       }}
       onDoubleClick={() => { if (!t.archived) update(x => { x.sideEdit = 'thread:' + t.id; }); }}
-      onMouseDown={e => { if (!editing) startThreadDrag(e, t); }}>
+      onMouseDown={e => { if (!editing) startThreadDrag(e, t); }}
+      onContextMenu={e => { e.preventDefault(); if (!editing) sideMenu(t.id, pointAt(e)); }}>
       <Icon name={t.harness} size="hm" />
       <span className="t">{editing ? <NameEdit value={t.title} label="Thread name" onDone={v => renameThread(t, v)} /> : t.title}</span>
       {sfx && <span className={cx('sfx', m?.ssh && 'ssh')}>{m?.ssh && <Icon name="host" />}<span>{projectName(t.machine, t.dir)}</span></span>}
@@ -338,7 +442,8 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
   const cur = s.sideFocus && s.sideCursor === 'fold:' + k;
   const toggle = () => { if (ref.current) turn(ref.current, () => fold(k)); };
   return (
-    <div ref={ref} className={cx('s-h', shut(k, s.collapsed) && 'shut', cur && 'cur')} onClick={toggle} title={m ? (m.ssh ? 'Remote machine (SSH)' : 'Local machine') : undefined} data-machine={m?.id}>
+    <div ref={ref} className={cx('s-h', shut(k, s.collapsed) && 'shut', cur && 'cur')} onClick={toggle}
+      onContextMenu={m ? e => { e.preventDefault(); sideMenu('fold:' + k, pointAt(e)); } : undefined} title={m ? (m.ssh ? 'Remote machine (SSH)' : 'Local machine') : undefined} data-machine={m?.id}>
       <span>{label}</span>
       {m && <Icon name={m.ssh ? 'host' : 'laptop'} className="machine-kind" />}
       {m?.ssh && (m.link === 'auth' || m.link === 'down'
@@ -346,7 +451,7 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
         : <Dot color={LINK[m.link][0]} pulse={LINK[m.link][1]} label={LINK[m.link][2]} />)}
       <Icon name="chev" className="ch" />
       {m && <span className="machine-actions" onClick={e => e.stopPropagation()}>
-        <IconButton icon="dots" label={`Actions for ${m.name}`} small onClick={e => machineActions(m.id, e.currentTarget)} />
+        <IconButton icon="dots" label={`Actions for ${m.name}`} small onClick={e => machineActions(m.id, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="plus" label={`Add a project on ${m.name}`} small onClick={e => addProject(m.id, e.currentTarget)} />
       </span>}
     </div>
@@ -396,10 +501,14 @@ export function Sidebar() {
                     return (
                       <div key={k}>
                         <div className={cx('s-d', s.sideFocus && s.sideCursor === 'fold:' + k && 'cur')} onClick={() => { if (!editing) fold(k); }} title={d} data-machine={m.id} data-dir={d}
-                          onDoubleClick={() => update(x => { x.sideEdit = 'dir:' + k; })} onMouseDown={e => { if (!editing && !(e.target as HTMLElement).closest('button')) startProjectDrag(e, m.id, d); }}>
+                          onDoubleClick={() => update(x => { x.sideEdit = 'dir:' + k; })} onMouseDown={e => { if (!editing && !(e.target as HTMLElement).closest('button')) startProjectDrag(e, m.id, d); }}
+                          onContextMenu={e => { e.preventDefault(); if (!editing) sideMenu('fold:' + k, pointAt(e)); }}>
                           <Icon name={shut ? 'folder' : 'folderOpen'} className="project-folder" />
                           <span className="t">{editing ? <NameEdit value={projectName(m.id, d)} label="Project name" onDone={v => renameProject(m.id, d, v)} /> : projectName(m.id, d)}</span>
-                          <IconButton icon="compose" label={`New thread in ${d}`} small className="add" onClick={e => { e.stopPropagation(); newIn(m.id, d); }} />
+                          <span className="tail">
+                            {dirPinned(m.id, d) && <span className="dpin" title="Pinned"><Icon name="pin" /></span>}
+                            <IconButton icon="compose" label={`New thread in ${d}`} small className="add" onClick={e => { e.stopPropagation(); newIn(m.id, d); }} />
+                          </span>
                         </div>
                         <div className="project-threads" inert={!!shut}><div>{ts.filter(t => t.dir === d).sort((a, b) => b.updatedAt - a.updatedAt).map(t => <Row key={t.id} now={now} t={t} d={1} />)}</div></div>
                       </div>

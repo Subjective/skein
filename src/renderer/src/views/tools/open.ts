@@ -21,13 +21,14 @@ export function goTo(hit: { tab: Tab; pane: { id: string } | null }): Tab {
   return hit.tab;
 }
 
-/** Changes, Files or a Browser beside the current tab: an open Changes or Files for the same folder is reused. */
-export function openTool(kind: 'changes' | 'files' | 'browser', from: Tab = A.currentTab()): Tab {
+/** Changes, Files or a Browser beside the current tab: an open Changes or Files for the same folder is reused.
+ *  A browser can start at `url` (a link's New tab). */
+export function openTool(kind: 'changes' | 'files' | 'browser', from: Tab = A.currentTab(), url?: string): Tab {
   const c = ctxOf(from);
   // Changes and Files are one per folder; a browser is one more page, like a shell
   const hit = kind !== 'browser' && toolTab(kind, c.machine, c.dir);
   if (hit) return goTo(hit);
-  const t = mkTab(kind, { machine: c.machine, dir: c.dir, thread: from.thread });
+  const t = mkTab(kind, { machine: c.machine, dir: c.dir, thread: from.thread, ...(url && { url }) });
   A.openBeside(t, { from });
   return t;
 }

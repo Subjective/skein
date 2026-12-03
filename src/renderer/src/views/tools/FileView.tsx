@@ -37,6 +37,7 @@ import { ctxOf, join, useRepo, viewState } from './repo';
 import { nativeTarget, useSideTree, useSurface } from './surface';
 import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
+import { menuKey, openInTab, openLinkMenu, pointAt, webUrl } from './linkmenu';
 
 const resizeTree = dragEdge(TREE_EDGE);
 
@@ -209,6 +210,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (k === 'ctrl-s' || k === 'cmd-s') { void save(); return true; }
     if (c.held === 'g' && k === 'p' && isMd) { v.md = preview ? 'source' : 'preview'; update(); return true; }
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
+    if (preview && c.mode === 'NORMAL' && c.idle && menuKey(k)) return linkMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) { const l = linkHere(); if (l) { void follow(l.href, splitKey(k)); return true; } }
     if (!c.idle) return false;
@@ -234,7 +236,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const follow = async (href: string, split = false) => {
     const to = linkTarget(href, path);
     if (to.kind === 'none') { toast(`Skein does not open ${href.replace(/:.*/, ':')} links`); return; }
-    if (to.kind === 'external') { void api.app.openExternal(to.url); return; }
+    if (to.kind === 'external') { if (split && webUrl(to.url)) openInTab(to.url, t); else void api.app.openExternal(to.url); return; }
     if (to.kind === 'anchor') { if (!showHeading(to.slug)) toast(`No heading #${to.slug} in ${baseName(path)}`); return; }
     // a file or a folder: look it up first, so a broken link says so instead of opening an error tab
     const dir = to.path.includes('/') ? to.path.replace(/\/[^/]*$/, '') : '', name = to.path.slice(dir ? dir.length + 1 : 0);
@@ -276,6 +278,21 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     e.preventDefault(); e.stopPropagation();
     void follow(l.href, e.shiftKey);
   };
+  // a right-click on a web link (or shift-f10 / the menu key on the one under the cursor): New tab or Default browser
+  const webLink = (l: { href: string } | null | undefined) => { const to = l && linkTarget(l.href, path); return to?.kind === 'external' && webUrl(to.url) ? to.url : null; };
+  const linkMenu = (e: React.MouseEvent) => {
+    if (!preview) return;
+    const vw = ed.current?.view(), pos = vw?.posAtCoords({ x: e.clientX, y: e.clientY });
+    const url = webLink(vw && pos != null ? mdLinks(vw.state).find(x => pos >= x.from && pos <= x.to) : null);
+    if (!url) return;
+    e.preventDefault(); e.stopPropagation();
+    openLinkMenu(url, pointAt(e), t);
+  };
+  const linkMenuHere = () => {
+    const l = linkHere(), url = webLink(l), r = url && ed.current?.view()?.coordsAtPos(l!.from);
+    if (url && r) openLinkMenu(url, new DOMRect(r.left, r.bottom, 0, 0), t);
+    return !!url;
+  };
   // where the link under the cursor goes, as a browser shows a hovered one
   const onCursor = () => { const l = preview ? linkHere() : null, x = l ? tipOf(l.href) : undefined; if (x !== v.tip) { v.tip = x; update(); } };
   const tip = preview && focused ? v.tip : undefined;
@@ -314,7 +331,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
       <div className={cx('cbody', side.show && 'tree')}>
-        <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick}>
+        <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick} onContextMenu={linkMenu}>
           {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)}
               onCopy={() => fileAction('copyimage', t)} onMenu={at => openCopyMenu(t, at)} />
             : doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>

@@ -59,8 +59,8 @@ export async function boot() {
   const [info, settings, machines, threads, ui] = await Promise.all([api.app.info(), api.app.settings(), api.machines.list(), api.threads.list(), api.app.load('ui')]);
   update(s => {
     s.info = info; s.settings = settings; s.machines = machines; s.threads = threads;
-    const u = ui as { workspaces?: Ws[]; wid?: string; sideOpen?: boolean; collapsed?: Record<string, boolean>; projects?: Record<string, string[]>; names?: Record<string, string>; dirOrder?: Record<string, string[]> } | undefined;
-    s.projects = u?.projects || {}; s.names = u?.names || {}; s.dirOrder = u?.dirOrder || {};
+    const u = ui as { workspaces?: Ws[]; wid?: string; sideOpen?: boolean; collapsed?: Record<string, boolean>; projects?: Record<string, string[]>; names?: Record<string, string>; dirOrder?: Record<string, string[]>; pinnedDirs?: Record<string, string[]> } | undefined;
+    s.projects = u?.projects || {}; s.names = u?.names || {}; s.dirOrder = u?.dirOrder || {}; s.pinnedDirs = u?.pinnedDirs || {};
     // Settings > General > On launch: Start empty keeps one blank workspace (projects and names still come back)
     if (u?.workspaces?.length && settings.launch !== 'empty') {
       // drop tabs whose thread is gone; a thread tab comes back as it was (G12)
