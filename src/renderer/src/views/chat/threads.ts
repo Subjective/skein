@@ -6,6 +6,7 @@ import { activeTab, allTabs, mkTab, type Pane, type Tab } from '../../state/layo
 import { S, subscribe, thread, toast, update, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { openMenu } from '../../shell/overlays';
+import { subName } from '../../shell/meta';
 import { Icon, Spinner } from '../../ui/primitives';
 import type { ComposerHandle } from './Composer';
 import type { Reader } from './reader';
@@ -140,7 +141,7 @@ export function openSub(th: ThreadMeta, sub: string) {
 /** /subagents: running first, then finished. */
 export function subList(th: ThreadMeta, events: ThreadEvent[], anchor: DOMRect) {
   const gs = events.filter((e): e is Sub => e.t === 'sub');
-  const item = (g: Sub) => ({ label: g.name, hint: g.task, icon: createElement(Icon, { name: 'agent' }), right: g.status === 'running' ? createElement(Spinner) : g.dur ? createElement('span', { className: 'age' }, g.dur) : undefined, data: g.id });
+  const item = (g: Sub) => ({ label: subName(g.name), hint: g.task, icon: createElement(Icon, { name: 'agent' }), right: g.status === 'running' ? createElement(Spinner) : g.dur ? createElement('span', { className: 'age' }, g.dur) : undefined, data: g.id });
   openMenu<string>({
     anchor, place: 'top-start', width: 'anchor', className: 'composer-menu', search: { placeholder: 'Search subagents' },
     empty: gs.length ? 'No matching subagents' : 'No subagents in this thread',

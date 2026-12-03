@@ -672,14 +672,19 @@ await test('mirror: holding j past the end of the reader never moves the sidebar
   assert.equal(steps, 3, 'a hold that starts on the sidebar cursor keeps moving it');
 });
 
-await test('subagent: a step in its run, opening its popup in INSERT, ready to message it', async p => {
+await test('subagent: a group where they were started, a row each that opens its popup in INSERT, ready to message it', async p => {
   await openChat(p, 'Fix session-restore race');
-  const row = p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Test runner' });
-  assert.equal(await row.locator('.v').innerText(), 'Test runner');
+  const group = p.locator('.pane.focus .keep.on details.agents').last();
+  assert.equal(await group.locator(':scope > summary').innerText(), 'Running 1 of 3 subagents', 'a run-style header');
+  assert.equal(await group.locator(':scope > summary .spin').count(), 1);
+  // after the command that came before them, in the order they happened, not in the run of steps
+  assert.equal(await group.evaluate(g => g.previousElementSibling?.querySelector('.cx-sum, summary')?.textContent ?? ''), 'Run the sessions tests');
+  const row = group.locator('.ag', { hasText: 'Test runner' });
+  assert.equal(await row.locator('b').innerText(), 'Test runner');
   assert.equal(await row.locator('.at').innerText(), 'Run the sessions suite and report failures');
   assert.equal(await row.locator('.spin').count(), 1, 'a spinner while it runs');
-  assert.ok((await p.locator('.pane.focus .keep.on details.run > summary').last().innerText()).includes('Started 3 subagents'), 'counted in its run');
-  assert.equal(await p.locator('.pane.focus .keep.on .ag-list').count(), 0, 'no separate subagents card');
+  assert.equal(await group.locator('.ag', { hasText: 'Explore' }).locator('svg.i-agent').count(), 1, 'a done one keeps its icon, no tick');
+  assert.equal(await p.locator('.pane.focus .keep.on .edited.subs').count(), 0, 'no card at the end of the turn');
   await row.click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
@@ -695,7 +700,7 @@ await test('subagent: a step in its run, opening its popup in INSERT, ready to m
 
 await test('subagent without follow-ups: its turns show, under a locked composer that shows its model, and no footer', async p => {
   await openChat(p, 'Fix session-restore race');
-  await p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Explore' }).click();
+  await p.locator('.pane.focus .keep.on .ag', { hasText: 'Explore' }).click();
   const pop = p.locator('.peek.focus');
   await pop.locator('.m-asst', { hasText: 'Three callers' }).waitFor();
   assert.equal(await pop.locator('.comp.locked').count(), 1, 'the composer, locked');

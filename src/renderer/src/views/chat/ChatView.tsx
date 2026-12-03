@@ -13,7 +13,7 @@ import { allTabs, type Tab } from '../../state/layout';
 import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Icon, Spinner } from '../../ui/primitives';
-import { canBranch, harnessName, setSubNames } from '../../shell/meta';
+import { canBranch, harnessName, setSubNames, subName } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
 import { openPalette } from '../../shell/overlays';
 import { clipImages, Composer, type ComposerHandle, LockedComposer } from './Composer';
@@ -38,7 +38,7 @@ import './chat.css';
 const NOVIM_IDLE = new Set(['enter', 'up', 'left', 'right', 'space', 'esc']);
 
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
-setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: e.name, task: e.task } : { name: 'Subagent' }; });
+setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: subName(e.name), task: e.task } : { name: 'Subagent' }; });
 
 export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
   useApp(); useChat(); startChat();
@@ -661,7 +661,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
-            placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
+            placeholder={t.kind === 'sub' ? `Message ${sub ? subName(sub.name) : 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
             showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} model={t.kind === 'sub' ? subTurns.model : undefined} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />

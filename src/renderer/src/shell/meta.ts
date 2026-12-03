@@ -52,6 +52,9 @@ export function tabMeta(t: Tab): { icon: string; title: string; hint?: string; s
 }
 export { base };
 
+/** A subagent's type as Skein names it: Claude Code's default one is "general-purpose", an id, not a name. */
+export const subName = (name: string) => (name === 'general-purpose' ? 'Subagent' : name);
+
 /** A subagent tab's name and task, from its thread's chat log. */
 let subNames: (t: Tab) => { name: string; task?: string } = () => ({ name: 'Subagent' });
 export const setSubNames = (f: (t: Tab) => { name: string; task?: string }) => { subNames = f; };
