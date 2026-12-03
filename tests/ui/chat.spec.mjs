@@ -1890,11 +1890,29 @@ await test('quotes: a second Add to chat goes after the first, the caret after i
   assert.ok(caret >= v.lastIndexOf('⁣'), 'the caret sits after the last quote');
 });
 
-await test('composer: a double-click selects a word in VISUAL', async p => {
+await test('composer: a double or triple click selects in INSERT, and typing replaces it; v still selects in VISUAL', async p => {
   await openChat(p, 'Add timestamps to chat rows');
-  await composer(p).fill('hello brave world');
-  await composer(p).dblclick();
+  await composer(p).fill('hello brave world\nsecond line');
+  const word = p.locator('.pane.focus .keep.on .compw .cm-line').first();
+  const b = await word.boundingBox();
+  const at = { x: b.x + 50, y: b.y + b.height / 2 };   // inside "brave"
+  await p.mouse.dblclick(at.x, at.y);
   await settle(p);
+  assert.equal(await mode(p), 'INSERT');
+  await p.keyboard.type('bold');
+  assert.equal(await composer(p).evaluate(el => window.__skein.val(el)), 'hello bold world\nsecond line');
+  // a triple click: the line's text, not its line break
+  await p.mouse.click(at.x, at.y, { clickCount: 1 }); await p.mouse.click(at.x, at.y, { clickCount: 2 }); await p.mouse.click(at.x, at.y, { clickCount: 3 });
+  await settle(p);
+  assert.equal(await mode(p), 'INSERT');
+  await p.keyboard.type('first');
+  assert.equal(await composer(p).evaluate(el => window.__skein.val(el)), 'first\nsecond line');
+  // a drag
+  await p.mouse.move(b.x + 4, at.y); await p.mouse.down(); await p.mouse.move(b.x + 30, at.y, { steps: 4 }); await p.mouse.up();
+  await settle(p);
+  assert.equal(await mode(p), 'INSERT');
+  assert.ok(await composer(p).evaluate(el => { const [a, z] = window.__skein.at(el); return z > a; }), 'the drag selected');
+  await keys(p, 'Escape v');
   assert.equal(await mode(p), 'VISUAL');
 });
 
@@ -1988,7 +2006,7 @@ await test('double-click on blank space beside a line does nothing', async p => 
   assert.notEqual(await mode(p), 'VISUAL');
 });
 
-await test('double-click on your own message: edit box with the word in VISUAL; triple-click opens no menus', async p => {
+await test('double-click on your own message: edit box with the word selected in INSERT; triple-click opens no menus', async p => {
   await openChat(p, 'Fix session-restore race');
   const word = async () => p.locator('.pane.focus .keep.on .m-user', { hasText: 'Add a regression test too' }).evaluate(el => {
     const t = [...el.querySelectorAll('.mt *, .mt')].flatMap(e => [...e.childNodes]).find(n => n.nodeType === 3 && n.data.includes('regression'));
@@ -1999,7 +2017,7 @@ await test('double-click on your own message: edit box with the word in VISUAL; 
   await p.mouse.dblclick(at.x, at.y);
   await p.locator('.pane.focus .keep.on .m-edit').waitFor();
   await settle(p);
-  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await mode(p), 'INSERT');
   assert.equal(await p.locator('.pane.focus .keep.on .m-edit .cm-content').evaluate(el => { const [a, b] = window.__skein.at(el); return window.__skein.val(el).slice(a, b); }), 'regression');
   assert.equal(await p.locator('.menu').count(), 0);
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');

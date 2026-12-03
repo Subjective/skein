@@ -27,8 +27,9 @@ export interface CodeFieldHandle {
   /** Replace the text (no onChange: the caller has it) and put the cursor at `pos`, the end by default. */
   set(text: string, pos?: number): void;
   state(): FieldState;
-  /** Put the cursor at an offset in NORMAL, or select from `vis.anchor` in VISUAL or V-LINE. */
-  at(pos: number, vis?: { anchor: number; mode: 'VISUAL' | 'V-LINE' }): void;
+  /** Put the cursor at an offset in NORMAL, or select from `vis.anchor` to `pos` (both included) in VISUAL, V-LINE
+   *  or INSERT (a plain selection, as the mouse makes). */
+  at(pos: number, vis?: { anchor: number; mode: 'VISUAL' | 'V-LINE' | 'INSERT' }): void;
   view(): EditorView | null;
 }
 
@@ -279,8 +280,8 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
     const start = same && k ? (k.mode === 'INSERT' ? 'INSERT' : 'NORMAL') : (props.current.startMode ?? 'INSERT');
     if (c && S.settings.vim && start === 'INSERT') feed(c, 'i');
 
-    // the mouse (VIM-MODEL rule 10): a click types where it lands; a drag or a double click is VISUAL, a triple
-    // click the line in V-LINE
+    // the mouse (VIM-MODEL rule 10): a click types where it lands, and a mouse selection (drag, double or triple
+    // click) stays in INSERT as a plain selection, so typing replaces it; v / V still select in VISUAL
     const down = (e: MouseEvent) => {
       const cx = cmOf(v); if (e.button !== 0 || !cx || !S.settings.vim) return;
       const m = modeOf(cx);
@@ -288,22 +289,14 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       if (modeOf(cx) === 'NORMAL') feed(cx, 'i');
     };
     const up = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      const d = e.detail;
+      if (e.button !== 0 || e.detail < 3) return;
       setTimeout(() => {
-        const cx = cmOf(v); if (!cx || !S.settings.vim) return;
-        const sel = v.state.selection.main;
-        if (d >= 3) {
-          const ln = v.state.doc.lineAt(sel.from);
-          feed(cx, '<Esc>');
-          v.dispatch({ selection: EditorSelection.cursor(ln.from) });
-          feed(cx, 'V');
-        } else if (!sel.empty && modeOf(cx) === 'INSERT') {
-          // leave INSERT, then give Vim the selection back: it takes a selection made outside it as VISUAL
-          const { anchor, head } = sel;
-          feed(cx, '<Esc>');
-          v.dispatch({ selection: EditorSelection.single(anchor, head) });
-        }
+        // CodeMirror's line selection runs on to the next line's start: keep the line break, so typing replaces the
+        // line's text and not the line under it
+        const { anchor, head } = v.state.selection.main, doc = v.state.doc;
+        const trim = (to: number, from: number) => (to > from && doc.lineAt(to).from === to ? to - 1 : to);
+        const sel = head >= anchor ? EditorSelection.single(anchor, trim(head, anchor)) : EditorSelection.single(trim(anchor, head), head);
+        if (!sel.eq(v.state.selection)) v.dispatch({ selection: sel });
       }, 0);
     };
     v.contentDOM.addEventListener('mousedown', down, true);
@@ -364,6 +357,11 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       const v = view.current; const c = v && cmOf(v); if (!v) return;
       const n = v.state.doc.length, cl = (x: number) => Math.max(0, Math.min(x, n));
       if (!c || !S.settings.vim) { v.dispatch({ selection: EditorSelection.cursor(cl(pos)), scrollIntoView: true }); return; }
+      if (vis?.mode === 'INSERT') {
+        if (modeOf(c) !== 'INSERT') { if (modeOf(c) !== 'NORMAL') feed(c, '<Esc>'); feed(c, 'i'); }
+        v.dispatch({ selection: EditorSelection.single(cl(vis.anchor), cl(pos + 1)), scrollIntoView: true });
+        return;
+      }
       if (modeOf(c) !== 'NORMAL') feed(c, '<Esc>');
       v.dispatch({ selection: EditorSelection.cursor(cl(vis ? vis.anchor : pos)), scrollIntoView: true });
       if (vis) {
