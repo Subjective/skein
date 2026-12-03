@@ -37,7 +37,7 @@
 [data-theme="light"] {
   --side: #f6f6f6; --bg: #fdfdfd; --bg-2: #f4f4f4; --pop: #ffffff;
   --comp: #ffffff; --comp-line: rgba(0, 0, 0, .1); --comp-shadow: 0 2px 12px rgba(0, 0, 0, .05);
-  --bubble: #efefef; --code: #eeeeee; --seg-on: #ffffff;
+  --bubble: #efefef; --code: rgba(0, 0, 0, .06); --seg-on: #ffffff;
   --hover: rgba(0, 0, 0, .045); --active: rgba(0, 0, 0, .08);
   --line: rgba(0, 0, 0, .08); --line-2: rgba(0, 0, 0, .16);
   --fg: #1a1a1a; --fg-2: #4a4a4a; --fg-3: #707070; --fg-4: #adadad;
