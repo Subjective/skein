@@ -1,7 +1,7 @@
 // The app shell: palette, file search, command line, tabs and panes, tab drag, workspaces, the sidebar.
 import { assert, keys, mode, mod, page, settle, test } from './harness.mjs';
 
-const panes = p => p.locator('.pane[data-pane]').count();
+const panes = p => p.locator('.pane[data-pane]:visible').count();
 const tabsIn = p => p.$$eval('.pane[data-pane]', ps => ps.map(e => e.querySelectorAll('.tab').length));
 const layers = p => p.evaluate(() => window.__skein.S.layers.length);
 const ldr = (p, k) => keys(p, `Control+Space ${k}`);
@@ -89,6 +89,28 @@ test('leader keys: new tab, split, zoom, close', async p => {
   assert.equal(await panes(p), 2);
   await ldr(p, 'q');
   assert.equal(await panes(p), 1);
+});
+
+test('splitting, zooming and closing panes keep the other tabs mounted (a chat keeps its scroll, nothing loads again)', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  const chat = p.locator('.pane.focus .chat').first();
+  await chat.waitFor(); await settle(p);
+  await chat.evaluate(e => { e.__kept = true; });
+  const kept = () => p.evaluate(() => [...document.querySelectorAll('.chat')].some(e => e.__kept));
+  await ldr(p, 'v'); assert.equal(await panes(p), 2); assert.ok(await kept(), 'split right');
+  await ldr(p, 's'); assert.equal(await panes(p), 3); assert.ok(await kept(), 'split below');
+  await ldr(p, 'z'); assert.equal(await panes(p), 1); assert.ok(await kept(), 'zoom');
+  await ldr(p, 'z'); assert.equal(await panes(p), 3);
+  await ldr(p, 'q'); await ldr(p, 'q'); assert.equal(await panes(p), 1); assert.ok(await kept(), 'closing the others');
+});
+
+test('Windows caption buttons: only the pane in the top right corner leaves room for them', async p => {
+  await p.evaluate(() => { document.documentElement.dataset.os = 'win'; });
+  await ldr(p, 'v'); await ldr(p, 's'); await settle(p);
+  const pads = await p.$$eval('.pane[data-pane] > .tb', bs => bs.map(b => { const r = b.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), top: Math.round(r.top), pad: getComputedStyle(b).paddingRight }; }));
+  const corner = pads.filter(x => x.pad === '144px');
+  assert.equal(corner.length, 1, JSON.stringify(pads));
+  assert.ok(pads.every(x => x.pad === '144px' ? x.right === Math.min(...pads.map(y => y.right)) && x.top === Math.min(...pads.map(y => y.top)) : true), JSON.stringify(pads));
 });
 
 test('keyboard sheet opens with ? and closes with esc', async p => {
@@ -595,7 +617,7 @@ test('resize edges: the sidebar, the file tree and both split dividers look and 
   await p.locator('.pane.focus .files-v .ptree').getByText('README.md', { exact: true }).click();
   await p.locator('.pane.focus .file-v').waitFor();
   if (!(await p.locator('.pane.focus .ctree').count())) await p.locator('.pane.focus .file-v').getByRole('button', { name: 'Project files' }).click();
-  const edges = { sidebar: '#side > .rsz', tree: '.file-v .rsz', across: '.split.d-row > .rsz', down: '.split.d-col > .rsz' };
+  const edges = { sidebar: '#side > .rsz', tree: '.file-v .rsz', across: '.panes > .rsz.x', down: '.panes > .rsz.y' };
   const look = sel => p.locator(sel).first().evaluate(e => {
     const s = getComputedStyle(e), b = getComputedStyle(e, '::before'), a = getComputedStyle(e, '::after'), r = e.getBoundingClientRect();
     const across = r.width === 1;
@@ -914,7 +936,7 @@ test('window drag: only top-edge tab bars move the window; a popup header and a 
   assert.ok((await region('.pane .tb .drag')).includes('drag'), 'a top tab bar still drags it');
   await ldr(p, 's');   // split below
   await settle(p);
-  const lower = await region('.split.d-col > .cell:last-child .tb, .split.d-col > .cell:last-child .tb *');
+  const lower = await region('.pane:not(.at-top) .tb, .pane:not(.at-top) .tb *');
   if (lower.length) assert.deepEqual([...new Set(lower)], ['no-drag'], 'a lower pane does not drag the window');
 });
 

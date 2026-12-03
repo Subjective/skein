@@ -75,6 +75,32 @@ export function replace(n: Node, id: string, fn: (old: Node) => Node): Node {
 export const splitAt = (root: Node, id: string, dir: 'row' | 'col', node: Node, before = false): Node =>
   replace(root, id, old => mkSplit(dir, before ? node : old, before ? old : node));
 
+/** A length in the work area: a share of the whole plus pixels (a divider is 1px), as CSS calc() draws it. */
+export type Len = [share: number, px: number];
+/** Where a node sits in the work area, and whether it touches the window's top and right edges. */
+export interface Box { x: Len; y: Len; w: Len; h: Len; top: boolean; right: boolean }
+export const WHOLE: Box = { x: [0, 0], y: [0, 0], w: [1, 0], h: [1, 0], top: true, right: true };
+
+/** A split's box cut in three: its first node, the 1px divider, its second node (flex would draw the same). */
+export function cut(s: Split, b: Box): [Box, Box, Box] {
+  const row = s.dir === 'row', len = row ? b.w : b.h, at = row ? b.x : b.y;
+  const a: Len = [len[0] * s.ratio, (len[1] - 1) * s.ratio], rest: Len = [len[0] - a[0], len[1] - 1 - a[1]];
+  const d: Len = [at[0] + a[0], at[1] + a[1]], after: Len = [d[0], d[1] + 1];
+  return row
+    ? [{ ...b, w: a, right: false }, { ...b, x: d, w: [0, 1], right: false }, { ...b, x: after, w: rest }]
+    : [{ ...b, h: a }, { ...b, y: d, h: [0, 1], top: false }, { ...b, y: after, h: rest, top: false }];
+}
+
+/** Every node's box (a split's is the whole area it divides), so panes can be drawn side by side, never nested. */
+export function boxes(n: Node, b: Box = WHOLE, out = new Map<string, Box>()): Map<string, Box> {
+  out.set(n.id, b);
+  if (n.type === 'split') { const [a, , c] = cut(n, b); boxes(n.a, a, out); boxes(n.b, c, out); }
+  return out;
+}
+
+/** Every split in the tree. */
+export const splits = (n: Node, out: Split[] = []): Split[] => (n.type === 'split' ? (out.push(n), splits(n.a, out), splits(n.b, out)) : out);
+
 /** Remove a pane; its sibling takes the space. Returns the new root and the pane that should get focus. */
 export function removePane(root: Node, id: string): { root: Node; focus: string } | null {
   if (root.type === 'pane') return null;
