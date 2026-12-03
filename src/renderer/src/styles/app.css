@@ -8,17 +8,16 @@
 .s-top button, .tb button, .tb .tab, .tb .seg, .tabs { -webkit-app-region: no-drag; }
 /* Only tab bars along the window's top edge move the window. A popup's header moves the popup, and a pane
    below another (the lower half of a column split) is in the middle of the window. Overlays never drag it. */
-.peek, .peek *, .split.d-col > .cell:last-child .tb, .scrim, .layer, .menu, .dialog, .toast, .seltb { -webkit-app-region: no-drag; }
+.peek, .peek *, .pane:not(.at-top) .tb, .scrim, .layer, .menu, .dialog, .toast, .seltb { -webkit-app-region: no-drag; }
 /* the header's spacer too: `.tb .drag` above is more specific than `.peek *`, so without these it still moved the window */
-.peek .tb .drag, .split.d-col > .cell:last-child .tb .drag { -webkit-app-region: no-drag; }
+.peek .tb .drag, .pane:not(.at-top) .tb .drag { -webkit-app-region: no-drag; }
 /* The first tab bar takes the sidebar's top row when the sidebar hides: its buttons stay exactly where they were */
 .tb.corner { padding-left: 8px; }
 /* macOS: traffic lights sit over the sidebar's top row (or the first tab bar when the sidebar is hidden) */
 [data-os="mac"] .s-top { padding-left: 78px; }
 [data-os="mac"] .tb.corner { padding-left: 78px; }
 /* Windows: the native caption buttons (titleBarOverlay) cover the top right 138px */
-[data-os="win"] .panes > .pane > .tb, [data-os="win"] .split.d-row > .cell:last-child .pane > .tb { padding-right: 144px; }
-[data-os="win"] .split.d-col > .cell:last-child .pane > .tb, [data-os="win"] .split.d-row > .cell:first-child .pane > .tb { padding-right: 6px; }
+[data-os="win"] .pane.at-top.at-right > .tb { padding-right: 144px; }
 .lights-space { display: none; }
 
 /* Panes keep every tab mounted; only the active one shows. */

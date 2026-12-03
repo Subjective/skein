@@ -1,7 +1,7 @@
 // Panes, splits, tab bars and popups for the workspace on screen.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import * as A from '../state/actions';
-import { activeTab, leaves, type Node, type Pane, type Split, type Tab } from '../state/layout';
+import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
 import { S, thread, update, useApp, ws } from '../state/store';
 import { cx, Icon, IconButton, Seg, Spinner } from '../ui/primitives';
 import { hold, ResizeHandle } from '../ui/resize';
@@ -95,12 +95,12 @@ function TabBar({ g }: { g: Pane }) {
   );
 }
 
-function PaneEl({ g }: { g: Pane }) {
+function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
   const s = useApp(), w = ws();
   const focused = g.id === w.focus && !w.pf && !s.sideFocus && !s.layers.length;
   const a = activeTab(g);
   return (
-    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus')} data-pane={g.id} onMouseDown={() => { if (w.focus !== g.id || w.pf || s.sideFocus) A.focusPane(g.id); }}>
+    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)} onMouseDown={() => { if (w.focus !== g.id || w.pf || s.sideFocus) A.focusPane(g.id); }}>
       <TabBar g={g} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
@@ -114,31 +114,36 @@ function PaneEl({ g }: { g: Pane }) {
 const Keep = ({ on, live, children }: { on: boolean; live?: boolean; children: ReactNode }) =>
   <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>{children}</div>;
 
-function SplitEl({ n }: { n: Split }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // drag the divider: the pointer is captured (the cursor stays a resize cursor), the two cells are sized
-  // directly while it moves, and the layout is stored once it is let go
+// Panes are drawn side by side in .panes, each placed by its box, never nested in its splits: a split, a closed
+// pane, a rotate or zoom only moves them, so no tab's view is mounted again (a chat keeps its scroll, a terminal
+// its host, a page its load).
+const len = ([f, px]: Len) => `calc(${f * 100}% + ${px}px)`;
+const place = (b: Box | null): React.CSSProperties => (b ? { left: len(b.x), top: len(b.y), width: len(b.w), height: len(b.h) } : { display: 'none' });
+/** Place the panes and dividers again without rendering (a divider drag moves them on every pointer move). */
+function replace(root: HTMLElement, tree: Node) {
+  const all = boxes(tree);
+  for (const el of root.querySelectorAll<HTMLElement>(':scope > [data-pane]')) Object.assign(el.style, place(all.get(el.dataset.pane!) || null));
+  for (const s of splits(tree)) { const el = root.querySelector<HTMLElement>(`:scope > [data-split="${s.id}"]`); if (el) Object.assign(el.style, place(cut(s, all.get(s.id)!)[1])); }
+}
+
+function Divider({ n, box }: { n: Split; box: Box }) {
+  // drag the divider: the pointer is captured (the cursor stays a resize cursor), the panes are placed directly
+  // while it moves, and the layout is stored once it is let go
   const drag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const dv = e.currentTarget as HTMLElement, [a, , b] = [...ref.current!.children] as HTMLElement[];
+    const dv = e.currentTarget as HTMLElement, root = dv.parentElement!;
     const mv = (ev: PointerEvent) => {
-      const r = ref.current!.getBoundingClientRect();
-      n.ratio = Math.min(0.88, Math.max(0.12, n.dir === 'row' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height));
-      a.style.flex = String(n.ratio); b.style.flex = String(1 - n.ratio);
+      const R = root.getBoundingClientRect(), at = (l: Len, W: number) => l[0] * W + l[1];
+      const r = n.dir === 'row' ? { a: R.left + at(box.x, R.width), n: at(box.w, R.width), p: ev.clientX } : { a: R.top + at(box.y, R.height), n: at(box.h, R.height), p: ev.clientY };
+      n.ratio = Math.min(0.88, Math.max(0.12, (r.p - r.a) / r.n));
+      replace(root, ws().tree);
     };
     dv.addEventListener('pointermove', mv);
     hold(dv, e.pointerId, () => { dv.removeEventListener('pointermove', mv); update(); A.save(); });
   };
-  return (
-    <div ref={ref} className={cx('split', `d-${n.dir}`)}>
-      <div className="cell" style={{ flex: n.ratio }}><NodeEl n={n.a} /></div>
-      <ResizeHandle axis={n.dir === 'row' ? 'x' : 'y'} className="dv" label="Resize panes" onPointerDown={drag} onDoubleClick={() => { n.ratio = 0.5; update(); A.save(); }} />
-      <div className="cell" style={{ flex: 1 - n.ratio }}><NodeEl n={n.b} /></div>
-    </div>
-  );
+  return <ResizeHandle axis={n.dir === 'row' ? 'x' : 'y'} className="dv" label="Resize panes" data-split={n.id} style={place(cut(n, box)[1])} onPointerDown={drag} onDoubleClick={() => { n.ratio = 0.5; update(); A.save(); }} />;
 }
-const NodeEl = ({ n }: { n: Node }) => (n.type === 'pane' ? <PaneEl g={n} /> : <SplitEl n={n} />);
 
 const GRIPS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const;
 /** A remembered popup place, kept inside the work area as it is now (the window may have shrunk). */
@@ -222,10 +227,13 @@ export function Workspace() {
   const s = useApp(), w = ws();
   useAltMark();
   const many = leaves(w.tree).length > 1;
-  const f = A.focusedPane(w);
+  const f = A.focusedPane(w), zoom = w.zoom && many, all = boxes(w.tree);
   return (
     <div id="work">
-      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}>{w.zoom && many ? <PaneEl g={f} /> : <NodeEl n={w.tree} />}</div>
+      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}>
+        {leaves(w.tree).map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+        {!zoom && splits(w.tree).map(n => <Divider key={n.id} n={n} box={all.get(n.id)!} />)}
+      </div>
       {w.zoom && many && <div className="rail">{leaves(w.tree).map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
       <Popups />
       {s.layers.length === 0 && null}

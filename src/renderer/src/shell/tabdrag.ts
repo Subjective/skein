@@ -85,29 +85,33 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
   // a pane the tab can split: not its own pane when it is that pane's only tab
   const ok = (pe: HTMLElement) => pe.dataset.pane !== o.from || (findPane(ws().tree, o.from!)?.tabs.length ?? 0) > 1;
 
-  const api: PaneDrag = {
-    track(x, y) {
-      lift.style.transform = `translate(${x - o.dx}px, ${y - o.dy}px)`;
-      const under = document.elementFromPoint(x, y), bar = under?.closest<HTMLElement>('.pane > .tb'), pe = under?.closest<HTMLElement>('.pane[data-pane]');
-      over = null; stay = false;
-      if (bar && pe) { hint.remove(); hz = ''; slot(bar.querySelector<HTMLElement>('.tabs')!, x); over = { pane: pe.dataset.pane!, bar: true }; return true; }
-      if (!pe) { hint.remove(); hz = ''; goHome(); return false; }
-      const r = pe.getBoundingClientRect(), z = zoneOf(r, x, y), s = hint.style, tb = pe.querySelector('.tb')?.getBoundingClientRect().height || 40;
-      // over its own pane where a drop changes nothing (the middle, or anywhere when it is the only tab): no preview,
-      // the slot goes home, and letting go there snaps the tab back like a cancelled drag (VS Code does the same)
-      if (pe.dataset.pane === o.from && (z === 'c' || !ok(pe))) { hint.remove(); hz = ''; goHome(); stay = true; return true; }
-      if (z === 'c') slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);   // another pane's middle: it joins that pane's tabs and takes over the body
-      else place(null, null);                                                     // edge: it becomes its own pane in that half
-      if (z + pe.dataset.pane !== hz) {
-        hz = z + pe.dataset.pane;
-        hint.innerHTML = (z === 'c' ? '' : `<div class="tb"><div class="tabs"><div class="tab ghost" style="width:${w}px"></div></div></div>`) + `<div class="dz">${svg(m.icon, 'xl')}</div>`;
-      }
+  // what the pointer is over, and its preview; the preview box is written only when the pane or zone changes
+  const look = (x: number, y: number) => {
+    const under = document.elementFromPoint(x, y), bar = under?.closest<HTMLElement>('.pane > .tb'), pe = under?.closest<HTMLElement>('.pane[data-pane]');
+    over = null; stay = false;
+    if (bar && pe) { hint.remove(); hz = ''; slot(bar.querySelector<HTMLElement>('.tabs')!, x); over = { pane: pe.dataset.pane!, bar: true }; return true; }
+    if (!pe) { hint.remove(); hz = ''; goHome(); return false; }
+    const z = zoneOf(pe.getBoundingClientRect(), x, y);
+    // over its own pane where a drop changes nothing (the middle, or anywhere when it is the only tab): no preview,
+    // the slot goes home, and letting go there snaps the tab back like a cancelled drag (VS Code does the same)
+    if (pe.dataset.pane === o.from && (z === 'c' || !ok(pe))) { hint.remove(); hz = ''; goHome(); stay = true; return true; }
+    if (z === 'c') slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);   // another pane's middle: it joins that pane's tabs and takes over the body
+    else place(null, null);                                                     // edge: it becomes its own pane in that half
+    if (z + pe.dataset.pane !== hz) {
+      hz = z + pe.dataset.pane;
+      hint.innerHTML = (z === 'c' ? '' : `<div class="tb"><div class="tabs"><div class="tab ghost" style="width:${w}px"></div></div></div>`) + `<div class="dz">${svg(m.icon, 'xl')}</div>`;
+      const r = pe.getBoundingClientRect(), tb = pe.querySelector('.tb')?.getBoundingClientRect().height || 40, s = hint.style;
       s.left = (z === 'r' ? r.left + r.width / 2 : r.left) + 'px'; s.top = (z === 'b' ? r.top + r.height / 2 : z === 'c' ? r.top + tb : r.top) + 'px';
       s.width = (z === 'l' || z === 'r' ? r.width / 2 : r.width) + 'px'; s.height = (z === 't' || z === 'b' ? r.height / 2 : z === 'c' ? r.height - tb : r.height) + 'px';
-      if (!hint.isConnected) document.body.appendChild(hint);
-      over = { pane: pe.dataset.pane!, zone: z };
-      return true;
-    },
+    }
+    if (!hint.isConnected) document.body.appendChild(hint);
+    over = { pane: pe.dataset.pane!, zone: z };
+    return true;
+  };
+
+  const api: PaneDrag = {
+    // read the layout first, then move the lifted tab: writing its transform first would make every move lay out twice
+    track(x, y) { const on = look(x, y); lift.style.transform = `translate(${x - o.dx}px, ${y - o.dy}px)`; return on; },
     drop(x, y) {
       // where the slot sits among the bar's other tabs is where the tab lands
       const index = over && ghost.parentElement ? live(ghost.parentElement).indexOf(ghost) : undefined;

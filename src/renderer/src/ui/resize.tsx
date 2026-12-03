@@ -9,11 +9,11 @@ import type React from 'react';
 import { cx } from './primitives';
 
 /** A resize edge. `axis` is the direction it moves in: 'x' for a vertical line dragged sideways. */
-export function ResizeHandle({ axis, label, className, onPointerDown, onDoubleClick }: {
+export function ResizeHandle({ axis, label, className, onPointerDown, onDoubleClick, ...rest }: {
   axis: 'x' | 'y'; label: string; className?: string;
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void; onDoubleClick?: () => void;
-}) {
-  return <div className={cx('rsz', axis, className)} role="separator" aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'} aria-label={label}
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'onPointerDown'> & { 'data-split'?: string }) {
+  return <div {...rest} className={cx('rsz', axis, className)} role="separator" aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'} aria-label={label}
     onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} />;
 }
 
