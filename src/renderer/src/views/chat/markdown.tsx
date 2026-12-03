@@ -51,8 +51,10 @@ function plain(s: string, key: number, links: boolean): ReactNode[] {
   return out;
 }
 
-/** A table cell longer than this (in source characters) is prose: it keeps a column wide enough to read (`.w`). */
-const PROSE = 40;
+/** A table cell up to SHORT source characters is a label or a value, kept on one line (`.n`); one longer than PROSE
+ *  is prose, which keeps a column wide enough to read (`.w`). */
+const SHORT = 24, PROSE = 40;
+const fit = (c: { from: number; to: number } | null) => !c ? undefined : c.to - c.from <= SHORT ? 'n' : c.to - c.from > PROSE ? 'w' : undefined;
 
 const parser = base.configure([Table, TaskList, Strikethrough]);
 type SyntaxNode = ReturnType<typeof parser.parse>['topNode'];
@@ -205,7 +207,7 @@ class Draw {
       const cs = this.cells(r);
       this.cell = true;
       const row = <tr key={r.from} data-ml={r === head && sep ? this.ml(r.from, sep.to) : this.ml(r.from, r.to)}>
-        {Array.from({ length: cols }, (_, j) => <H key={j} className={H === 'td' && cs[j] && cs[j]!.to - cs[j]!.from > PROSE ? 'w' : undefined} style={align[j] ? { textAlign: align[j] } : undefined}>{cs[j] ? this.inline(cs[j]!) : null}</H>)}
+        {Array.from({ length: cols }, (_, j) => <H key={j} className={H === 'td' ? fit(cs[j]) : undefined} style={align[j] ? { textAlign: align[j] } : undefined}>{cs[j] ? this.inline(cs[j]!) : null}</H>)}
       </tr>;
       this.cell = false;
       return row;

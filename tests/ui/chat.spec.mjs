@@ -2640,6 +2640,22 @@ await test('Markdown tables: an empty first header cell keeps every column in pl
   assert.deepEqual(await t.locator('tbody tr').nth(1).locator('td').allInnerTexts(), ['', '', '3']);
 });
 
+await test('Markdown tables: under an empty corner, the row labels keep their column wide enough to read', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  const prose = 'Resumes with the session id from the transcript, keeping the rollout file on disk.';
+  await composer(p).fill(`|   | One | Two | Three |\n|---|---|---|---|\n| Session resume | ${prose} | ${prose} | ${prose} |\n| Permission modes, all kinds | ${prose} | ${prose} | ${prose} |\n\nlabels end`);
+  await composer(p).press('Enter');
+  const u = p.locator('.pane.focus .keep.on .m-user', { hasText: 'labels end' });
+  await u.locator('table').waitFor();
+  const lines = i => u.locator('tbody tr').nth(i).locator('td').first().evaluate(td => {
+    const r = document.createRange(); r.selectNodeContents(td);
+    return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+  });
+  assert.equal(await lines(0), 1, 'a short label stays on one line');
+  const n = await lines(1);
+  assert.ok(n >= 2 && n <= 3, `a longer one breaks between its 4 words, not between letters (${n} lines)`);
+});
+
 await test('Markdown tables: wide ones keep prose columns readable, scroll sideways, and follow the reader cursor', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   const prose = 'Compacts the conversation when the context window is nearly full, keeping a summary.';
