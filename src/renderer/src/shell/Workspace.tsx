@@ -104,12 +104,15 @@ function PaneEl({ g }: { g: Pane }) {
       <TabBar g={g} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
-        {g.tabs.map(t => <Keep key={t.id} on={t.id === a.id}><TabBody t={t} focused={focused && t.id === a.id} /></Keep>)}
+        {g.tabs.map(t => <Keep key={t.id} on={t.id === a.id} live={t.kind === 'browser'}><TabBody t={t} focused={focused && t.id === a.id} /></Keep>)}
       </div>
     </section>
   );
 }
-const Keep = ({ on, children }: { on: boolean; children: ReactNode }) => <div className={cx('keep', on && 'on')} style={on ? undefined : { display: 'none' }}>{children}</div>;
+/** A hidden tab is display:none, except a Browser tab's: a page under display:none keeps drawing at full rate (its
+ *  webview is never told it is hidden), while visibility:hidden stops its frames and keeps its size for coming back. */
+const Keep = ({ on, live, children }: { on: boolean; live?: boolean; children: ReactNode }) =>
+  <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>{children}</div>;
 
 function SplitEl({ n }: { n: Split }) {
   const ref = useRef<HTMLDivElement>(null);

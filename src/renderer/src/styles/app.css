@@ -23,6 +23,7 @@
 
 /* Panes keep every tab mounted; only the active one shows. */
 .keep { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.keep.held { position: absolute; inset: 0; visibility: hidden; }
 
 /* Terminals */
 .term-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
