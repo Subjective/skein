@@ -954,6 +954,29 @@ await test('file: preview links: tab moves to the next and shows where it goes; 
   await crumbIs(p, /theme\.css/);
 });
 
+await test('file: a right-click on a web link in the preview offers New tab and Default browser; shift-f10 from the keys', async p => {
+  await p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));   // no 404 from the network
+  await openGuide(p);
+  const menu = p.locator('.layer .menu.link-menu');
+  await F(p).locator('.md-link', { hasText: 'the web' }).click({ button: 'right' });
+  await menu.waitFor();
+  assert.deepEqual(await menu.locator('.mi').allInnerTexts(), ['New tab', 'Default browser']);
+  await menu.getByText('Default browser').click();
+  assert.deepEqual(await p.evaluate(() => window.__external), ['https://example.com/skein']);
+  // a file link: no link menu
+  await F(p).locator('.md-link', { hasText: 'the theme' }).click({ button: 'right' });
+  await settle(p);
+  assert.equal(await menu.count(), 0);
+  // the keys: tab to the web link, shift-f10, enter picks New tab
+  await keys(p, 'Escape g g');
+  for (let i = 0; i < 14 && (await F(p).locator('.link-tip').count() === 0 || await F(p).locator('.link-tip').innerText() !== 'https://example.com/skein'); i++) await keys(p, 'Tab');
+  await keys(p, 'Shift+F10');
+  await menu.waitFor();
+  await keys(p, 'Enter');
+  await p.locator('.pane.focus .browser-v').waitFor();
+  assert.equal(await p.locator('.pane.focus .browser-v iframe').getAttribute('src'), 'https://example.com/skein');
+});
+
 await test('file: the project tree toggles beside the file and opens another file', async p => {
   await openReadme(p);
   if (!(await F(p).locator('.ctree').count())) await F(p).getByRole('button', { name: 'Project files' }).click();

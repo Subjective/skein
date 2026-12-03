@@ -28,6 +28,7 @@ import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
 import { rawAt } from './markdown';
 import { chatLink, OS_OPENS } from './links';
+import { openInTab, openLinkMenu, pointAt, webUrl } from '../tools/linkmenu';
 import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
 import { recentMouse } from '../../ui/VimField';
 import './chat.css';
@@ -573,11 +574,18 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const follow = (link: HTMLElement, split: boolean) => {
     const to = link.matches('.clink') ? chatLink(link.dataset.href || '', th.dir) : chatLink(link.dataset.p || link.textContent || '', th.dir);
     if (to.kind === 'none') { toast(`Skein does not open ${(link.dataset.href || '').replace(/:.*/, ':')} links`); return; }
-    if (to.kind === 'external') { void api.app.openExternal(to.url); return; }
+    if (to.kind === 'external') { if (split && webUrl(to.url)) openInTab(to.url, t); else void api.app.openExternal(to.url); return; }
     const local = !machine(th.machine)?.ssh, full = to.dir.replace(/[\\/]+$/, '') + '/' + to.path;
     if (local && !split && OS_OPENS.test(to.path)) { void api.app.openPath(full).catch(() => toast(`No file at ${to.path}`)); return; }
     reader.clear();
     openFileAt({ machine: th.machine, dir: to.dir }, to.path, { line: to.line, col: to.col, split });
+  };
+  // a right-click (or shift-f10 / the menu key in the reader) on a web link: New tab or Default browser
+  const onLinkMenu = (e: React.MouseEvent) => {
+    const link = (e.target as Element).closest<HTMLElement>('.clink'), to = link && chatLink(link.dataset.href || '', th.dir);
+    if (to?.kind !== 'external' || !webUrl(to.url)) return;
+    e.preventDefault();
+    openLinkMenu(to.url, pointAt(e), t);
   };
   // a field in this tab taking the focus takes the cursor too: the reader's goes (never two cursors)
   const onFocusIn = (e: React.FocusEvent) => { if ((e.target as Element).matches('textarea, input') && reader.on) reader.clear(); };
@@ -586,7 +594,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const anchorText = th.side && th.parent?.at ? (log(th.parent.id).events.find(e => e.id === th.parent!.at) as { text?: string } | undefined)?.text : undefined;
   return (
     <div className={cx('chat', (th.side || t.kind === 'sub') && 'side')} onFocus={onFocusIn}>
-      <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={e => { downAt.current = { x: e.clientX, y: e.clientY }; }} onMouseUp={onMouseUp} onClick={onLinkClick}>
+      <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={e => { downAt.current = { x: e.clientX, y: e.clientY }; }} onMouseUp={onMouseUp} onClick={onLinkClick} onContextMenu={onLinkMenu}>
         <div className="col" data-read ref={read}>
           {th.side && parent && (
             <button type="button" className="sc-anchor" title="Open the thread at this message" onClick={() => A.openThread(parent.id)}>
