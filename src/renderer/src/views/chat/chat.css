@@ -142,12 +142,11 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
    what it printed, and how it ended bottom right. Copy buttons show on hover and on the reader's cursor. */
 .cx .cx-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cx[open] > summary .cx-shut { display: none; }   /* the box says how it ended */
-.cx-box { position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
-.cx-cmd { position: relative; padding: 8px 40px 8px 12px; color: var(--fg); }
+.cx-box { --cx-y: 8px; --cx-end: 24px; position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
+.cx-cmd { position: relative; padding: var(--cx-y) 40px var(--cx-y) 12px; color: var(--fg); }
 .cx-cmd > code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: none; padding: 0; border-radius: 0; }
 .cx-cmd.shut > code { position: relative; max-height: calc(1.6em * 6); overflow: hidden; }
 .cx-cmd.shut > code::after { content: ""; position: absolute; inset: auto 0 0; height: 3.2em; background: linear-gradient(to bottom, transparent, var(--bg-2) 92%); pointer-events: none; }
-.cx-cmd.shut { padding-bottom: 28px; }
 .cx-ps { color: var(--fg-4); user-select: none; }
 .cx-more { display: flex; margin: 2px 0 -4px; font-family: var(--sans); }
 .cx-cmd.shut > .cx-more { position: absolute; left: 12px; bottom: 4px; margin: 0; }   /* on the fade: the box keeps its height */
@@ -155,14 +154,18 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .cx-ob { position: relative; border-top: 1px solid var(--line); }
 .cx-box > .cx-ob:first-child { border-top: 0; }   /* a tool with no input to show: its output alone */
 .cx-k { color: var(--fg-3); }   /* an argument's name, before its value */
-.cx-out { margin: 0; padding: 8px 12px; max-height: calc(1.6em * 10 + 16px); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.cx-box > :nth-last-child(2) { padding-bottom: 24px; }   /* room for how it ended, under the last part */
+.cx-out { margin: 0; padding: var(--cx-y) 12px; max-height: calc(1.6em * 10 + 2 * var(--cx-y)); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cx-box > :nth-last-child(2) { padding-bottom: var(--cx-end); }   /* room for how it ended, under the last part */
 .cx-box > .cx-ob:nth-last-child(2) { padding-bottom: 0; }
-.cx-box > .cx-ob:nth-last-child(2) > .cx-out { padding-bottom: 24px; }
+.cx-box > .cx-ob:nth-last-child(2) > .cx-out { padding-bottom: var(--cx-end); }
+/* Show more / less is a line of its own: how it ended shares it, so the part keeps its usual padding, open or shut */
+.cx-box > .cx-cmd:has(> .cx-more) { padding-bottom: var(--cx-y); }
+.cx-box > .cx-cmd.shut { padding-bottom: calc(var(--cx-end) + 4px); }
 .cx-cmd > .ib, .cx-ob > .ib { position: absolute; top: 5px; right: 6px; opacity: 0; background: var(--bg-2); transition: opacity var(--ease); }
 .cx-cmd:hover > .ib, .cx-ob:hover > .ib, .cx > summary.rowcur ~ * .ib, .cx-box .ib:focus-visible { opacity: 1; }
 .cx-end { position: absolute; right: 10px; bottom: 5px; display: flex; align-items: center; gap: 4px; font: 11.500px var(--sans); color: var(--fg-4); font-variant-numeric: tabular-nums; pointer-events: none; }
 .cx-end.c-del { color: var(--red); }
+.cx-box:has(> .cx-cmd:nth-last-child(2) > .cx-more) > .cx-end { bottom: 9px; }   /* on the Show more / less line, level with it */
 .cx-end svg.i, .cx-end .spin { width: 12px; height: 12px; flex: none; }
 /* a command's program blue, variables orange, strings green, flags and operators quieter */
 .sh-cmd { color: var(--sx-t); } .sh-env { color: var(--sx-k); } .sh-var { color: var(--sx-n); } .sh-op { color: var(--fg-4); } .sh-fl { color: var(--fg-2); }
