@@ -302,6 +302,7 @@ export class Reader {
     const node = at instanceof Range ? at.startContainer : at, clip = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.m-clip.shut');
     const low = at instanceof Element && at.matches('.m-pic') ? at.getBoundingClientRect().top + 32 : at.getBoundingClientRect().bottom;   // a picture is on screen once its top is
     if (clip && low > clip.getBoundingClientRect().bottom - FOLD) clip.dispatchEvent(new Event('skein-open'));
+    if (at instanceof Range) sideways(at);
     if (this.still) return;
     const root = this.root, sc = this.scroller(); if (!root || !sc) return;
     const f = this.f, first = f && this.mode === 'n' ? this.edgeText(root, false) : null;
@@ -385,7 +386,7 @@ export class Reader {
     while ((n = w.nextNode())) if ((n as Text).data.length && this.inside(n)) ns.push(n as Text);
     const step = (p: Pt, d: number): Pt | null => { const o = p.o + d; if (o >= 0 && o < p.n.data.length) return { n: p.n, o }; const m = ns[ns.indexOf(p.n) + d]; return m ? { n: m, o: d > 0 ? 0 : m.data.length - 1 } : null; };
     const sp = (p: Pt) => (p.n.data[p.o] ?? ' ').trim() === '';
-    const blk = (p: Pt) => p.n.parentElement?.closest('p, li, div, summary, pre, h1, h2, h3, h4, h5, h6, figcaption, button');
+    const blk = (p: Pt) => p.n.parentElement?.closest('p, li, td, th, div, summary, pre, h1, h2, h3, h4, h5, h6, figcaption, button');
     const gap = (a: Pt, b: Pt) => blk(a) !== blk(b);
     let q: Pt | null = this.f!, r: Pt | null;
     if (k === 'w') {
@@ -765,6 +766,18 @@ function innerScroller(n: Node, root: Element): HTMLElement | null {
   return null;
 }
 
+/** A cursor in a box that scrolls sideways (a wide table, a long line of code): scroll the box just enough to show
+ *  it, with a little margin, as the transcript does up and down. */
+function sideways(at: Range) {
+  const r = at.getBoundingClientRect();
+  for (let el = (at.startContainer.nodeType === 1 ? at.startContainer as Element : at.startContainer.parentElement); el && !el.matches('.chat'); el = el.parentElement) {
+    if (!(el instanceof HTMLElement) || el.scrollWidth <= el.clientWidth + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+    const b = el.getBoundingClientRect(), m = Math.min(MARGIN, el.clientWidth / 4), left = b.left + el.clientLeft, right = left + el.clientWidth;
+    if (r.left < left + m) el.scrollLeft += r.left - left - m;
+    else if (r.right > right - m) el.scrollLeft += r.right - right + m;
+    return;
+  }
+}
 /** The first character of a text node on the line of a box (one of its getClientRects). */
 function lineStart(n: Text, line: DOMRect): number {
   const r = document.createRange(); let lo = 0, hi = n.data.length - 1;
