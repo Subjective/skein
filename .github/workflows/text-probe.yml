@@ -30,4 +30,6 @@ jobs:
           cat probe-out/*.json
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: probe-${{ matrix.os }}, path: probe-out/ }
+        with:
+          name: probe-${{ matrix.os }}
+          path: probe-out/
