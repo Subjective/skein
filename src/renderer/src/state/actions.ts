@@ -427,7 +427,9 @@ export function archiveThreads(ids: string[], text: Toast['text'], icon = 'archi
   const gone = new Set(ids);
   const mine = (t: Tab) => (t.kind === 'thread' || t.kind === 'sub') && !!t.thread && (gone.has(t.thread) || gone.has(thread(t.thread)?.parent?.id ?? ''));
   const shut: { w: Workspace; pane: string; at: number; tab: Tab; active: boolean; pop?: Popup }[] = [];
+  const mark = (archived: boolean) => (s: typeof S) => { s.threads = s.threads.map(t => (gone.has(t.id) ? { ...t, archived } : t)); };
   update(s => {
+    mark(true)(s);   // at once, not when the harness answers: a list opened next (/sidechats after d) leaves them out
     for (const w of S.workspaces) {
       for (const pop of w.pops.filter(x => mine(x.tab))) { shut.push({ w, pane: '', at: 0, tab: pop.tab, active: false, pop }); if (w === ws()) closePopup(pop.tab.id); else w.pops = w.pops.filter(x => x !== pop); }
       for (const p of leaves(w.tree)) {
@@ -451,6 +453,7 @@ export function archiveThreads(ids: string[], text: Toast['text'], icon = 'archi
   toast(text, { icon, action: { label: 'Undo', run: () => {
     for (const id of ids) void api.threads.update(id, { archived: false });
     update(s => {
+      mark(false)(s);
       for (const x of shut) {
         if (x.pop) { if (!x.w.pops.some(p => p.tab.id === x.tab.id)) x.w.pops.push(x.pop); continue; }
         const p = findPane(x.w.tree, x.pane) || focusedPane(x.w);

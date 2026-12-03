@@ -897,6 +897,7 @@ await test('/sidechats rows: r renames, d deletes (Undo brings it back), t moves
   await keys(p, 'j');
   await keys(p, 'd');
   await p.locator('.toast', { hasText: 'Deleted Mutex question' }).waitFor();
+  assert.equal(await p.locator('.menu .mi', { hasText: 'Mutex question' }).count(), 0, 'gone from the list at once');
   await p.locator('.pane.focus .keep.on .sc-link', { hasText: 'Mutex question' }).waitFor({ state: 'detached' });
   await p.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await p.locator('.pane.focus .keep.on .sc-link', { hasText: 'Mutex question' }).waitFor();
