@@ -583,7 +583,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
  *  context object is one the chat view keeps and updates in place, so a turn's handlers are always the current ones. */
 export function transcriptDeps(c: TranscriptCtx): string {
   const th = c.thread, sides = c.main ? S.threads.filter(t => t.side && !t.archived && t.parent?.id === th.id).map(t => `${t.id}:${t.parent?.at}:${t.title}`) : [];
-  return [th.id, th.harness, th.updatedAt, machine(th.machine)?.name, c.src, c.main, c.density, c.editing,
+  return [th.id, th.harness, th.dir, th.tasks?.map(x => x.id + x.status), machine(th.machine)?.name, c.src, c.main, c.density, c.editing,
     !!c.onEdit, !!c.onSide, !!c.onFork, pending(th.id).map(e => e.id), sides].join('|');
 }
 
@@ -600,14 +600,14 @@ export function Transcript({ events, c, running, since, deps }: { events: Thread
   return <>{groups.map((g, gi) => {
     const last = gi === groups.length - 1;
     return <Group key={g.user?.id ?? 'g' + gi} user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} last={last}
-      nextAt={groups[gi + 1]?.user?.at} since={since} deps={deps} />;
+      nextAt={groups[gi + 1]?.user?.at} end={last ? c.thread.updatedAt : undefined} since={last ? since : 0} deps={deps} />;
   })}</>;
 }
 
-interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; last: boolean; nextAt?: number; since: number; deps: string }
+interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; last: boolean; nextAt?: number; end?: number; since: number; deps: string }
 /** One of your messages and its reply. A turn whose events did not change is not drawn again: a streaming reply
  *  redraws only itself. */
-const Group = memo(function Group({ user, reply, c, f, live, waiting, last, nextAt, since }: GroupProps) {
+const Group = memo(function Group({ user, reply, c, f, live, waiting, last, nextAt, end: upd, since }: GroupProps) {
   // notices after the reply (a settings change, a compaction) come after its actions: they aren't part of it. So does
   // a compaction still running after a finished reply (/compact, or before a turn's first step): the reply stays as it
   // was, the notice shimmers below it and then says how it ended, in the same place. One after a step is part of the turn.
@@ -626,7 +626,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (running && !streaming && !reply.some(isStep)) body.push(<Live key="live" />);
   const texts = own.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? c.thread.updatedAt : nextAt)} />);
+  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? upd : nextAt)} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');
@@ -635,4 +635,4 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
     {body.length > 0 && <div className="reply" data-edits={edited ? '' : undefined}>{body}</div>}
   </>;
 }, (a, b) => !b.c.editBox && a.user === b.user && a.f === b.f && a.live === b.live && a.waiting === b.waiting && a.last === b.last
-  && a.nextAt === b.nextAt && a.since === b.since && a.deps === b.deps && a.reply.length === b.reply.length && a.reply.every((e, i) => e === b.reply[i]));
+  && a.nextAt === b.nextAt && a.end === b.end && a.since === b.since && a.deps === b.deps && a.reply.length === b.reply.length && a.reply.every((e, i) => e === b.reply[i]));

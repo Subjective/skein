@@ -7,7 +7,7 @@
 // of the message you are reading stays in view as you move, and an end with more ticks past it fades out.
 // The rail needs room beside the text: as the pane narrows it fades away while there is still a clear gap, well before
 // the text column reaches the pane's left edge, and fades back when widened.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../ui/primitives';
 import { reduced } from '../../ui/motion';
 
@@ -36,7 +36,7 @@ const said = (u: Element) => {
   return rep ? '' : 'Working…';
 };
 
-export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDivElement | null>; version: unknown }) {
+export const Ticks = memo(function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDivElement | null>; version: unknown }) {
   const [us, setUs] = useState<HTMLElement[]>([]);
   const [on, setOn] = useState(0);
   const [hover, setHover] = useState(-1);
@@ -113,12 +113,16 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
     return () => ro.disconnect();
   }, [us.length >= 2]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { setUs([...(scroller.current?.querySelectorAll<HTMLElement>('[data-user]') ?? [])]); }, [version, scroller]);
+  // read once per message list, not on every render: innerText lays the page out, and the rail redraws as you scroll
+  const tips = useMemo(() => us.map(u => ({ changed: edited(u), label: clip(u.innerText.trim(), 60) + (edited(u) ? ' (changed files)' : '') })), [us]);
   useEffect(() => {
     const th = scroller.current; if (!th) return;
     const f = () => {
       const y = th.scrollTop + th.clientHeight * 0.4;
       let lo = 0; for (let i = 0; i < us.length; i++) if (us[i].offsetTop <= y) lo = i;
       setOn(lo);
+      // the thread moved: its tick comes back into view, also when it is the same tick (the rail was wheeled away from it)
+      if (!scrub.current) show(lo);
     };
     f(); th.addEventListener('scroll', f, { passive: true });
     return () => th.removeEventListener('scroll', f);
@@ -129,11 +133,11 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
   const b = hover >= 0 ? box.current?.children[hover] as HTMLElement | undefined : undefined;
   return (
     <>
-      <div style={grid} className={cx('ticks', away && 'away', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) { setAt(-1); setHover(-1); } }}>{us.map((u, i) => {
+      <div style={grid} className={cx('ticks', away && 'away', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) { setAt(-1); setHover(-1); } }}>{us.map((_, i) => {
         // --w lengthens, --c darkens; the shade falls off faster than the length, so only the tick under the pointer
         // is near --fg and each neighbour is lighter than the one before (Josh, 2026-11-22)
         const d = i - at, w = at < 0 ? 0 : Math.exp(-(d * d) / 3.5);
-        return <button key={i} type="button" tabIndex={-1} className={cx(i === on && 'on', edited(u) && 'changed')} aria-label={clip(u.innerText.trim(), 60) + (edited(u) ? ' (changed files)' : '')} style={{ '--w': w.toFixed(3), '--c': (w ** 3).toFixed(3) } as React.CSSProperties} />;
+        return <button key={i} type="button" tabIndex={-1} className={cx(i === on && 'on', tips[i].changed && 'changed')} aria-label={tips[i].label} style={{ '--w': w.toFixed(3), '--c': (w ** 3).toFixed(3) } as React.CSSProperties} />;
       })}
         <svg className="tk-bars" aria-hidden="true" width="30" height={us.length * pitch}>{us.map((_, i) => {
           const d = i - at, w = at < 0 ? 0 : Math.exp(-(d * d) / 3.5);
@@ -148,4 +152,4 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
       )}
     </>
   );
-}
+});
