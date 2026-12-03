@@ -3298,6 +3298,25 @@ await test('command: a long command shows its first lines with Show more over th
   await keys(p, 'h'); assert.equal(await row.evaluate(d => d.open), false, 'then shuts the row');
 });
 
+await test('command: Show more and Show less sit the same distance above the box edge, with or without output', async p => {
+  // (how it ended shares the Show more line, so a command with no output gets no extra room under it)
+  await openMirror(p); await openTurns(p);
+  const row = cxRow(p, 'Check every INI key');
+  await row.locator(':scope > summary').click();
+  const more = row.locator('.cx-more'); await more.waitFor(); await settle(p, 200);
+  const gap = () => row.evaluate(d => {
+    const r = s => d.querySelector(s).getBoundingClientRect(), t = r('.cx-more span'), end = r('.cx-end');
+    return { under: Math.round(r('.cx-cmd').bottom - r('.cx-more').bottom), level: Math.abs(Math.round((t.top + t.bottom) / 2 - (end.top + end.bottom) / 2)) };
+  });
+  const shut = await gap(); await more.click(); await settle(p, 150);
+  assert.equal((await gap()).under, shut.under, 'with output');
+  await row.evaluate(d => d.querySelector('.cx-ob').remove());   // as a command that printed nothing
+  await settle(p, 100);
+  assert.deepEqual(await gap(), { under: shut.under, level: 0 }, 'Show less: no extra gap, level with the time');
+  await more.click(); await settle(p, 150);
+  assert.deepEqual(await gap(), { under: shut.under, level: 0 }, 'Show more');
+});
+
 await test('command: a running one stays shut, opens like any row, and its box shows its output so far, the time it has run and a spinner where the tick lands', async p => {
   await openChat(p, 'Refactor queue worker'); await openTurns(p);
   const row = p.locator('.pane.focus .keep.on details.cx').last();
