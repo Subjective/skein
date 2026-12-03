@@ -3,7 +3,7 @@
 import type { ChatDriver, ChatHost, Harnesses } from '../chat';
 import type { Machine, SubHistory, ThreadEvent, ThreadMeta } from '../../shared/types';
 import { ClaudeDriver, type QueryFn } from './claude/driver';
-import { claudeHistory, claudeSubHistory } from './claude/history';
+import { claudeHistory, claudeSubHistory, forkClaude, type ForkFn } from './claude/history';
 import { CodexDriver, CodexServers, type Launch } from './codex/driver';
 import { codexHistory } from './codex/history';
 import { AgyServers, type AgyLaunch } from './agy/acp';
@@ -22,6 +22,8 @@ export interface HarnessDeps {
   codexLaunch?: Launch;
   /** Starts `agy acp`. Tests pass a fake. */
   agyLaunch?: AgyLaunch;
+  /** The Agent SDK's forkSession(). Tests pass a fake. */
+  claudeFork?: ForkFn;
 }
 
 const sdkQuery = async (): Promise<QueryFn> => (await import('@anthropic-ai/claude-agent-sdk')).query as QueryFn;
@@ -73,7 +75,12 @@ export function createHarnesses(deps: HarnessDeps = {}): Harnesses {
       return t.harness === 'claude' ? new ClaudeDriver(t.id, host, deps.claudeQuery ?? sdkQuery) : codexDriver(t, host);
     },
     async start(t: ThreadMeta, host: ChatHost): Promise<ThreadMeta> {
-      if (t.harness === 'claude' || t.sessionId) return t;
+      if (t.harness === 'claude') {
+        const id = await forkClaude(host.machine(t.machine), t, t.parent && host.thread(t.parent.id), deps.claudeFork);
+        if (id) host.update(t.id, { sessionId: id });
+        return host.thread(t.id);
+      }
+      if (t.sessionId) return t;
       await (t.harness === 'agy' ? agyDriver(t, host) : codexDriver(t, host)).prepare();
       return host.thread(t.id);
     },

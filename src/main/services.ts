@@ -23,7 +23,7 @@ import { claudeSessionOf, cwdOf, harnessOf, harnessUnder, listProcs, treeOf } fr
 import { Follows, locate } from '../core/follow';
 import { claudeContextUsed } from '../core/harness/claude/history';
 import type { Store } from '../core/store';
-import { carriedPrompts, ownEvents } from '../core/side';
+import { carriedEvents, carriedPrompts, ownEvents } from '../core/side';
 import { Threads } from '../core/threads';
 
 export const DEFAULT_VIMRC = `" Skein vimrc
@@ -294,6 +294,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       history: async id => {
         const t = threads.get(id), evs = await historyOf(id);
         opened(id);
+        // a fork whose harness hasn't recorded it yet (Claude Code over SSH forks at the first message) shows the
+        // turns it carries over from its parent, up to the fork point
+        if (!t.side && t.parent && !evs.length) return carriedEvents(await historyOf(t.parent.id).catch(() => []), t.parent.at);
         if (!t.side || !t.parent) return evs;
         // a side chat shows only its own turns; the parent's stay with the model as context. Side chats made before
         // `carried` was recorded count against the parent as it is now.

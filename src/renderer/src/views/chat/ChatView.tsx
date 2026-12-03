@@ -590,17 +590,22 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // a field in this tab taking the focus takes the cursor too: the reader's goes (never two cursors)
   const onFocusIn = (e: React.FocusEvent) => { if ((e.target as Element).matches('textarea, input') && reader.on) reader.clear(); };
 
-  const parent = th.side ? thread(th.parent?.id) : undefined;
+  const parent = th.parent && t.kind !== 'sub' ? thread(th.parent.id) : undefined;
   const anchorText = th.side && th.parent?.at ? (log(th.parent.id).events.find(e => e.id === th.parent!.at) as { text?: string } | undefined)?.text : undefined;
   return (
     <div className={cx('chat', (th.side || t.kind === 'sub') && 'side')} onFocus={onFocusIn}>
       <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={e => { downAt.current = { x: e.clientX, y: e.clientY }; }} onMouseUp={onMouseUp} onClick={onLinkClick} onContextMenu={onLinkMenu}>
         <div className="col" data-read ref={read}>
-          {th.side && parent && (
+          {parent && (th.side ? (
             <button type="button" className="sc-anchor" title="Open the thread at this message" onClick={() => A.openThread(parent.id)}>
               <Icon name="branch" /><span>{anchorText ? anchorText.replace(/[`*]/g, '') : parent.title}</span>
             </button>
-          )}
+          ) : (
+            // a fork links back to the thread it came from, the way a side chat's anchor does
+            <button type="button" className="sc-anchor" title="Open the original thread" onClick={() => A.openThread(parent.id)}>
+              <Icon name="branch" /><span>Forked from {parent.title}</span>
+            </button>
+          ))}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
             : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}

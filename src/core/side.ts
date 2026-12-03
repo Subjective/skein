@@ -5,8 +5,16 @@ import type { ThreadEvent } from '../shared/types';
 
 /** How many of your messages a fork at `at` carries over: those up to that event (all of them when it is not found). */
 export function carriedPrompts(parent: ThreadEvent[], at?: string): number {
+  return carriedEvents(parent, at).filter(e => e.t === 'user').length;
+}
+
+/** The parent's events a fork at `at` carries over: the turns up to and including that event's (all of them when it
+ *  is not found). */
+export function carriedEvents(parent: ThreadEvent[], at?: string): ThreadEvent[] {
   const i = at ? parent.findIndex(e => e.id === at) : -1;
-  return (i >= 0 ? parent.slice(0, i + 1) : parent).filter(e => e.t === 'user').length;
+  if (i < 0) return parent;
+  const next = parent.findIndex((e, j) => j > i && e.t === 'user');
+  return next < 0 ? parent : parent.slice(0, next);
 }
 
 /** A side chat's own events: everything from its first message of its own on. */

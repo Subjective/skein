@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { Machine, ThreadEvent } from '../../../shared/types';
 import { approvalFor, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
 import { userText } from './fold';
+import { createHarnesses } from '..';
 import { claudeContextUsed, claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
 import { workedMs } from '../../../shared/duration';
 
@@ -605,6 +606,43 @@ describe('Claude driver', () => {
     expect(sdk.calls[0].sessionId).toBe('44444444-4444-4444-4444-444444444444');
     expect(sdk.calls[0].resume).toBeUndefined();
     await d.release();
+  });
+
+  it("a fork gets its own session at once, through the SDK's forkSession, holding the parent's turns up to the fork point", async () => {
+    const home = mkdtempSync(join(tmpdir(), 'skein-fork-'));
+    const sid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+    mkdirSync(join(home, '.claude', 'projects', '-p'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'projects', '-p', sid + '.jsonl'), [
+      user('f1', null, 'first question'), asst('fa1', 'f1', 'fm1', { type: 'text', text: 'first answer' }),
+      user('f2', 'fa1', 'second question'), asst('fa2', 'f2', 'fm2', { type: 'text', text: 'second answer' }),
+    ].join('\n'));
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CFG: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const h = fakeHost([
+        { id: 'p', sessionId: sid },
+        { id: 'f', sessionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', parent: { id: 'p', at: 'fm1:0' } },
+        { id: 's', sessionId: 'cccccccc-cccc-cccc-cccc-cccccccccccc', parent: { id: 'p', at: 'fm1:0' }, side: true },
+      ]);
+      const hs = createHarnesses();
+      const f = await hs.start!(h.thread('f'), h.host);
+      expect(f.sessionId).not.toBe('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+      const texts = (await hs.history(f, h.host.machine('local'))).map(e => ('text' in e ? e.text : e.t));
+      expect(texts).toEqual(['first question', 'first answer', 'worked']);
+      // a side chat still forks at its first message (it shows only its own turns)
+      expect((await hs.start!(h.thread('s'), h.host)).sessionId).toBe('cccccccc-cccc-cccc-cccc-cccccccccccc');
+      // the driver resumes the fork's own session
+      const sdk = fakeSdk(async function* () { yield result(); });
+      const d = new ClaudeDriver('f', h.host, async () => sdk.query);
+      await d.send({ text: 'third question' });
+      await until(() => h.thread('f').status === 'idle');
+      expect(sdk.calls[0]).toMatchObject({ resume: f.sessionId });
+      expect(sdk.calls[0].forkSession).toBeUndefined();
+      await d.release();
+    } finally {
+      for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('release waits for the running turn to end', async () => {

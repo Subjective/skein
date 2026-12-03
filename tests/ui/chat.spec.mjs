@@ -840,6 +840,11 @@ await test('fork: the branch button opens a new thread with the history so far',
   await p.locator('.pane.focus .keep.on .m-acts [aria-label="Fork into a new thread"]').click();
   await p.locator('.toast', { hasText: 'Forked' }).waitFor();
   await p.locator('.pane.focus .keep.on .m-user', { hasText: 'Add a timestamp' }).waitFor();
+  // the top links back to the thread it came from, as a side chat's anchor does
+  const link = p.locator('.pane.focus .keep.on .sc-anchor');
+  assert.equal((await link.innerText()).trim(), 'Forked from Add timestamps to chat rows');
+  await link.click();
+  await p.locator('.pane.focus .tab.on', { hasText: 'Add timestamps to chat rows' }).waitFor();
 });
 
 await test('/fork forks at the last reply, as the branch button does', async p => {
