@@ -2376,8 +2376,8 @@ await test('a long link wraps inside your message bubble and inside a reply', as
 
 await test('handoff: after chat sends, the terminal starts again and resumes (one writer at a time)', async p => {
   // the terminal drives: show it, so its TUI runs
-  await p.locator('#side').getByText('Migrate ETL config to TOML', { exact: true }).first().click();
   await p.evaluate(() => { const a = window.__skein.api, spawn = a.pty.spawn; window.__spawns = []; a.pty.spawn = async s => { window.__spawns.push(s); return spawn(s); }; });
+  await p.locator('#side').getByText('Migrate ETL config to TOML', { exact: true }).first().click();
   const seg = v => p.locator(`.pane.focus .tb .seg button[aria-label^="${v}"]`);
   await seg('Terminal').click();
   await p.locator('.pane.focus .keep.on .term-host .xterm').waitFor();

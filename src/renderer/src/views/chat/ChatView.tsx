@@ -2,7 +2,8 @@
 // Keys: the composer is a Vim field (gg / G stay in its text); k from its first line, { or [[ read the thread
 // with the reader; y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Density, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
@@ -47,13 +48,18 @@ export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
 
 /** How many of the last turns a long thread draws first. */
 const RECENT = 12;
-/** A long thread draws its last turns first, so it opens on its end at once, and every turn above them straight after,
- *  in the background (React stops for keys meanwhile). The turns above are out of view: the thread opens at the bottom. */
+/** A long thread draws its last turns first, so it opens on its end at once, and every turn above them right after that
+ *  frame, in one go: keys pressed meanwhile wait for it, so gg, search and the timeline always see the whole thread. The
+ *  turns above are out of view: the thread opens at the bottom. */
 function useRecentFirst(events: ThreadEvent[]): ThreadEvent[] {
   const [all, setAll] = useState(false);
   let cut = 0;
   if (!all) for (let i = events.length - 1, n = 0; i > 0; i--) if (events[i].t === 'user' && ++n === RECENT) { cut = i; break; }
-  useEffect(() => { if (cut) startTransition(() => setAll(true)); }, [cut > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!cut) return;
+    let t = 0; const f = requestAnimationFrame(() => { t = window.setTimeout(() => flushSync(() => setAll(true))); });
+    return () => { cancelAnimationFrame(f); clearTimeout(t); };
+  }, [cut > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => (cut ? events.slice(cut) : events), [events, cut]);
 }
 
