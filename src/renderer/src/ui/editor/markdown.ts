@@ -178,6 +178,7 @@ const tableField = StateField.define<DecorationSet>({
 const hide = Decoration.replace({});
 const cls = (c: string) => Decoration.mark({ class: c });
 const line = (c: string) => Decoration.line({ class: c });
+const selMark = Decoration.mark({ class: 'md-sel' });
 const MARK: Record<string, string> = { Emphasis: 'md-em', StrongEmphasis: 'md-strong', Strikethrough: 'md-s', InlineCode: 'md-code' };
 const INLINE_MARK = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark']);
 
@@ -188,6 +189,13 @@ function build(view: EditorView): DecorationSet {
   const on = (from: number, to: number) => { const a = doc.lineAt(from).number, b = doc.lineAt(to).number; return lines.some(l => l >= a && l <= b); };
   /** Hide a syntax mark unless the cursor is on its line. A selection keeps the look too: y still copies the Markdown. */
   const mark = (from: number, to: number) => { if (from < to) out.push((on(from, to) ? cls('md-dim') : hide).range(from, to)); };
+  /** The selection over a block's lines (a code block, a table's source), marked on the text: their own background
+   *  covers CodeMirror's selection layer, which is drawn under the lines. */
+  const sel = st.selection.ranges.filter(r => !r.empty);
+  const selIn = (a: number, b: number) => {
+    const from = doc.line(a).from, to = doc.line(b).to;
+    for (const r of sel) if (r.from < to && r.to > from) out.push(selMark.range(Math.max(r.from, from), Math.min(r.to, to)));
+  };
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(st).iterate({
       from, to,
@@ -248,7 +256,7 @@ function build(view: EditorView): DecorationSet {
         if (name === 'Table') {
           // drawn as a table by the state field; its source, in the code font, while the cursor is in it
           const sp = tableSpan(st, n.from, n.to);
-          if (sp.raw) for (let l = sp.a; l <= sp.b; l++) out.push(line('md-table' + (l === sp.a ? ' md-first' : '') + (l === sp.b ? ' md-last' : '')).range(doc.line(l).from));
+          if (sp.raw) { for (let l = sp.a; l <= sp.b; l++) out.push(line('md-table' + (l === sp.a ? ' md-first' : '') + (l === sp.b ? ' md-last' : '')).range(doc.line(l).from)); selIn(sp.a, sp.b); }
           return false;
         }
         if (name === 'FencedCode' || name === 'CodeBlock') {
@@ -266,6 +274,7 @@ function build(view: EditorView): DecorationSet {
             out.push(Decoration.replace({ widget: new FenceHead(info ? fenceLabel(st.sliceDoc(info.from, info.to)) : '', body) }).range(ln.from, ln.to));
           }
           if (shut && !lines.includes(b)) { const ln = doc.line(b); if (ln.from < ln.to) out.push(hide.range(ln.from, ln.to)); }
+          selIn(a, b);
           return false;
         }
       },

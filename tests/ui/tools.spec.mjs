@@ -847,6 +847,28 @@ await test('file: in the preview, a triple click in a code block selects that li
   assert.equal((await ed(p)).sel.replace(/\n$/, '').trim(), 'n = 0');
 });
 
+await test('file: in the preview, a selection inside a code block is highlighted over the block, Vim keys on or off', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  const l = F(p).locator('.cm-line', { hasText: 'store.load' }).first();
+  await l.scrollIntoViewIfNeeded();
+  const w = await wordAt(l, 'store');
+  // the block's own background covers CodeMirror's selection layer: the selection is marked on the text instead
+  const marked = () => F(p).locator('.md-sel').evaluateAll(es => es.filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)').map(e => e.textContent).join(''));
+  for (const vim of [true, false]) {
+    await p.evaluate(v => { window.__skein.S.settings.vim = v; }, vim);
+    await p.mouse.dblclick(w.x, w.y);
+    await settle(p, 200);
+    assert.equal((await ed(p)).sel, 'store');
+    assert.equal(await marked(), 'store', `highlighted (Vim keys ${vim ? 'on' : 'off'})`);
+    await keys(p, 'Escape');
+    await p.mouse.click(w.x + 400, w.y);
+    await settle(p, 500);
+    assert.equal(await marked(), '', 'gone with the selection');
+  }
+});
+
 await test('file: a click anywhere in the preview puts the cursor on that line, below a drawn table too', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
@@ -1350,6 +1372,35 @@ await test('file: double click selects a word in VISUAL with Add to Chat, triple
   await keys(p, 'Escape');
   assert.equal(await mode(p), 'NORMAL');
   assert.equal(await bar(p).count(), 0);
+});
+
+await test('file: with Vim keys off a double click selects the word, a triple click the line, a drag what it covers, each with Add to Chat', async p => {
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await openFile(p, 'package.json');
+  const line = F(p).locator('.cm-line').nth(1);
+  const w = await wordAt(line, 'name');
+  await p.mouse.dblclick(w.x, w.y);
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel, 'name');
+  assert.ok(await p.evaluate(() => [...document.querySelectorAll('.pane.focus .file-v .cm-selectionBackground')].some(e => e.getBoundingClientRect().width > 4 && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)')), 'the highlight is drawn');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
+  assert.equal(await p.locator('#status .vim').count(), 0, 'no mode in the status bar');
+  await settle(p, 500);   // past the double click, so the next clicks count from one
+  await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel, '  "name": "skein",', 'the line alone, not on into the next');
+  assert.ok(await p.evaluate(() => [...document.querySelectorAll('.pane.focus .file-v .cm-selectionBackground')].some(e => e.getBoundingClientRect().width > 4 && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)')), 'the highlight is drawn');
+  assert.ok(await bar(p).isVisible());
+  // a click elsewhere lets it go
+  await F(p).locator('.cm-line').nth(3).click();
+  await settle(p, 150);
+  assert.equal(await bar(p).count(), 0);
+  await settle(p, 500);
+  const a = await wordAt(line, 'name'), b = await wordAt(line, 'skein');
+  await p.mouse.move(a.l, a.y); await p.mouse.down(); await p.mouse.move(b.r, b.y, { steps: 6 }); await p.mouse.up();
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel, 'name": "skein');
+  assert.ok(await bar(p).isVisible());
 });
 
 await test('file: a drag selects in VISUAL with Add to Chat; the line number puts the cursor at the line start', async p => {
