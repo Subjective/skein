@@ -3025,7 +3025,11 @@ await test('links in a reply: enter and g x follow the link under the cursor', a
 const linkMenu = p => p.locator('.layer .menu.link-menu');
 const browserSrc = p => p.locator('.pane.focus .browser-v iframe').getAttribute('src');
 
+/** example.com stands in for the web: the Browser tab gets a page instead of a 404 from the network. */
+const fakeWeb = p => p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));
+
 await test('links in a reply: a right-click on a web link offers New tab and Default browser', async p => {
+  await fakeWeb(p);
   await linksReply(p);
   await link(p, 'the docs').click({ button: 'right' });
   await linkMenu(p).waitFor();
@@ -3048,6 +3052,7 @@ await test('links in a reply: a file link keeps the normal right-click (no link 
 });
 
 await test('links in a reply: shift-f10 on a web link opens its menu; O opens it in a new tab', async p => {
+  await fakeWeb(p);
   await linksReply(p);
   await composer(p).press('Escape');
   await keys(p, 'k');

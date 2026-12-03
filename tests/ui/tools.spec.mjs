@@ -955,6 +955,7 @@ await test('file: preview links: tab moves to the next and shows where it goes; 
 });
 
 await test('file: a right-click on a web link in the preview offers New tab and Default browser; shift-f10 from the keys', async p => {
+  await p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));   // no 404 from the network
   await openGuide(p);
   const menu = p.locator('.layer .menu.link-menu');
   await F(p).locator('.md-link', { hasText: 'the web' }).click({ button: 'right' });
