@@ -54,13 +54,15 @@ app.whenReady().then(async () => {
   const NOMASK = '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } ';
   const TWEAKS = [
     ['none', ''], ['no-mask', NOMASK], ['bg', BG], ['bg+noticks', BG + NOTICKS], ['bg+nomask+noticks', BG + NOMASK + NOTICKS],
-    ['bg+sidebg', BG + '.s-list { background: var(--side) !important; }'],
+    ['bg+nocv', BG + '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
+    ['bg+nocv+nomask', BG + NOMASK + '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
   ];
   report.tweaks = {};
   for (const [n, css] of TWEAKS) {
     await js(`(()=>{let s=document.getElementById('tw'); if(!s){s=document.createElement('style'); s.id='tw'; document.head.append(s);} s.textContent=${JSON.stringify(css)};})()`);
     await wait(500);
-    report.tweaks[n] = { chat: await chroma('.pane.focus .keep.on .chat .col'), side: await chroma('#side'), status: await chroma('#status'), tabs: await chroma('.pane.focus .tb') };
+    fs.writeFileSync(path.join(out, `tw-${n}-${dpr}.png`), (await win.webContents.capturePage()).toPNG());
+    report.tweaks[n] = { chat: await chroma('.pane.focus .keep.on .chat .col'), reply: await chroma('.pane.focus .keep.on .chat .col .reply .prose'), user: await chroma('.pane.focus .keep.on .chat .col .m-user'), side: await chroma('#side'), status: await chroma('#status'), tabs: await chroma('.pane.focus .tb') };
   }
   await js(`document.getElementById('tw').textContent=''`); await wait(300);
   // layers and why they are composited

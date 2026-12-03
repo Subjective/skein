@@ -18,7 +18,7 @@ jobs:
         shell: pwsh
         run: |
           [System.Environment]::OSVersion
-          Set-DisplayResolution -Width 2560 -Height 1440 -Force
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
           Get-CimInstance Win32_VideoController | Select CurrentHorizontalResolution, CurrentVerticalResolution
           Get-ItemProperty 'HKCU:\Control Panel\Desktop' | Select FontSmoothing, FontSmoothingType, FontSmoothingGamma
           Get-ChildItem C:\Windows\Fonts | Where-Object Name -match 'segoe|Cascadia|consola' | Select Name
