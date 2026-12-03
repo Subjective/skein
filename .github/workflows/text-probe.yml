@@ -30,7 +30,6 @@ jobs:
           mkdir -p probe-out
           E=$(node -p "require('path').join('node_modules/electron/dist', require('fs').readFileSync('node_modules/electron/path.txt','utf8').trim())")
           for d in 1 1.25 1.5; do PROBE_OUT=probe-out PROBE_DPR=$d "$E" scripts/probe/text-probe.cjs || echo "dpr $d failed"; done
-          mkdir -p probe-out/sw; for d in 1 1.25 1.5; do PROBE_OUT=probe-out/sw PROBE_DPR=$d PROBE_SWITCH=disable-prefer-compositing-to-lcd-text "$E" scripts/probe/text-probe.cjs || echo "sw dpr $d failed"; done
           cat probe-out/*.json
       - uses: actions/upload-artifact@v4
         if: always()

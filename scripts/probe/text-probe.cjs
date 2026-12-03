@@ -43,20 +43,19 @@ app.whenReady().then(async () => {
   const chroma = async sel => {
     const r = await js(`(()=>{const c=document.querySelector(${JSON.stringify(sel)}); if(!c) return null; const r=c.getBoundingClientRect(); return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(Math.min(r.width,700)),height:Math.round(Math.min(r.height,400))};})()`);
     if (!r || !r.width || !r.height) return null;
-    const img = await win.webContents.capturePage(r); const { width, height } = img.getSize(); const b = img.toBitmap();
-    const bg = [b[(height - 2) * width * 4 + 8], b[(height - 2) * width * 4 + 9], b[(height - 2) * width * 4 + 10]];
+    const img = await win.webContents.capturePage(); const { width: W, height: H } = img.getSize(); const b = img.toBitmap();
+    const k = W / (await js('innerWidth'));
+    const x0 = Math.round(r.x * k), y0 = Math.round(r.y * k), x1 = Math.min(W, Math.round((r.x + r.width) * k)), y1 = Math.min(H, Math.round((r.y + r.height) * k));
+    const at = (x, y) => (y * W + x) * 4;
+    const bg = [b[at(x0 + 2, y1 - 2)], b[at(x0 + 2, y1 - 2) + 1], b[at(x0 + 2, y1 - 2) + 2]];
     let n = 0, c = 0;
-    for (let i = 0; i < b.length; i += 4) { const x = b[i], y = b[i + 1], z = b[i + 2]; if (Math.abs(x - bg[0]) + Math.abs(y - bg[1]) + Math.abs(z - bg[2]) > 40) { n++; c += Math.max(x, y, z) - Math.min(x, y, z); } }
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = at(x, y), X = b[i], Y = b[i + 1], Z = b[i + 2]; if (Math.abs(X - bg[0]) + Math.abs(Y - bg[1]) + Math.abs(Z - bg[2]) > 40) { n++; c += Math.max(X, Y, Z) - Math.min(X, Y, Z); } }
     return +(c / Math.max(n, 1)).toFixed(1);
   };
   const BG = '.thread { background: var(--bg) !important; } ';
   const NOTICKS = '.ticks { overflow: visible !important; } ';
   const NOMASK = '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } ';
-  const TWEAKS = [
-    ['none', ''], ['no-mask', NOMASK], ['bg', BG], ['bg+noticks', BG + NOTICKS], ['bg+nomask+noticks', BG + NOMASK + NOTICKS],
-    ['bg+nocv', BG + '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
-    ['bg+nocv+nomask', BG + NOMASK + '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
-  ];
+  const TWEAKS = [['none', '']];
   report.tweaks = {};
   for (const [n, css] of TWEAKS) {
     await js(`(()=>{let s=document.getElementById('tw'); if(!s){s=document.createElement('style'); s.id='tw'; document.head.append(s);} s.textContent=${JSON.stringify(css)};})()`);
@@ -77,12 +76,12 @@ app.whenReady().then(async () => {
   // the real chat column, then the sample variants on an opaque overlay
   const rect = await js(`(()=>{const c=document.querySelector('.pane.focus .keep.on .chat .col'); if(!c) return null; const r=c.getBoundingClientRect(); return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(Math.min(r.width,800)),height:Math.round(Math.min(r.height,500))};})()`);
   report.chatRect = rect;
-  if (rect) fs.writeFileSync(path.join(out, `chat-${dpr}.png`), (await win.webContents.capturePage(rect)).toPNG());
+  fs.writeFileSync(path.join(out, `page-${dpr}.png`), (await win.webContents.capturePage()).toPNG());
   await js(`(()=>{const o=document.createElement('div'); o.id='probe'; o.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg);color:var(--fg);display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px;overflow:hidden';
     for (const [n,vars,css] of ${JSON.stringify(VARIANTS)}) { const d=document.createElement('div'); d.className='prose'; d.dataset.v=n; d.setAttribute('style', vars + ';font:14px/1.65 var(--sans);' + ${JSON.stringify(extra)}); d.innerHTML='<div style="font:600 11px var(--mono);color:var(--fg-3)">'+n+'</div>'+${JSON.stringify(SAMPLE)}; if(css){const s=document.createElement('style'); s.textContent=css.replace(/^/, '[data-v="'+n+'"] '); d.prepend(s);} o.append(d);} document.body.append(o);})()`);
   await wait(600);
   for (const [n] of VARIANTS) report[n] = { p: await fontsOf(`[data-v="${n}"] p`), strong: await fontsOf(`[data-v="${n}"] strong`) };
-  fs.writeFileSync(path.join(out, `variants-${dpr}.png`), (await win.webContents.capturePage({ x: 0, y: 0, width: 1300, height: 560 })).toPNG());
+  fs.writeFileSync(path.join(out, `variants-${dpr}.png`), (await win.webContents.capturePage()).toPNG());
   fs.writeFileSync(path.join(out, `report-${dpr}.json`), JSON.stringify(report, null, 1));
   app.exit(0);
 }).catch(e => { console.error(e); app.exit(1); });

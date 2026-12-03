@@ -22,6 +22,7 @@
 .prose blockquote blockquote { margin-top: .3em; }
 .prose hr { margin: 1.25em 0; border: 0; border-top: 1px solid var(--line); }
 .prose s { color: var(--fg-3); }
+.prose b { font-weight: var(--strong); }
 .prose a { color: var(--link); text-decoration: none; cursor: pointer; }
 .prose a.f svg.fi { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .prose a:hover { text-decoration: underline; }
@@ -53,7 +54,10 @@
 .m-user .prose { font-size: inherit; line-height: inherit; }
 .m-user .prose .cblk { background: color-mix(in srgb, var(--bg) 35%, transparent); }
 /* a long message: its first lines, fading out, and Show more under them (Codex) */
-.m-clip.shut { max-height: 280px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent); }
+/* fades are bands in the surface's colour drawn over the text, not masks (masked text loses ClearType on Windows) */
+.m-clip.shut { position: relative; max-height: 280px; overflow: hidden; }
+.m-clip.shut::after { content: ""; position: absolute; inset: auto 0 0; height: 64px; background: linear-gradient(to bottom, transparent, var(--bubble)); pointer-events: none; }
+.m-user.can-edit:hover .m-clip.shut::after { background: linear-gradient(to bottom, transparent, var(--bubble-hover)); }
 .m-more { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin: 4px 0 -4px; padding: 0 6px 0 0; border-radius: 6px; color: var(--fg-3); font-size: 13px; transition: color var(--ease); }
 .m-more:hover { color: var(--fg); }
 .m-more svg.i { width: 13px; height: 13px; transition: transform var(--ease); }
@@ -141,7 +145,8 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .cx-box { position: relative; margin: 3px 0 8px; background: var(--bg-2); border-radius: 10px; font: var(--mono-w) 12px/1.600 var(--mono); }
 .cx-cmd { position: relative; padding: 8px 40px 8px 12px; color: var(--fg); }
 .cx-cmd > code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: none; padding: 0; border-radius: 0; }
-.cx-cmd.shut > code { max-height: calc(1.6em * 6); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); mask-image: linear-gradient(to bottom, #000 calc(100% - 3.2em), transparent 92%); }
+.cx-cmd.shut > code { position: relative; max-height: calc(1.6em * 6); overflow: hidden; }
+.cx-cmd.shut > code::after { content: ""; position: absolute; inset: auto 0 0; height: 3.2em; background: linear-gradient(to bottom, transparent, var(--bg-2) 92%); pointer-events: none; }
 .cx-cmd.shut { padding-bottom: 28px; }
 .cx-ps { color: var(--fg-4); user-select: none; }
 .cx-more { display: flex; margin: 2px 0 -4px; font-family: var(--sans); }
