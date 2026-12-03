@@ -15,7 +15,7 @@ import { createHarnesses } from '../core/harness';
 import { buildMenu } from './menu';
 import { createServices } from './services';
 
-loadLoginEnv();
+const loginEnv = loadLoginEnv();
 const store = new Store(join(app.getPath('userData'), 'skein.db'));
 let win: BrowserWindow | null = null;
 const send = (e: SkeinEvent) => { if (win && !win.isDestroyed()) win.webContents.send('skein.event', e); };
@@ -69,8 +69,9 @@ for (const [ns, methods] of Object.entries(API_SHAPE)) {
   for (const m of methods as string[]) {
     const ch = `${ns}.${m}`;
     const fn = (api as unknown as Record<string, Record<string, (...a: unknown[]) => unknown>>)[ns][m];
-    if (FIRE_AND_FORGET.has(ch)) ipcMain.on(ch, (_e, ...a) => { try { fn(...a); } catch (err) { log('ipc', ch, err); } });
-    else ipcMain.handle(ch, async (_e, ...a) => fn(...a));
+    // every request waits for the login shell's PATH (core/env), which is read while the window loads
+    if (FIRE_AND_FORGET.has(ch)) ipcMain.on(ch, (_e, ...a) => { void loginEnv.then(() => fn(...a)).catch(err => log('ipc', ch, err)); });
+    else ipcMain.handle(ch, async (_e, ...a) => { await loginEnv; return fn(...a); });
   }
 }
 setSink(send);

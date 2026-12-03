@@ -54,6 +54,9 @@ interface BState {
   via?: { name: string; host: string; port: number; local: number };
   /** the address loaded last, as loaded (the forwarded port for a remote) */
   loaded?: string;
+  /** whether the page can go back / forward, read once per navigation (each read is a synchronous call to main) */
+  back: boolean;
+  fwd: boolean;
   g: number;
 }
 
@@ -75,10 +78,22 @@ function webviewFrame(ev: Events): Frame {
   let ready = false;
   wv.setAttribute('partition', 'persist:skein-browser');
   wv.addEventListener('dom-ready', () => { ready = true; });
-  wv.addEventListener('did-start-loading', () => ev.loading(true));
+  // loading starts with a navigation to another document: a same-document one (pushState, replaceState, a #hash)
+  // fires did-start-loading too, but a browser shows no spinner for it (a page that replaceStates as it scrolls
+  // redrew the whole app twice per step)
+  wv.addEventListener('did-start-navigation', e => { if (!(e as unknown as { isInPlace: boolean }).isInPlace) ev.loading(true); });
   wv.addEventListener('did-stop-loading', () => ev.loading(false));
-  wv.addEventListener('did-navigate', e => ev.nav((e as unknown as { url: string }).url));
-  wv.addEventListener('did-navigate-in-page', e => { const x = e as unknown as { url: string; isMainFrame: boolean }; if (x.isMainFrame) ev.nav(x.url); });
+  // a page can change its address many times a second (replaceState as it scrolls, a map's hash): the first change
+  // shows at once, the ones after it at most every 100 ms, and the last one always
+  let next: string | null = null, held = false;
+  const inPage = (u: string) => {
+    if (held) { next = u; return; }
+    ev.nav(u);
+    held = true;
+    setTimeout(() => { held = false; if (next !== null) { const n = next; next = null; inPage(n); } }, 100);
+  };
+  wv.addEventListener('did-navigate', e => { next = null; ev.nav((e as unknown as { url: string }).url); });
+  wv.addEventListener('did-navigate-in-page', e => { const x = e as unknown as { url: string; isMainFrame: boolean }; if (x.isMainFrame) inPage(x.url); });
   wv.addEventListener('page-title-updated', e => ev.title((e as unknown as { title: string }).title));
   wv.addEventListener('did-fail-load', e => {
     const x = e as unknown as { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean };
@@ -161,7 +176,7 @@ function pageKey(tabId: string, e: KeyLike) {
   update(s => { s.tick++; });
 }
 
-const stateOf = (tabId: string) => viewState<BState>(tabId + ':browser', () => ({ page: false, draft: null, loading: false, g: 0 }));
+const stateOf = (tabId: string) => viewState<BState>(tabId + ':browser', () => ({ page: false, draft: null, loading: false, back: false, fwd: false, g: 0 }));
 
 function leavePage(tabId: string) {
   const st = stateOf(tabId);
@@ -215,9 +230,17 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
   const makeFrame = (url: string) => {
     listen();
     const ev: Events = {
-      nav: u => { if (!/^https?:/i.test(u)) return; const s = shown(u); if (s !== t.url) { t.url = s; t.title = undefined; A.save(); } st.loaded = u; update(); },
+      nav: u => {
+        if (!/^https?:/i.test(u)) return;
+        // the same address again (replaceState that only stores state): nothing to redraw, unless back / forward changed
+        const fr = frames.get(t.id), back = !!fr?.canBack(), fwd = !!fr?.canForward(), s = shown(u);
+        if (s === t.url && u === st.loaded && back === st.back && fwd === st.fwd) return;
+        st.back = back; st.fwd = fwd;
+        if (s !== t.url) { t.url = s; t.title = undefined; A.save(); }
+        st.loaded = u; update();
+      },
       title: x => { if (x && x !== t.title) { t.title = x; A.save(); update(); } },
-      loading: on => { st.loading = on; if (on) st.err = undefined; update(); },
+      loading: on => { if (on === st.loading && !(on && st.err)) return; st.loading = on; if (on) st.err = undefined; update(); },
       fail: (text, u) => { st.err = { text: `Couldn't load ${display(shown(u) || t.url || '')}: ${text}`, retry: () => frames.get(t.id)?.reload() }; update(); },
       focus: () => {
         // a click into the page: it has the keyboard now, and its pane has the focus
@@ -315,8 +338,8 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
   return (
     <div className="browser-v" ref={root} tabIndex={-1} data-browser={t.id} onMouseDown={e => { if (!(e.target as HTMLElement).closest('.br-bar')) own(); }}>
       <header className="tool-h">
-        <IconButton icon="chev" className="flip" small label="Back" keys="ctrl-o" disabled={!fr?.canBack()} onClick={back} />
-        <IconButton icon="chev" small label="Forward" keys="ctrl-i" disabled={!fr?.canForward()} onClick={forward} />
+        <IconButton icon="chev" className="flip" small label="Back" keys="ctrl-o" disabled={!st.back} onClick={back} />
+        <IconButton icon="chev" small label="Forward" keys="ctrl-i" disabled={!st.fwd} onClick={forward} />
         {st.loading
           ? <IconButton icon="x" small label="Stop" onClick={() => fr?.stop()} />
           : <IconButton icon="retry" small label="Reload" keys="r" disabled={!t.url} onClick={reload} />}

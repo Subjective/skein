@@ -231,7 +231,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .tb .seg svg.i { width: 14px; height: 14px; }
 /* inactive panes recede, tmux-style; the focused one needs no extra chrome. A focused popup is marked the same way:
    the panes behind it recede, with no outline of its own (and no hover lift: the pointer is usually over them) */
-.pane > .body { transition: opacity var(--ease); }
+.pane > .body { position: relative; transition: opacity var(--ease); }
 .panes.many .pane:not(.focus) > .body, .panes.popped .pane > .body { opacity: var(--recede); }
 .panes.many:not(.popped) .pane:not(.focus):hover > .body { opacity: var(--recede-hover); }
 .drop { position: fixed; z-index: 40; background: rgba(74, 163, 255, .14); border: 1px solid var(--blue); border-radius: 6px; pointer-events: none; }

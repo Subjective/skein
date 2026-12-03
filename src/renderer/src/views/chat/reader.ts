@@ -191,7 +191,7 @@ export class Reader {
       document.addEventListener('mousedown', this.offDown, true);
       document.addEventListener('wheel', () => { this.keep = 0; }, { capture: true, passive: true });   // you scrolled: the view is yours
     }
-    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); update(s => { s.tick++; }); }
+    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); this.pilled = this.mode; update(s => { s.tick++; }); }
   /** Stop drawing; the composer or something else takes the keys. */
   /** Text under the cursor that changes in place (a running turn's timer ticking) collapses the drawn range to
    *  nothing, so the cursor vanished: draw it again on the new text, where it was, without scrolling. */
@@ -257,7 +257,7 @@ export class Reader {
     if (this.search.active) { this.search.q = ''; HL?.delete('rsearch'); }
     this.count.clear();
     this.row = null; this.on = false; this.mode = 'n';
-    this.unreg?.(); this.unreg = null;
+    this.unreg?.(); this.unreg = null; this.pilled = null;
     this.host.selection?.(null);
     update(s => { s.tick++; });
   }
@@ -319,18 +319,21 @@ export class Reader {
     if (r.top < b.top + m || r.height > b.height - 2 * m) sc.scrollTop += r.top - b.top - m;
     else if (r.bottom > b.bottom - m) sc.scrollTop += r.bottom - b.bottom + m;
   }
+  /** The status bar's mode pill redraws when the mode changes, not on every move (a redraw is the whole window). */
+  private pilled: string | null = null;
+  private pill() { if (this.pilled !== this.mode) { this.pilled = this.mode; update(x => { x.tick++; }); } }
   draw() {
     const s = getSelection()!, { a, f, mode, root } = this; if (!f || !a || !root) return;
     const end = (p: Pt) => Math.min(p.o + 1, p.n.data.length);
     root.classList.add('rd'); root.classList.toggle('rv', mode !== 'n');
-    root.querySelectorAll('.rowcur').forEach(x => x.classList.remove('rowcur'));
-    const row = mode === 'n' ? f.n.parentElement?.closest<HTMLElement>(ROWS) : null;
+    // only the last row drawn carries the marks (rowcur, and kcur on one of its buttons): no need to search the transcript
+    const prev = this.row, row = mode === 'n' ? f.n.parentElement?.closest<HTMLElement>(ROWS) : null;
     this.row = row && root.contains(row) ? row : null;
-    root.querySelectorAll('.af .kcur, .m-acts .kcur, .ec-head .kcur').forEach(x => { if (!this.row?.contains(x)) x.classList.remove('kcur'); });
+    if (prev && prev !== this.row) { prev.classList.remove('rowcur'); prev.querySelectorAll('.kcur').forEach(x => x.classList.remove('kcur')); }
     if (this.row) {
       this.row.classList.add('rowcur'); HL?.delete('vcur'); s.removeAllRanges();
       if (this.row.matches(KROWS) && !this.row.querySelector('.kcur')) (this.row.querySelector('.primary') || this.row.querySelector('button'))?.classList.add('kcur');
-      this.reveal(this.row); this.mark(); this.host.selection?.(null); update(x => { x.tick++; }); return;
+      this.reveal(this.row); this.mark(); this.host.selection?.(null); this.pill(); return;
     }
     if (mode === 'n') { if (HL) s.removeAllRanges(); else s.setBaseAndExtent(f.n, f.o, f.n, end(f)); }
     else {
@@ -350,7 +353,7 @@ export class Reader {
     if (HL) { const c = document.createRange(); c.setStart(f.n, f.o); c.setEnd(f.n, end(f)); HL.set('vcur', new Highlight(c)); }
     this.mark();
     this.host.selection?.(mode === 'n' ? null : s.toString());
-    update(x => { x.tick++; });
+    this.pill();
   }
 
   /** V then y in a reply copies the Markdown behind the lines (bullets, numbers, emphasis, links, fences);

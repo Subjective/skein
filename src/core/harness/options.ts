@@ -106,13 +106,36 @@ const silence = (stop: Promise<void>): AsyncIterable<SDKUserMessage> => ({
   [Symbol.asyncIterator]: () => ({ next: () => stop.then(() => ({ value: undefined as never, done: true })) }),
 });
 
+type ClaudeInit = SDKControlInitializeResponse & { skills?: string[] };
+/** Asks in flight, per machine and folder: the pickers' models and the / menu ask the same folder at launch, and
+ *  share one Claude Code process (each is ~1 s of CPU and ~200 MB while it runs). Nothing is kept once it answers. */
+const asking = new Map<string, { init: Promise<SDKControlInitializeResponse>; skills: Promise<string[] | undefined> }>();
+
 /** Claude Code's initialize response for a folder on the machine (its models, commands and skills). */
 /** With `skills`, also the names of the skills Claude Code has loaded (reloadSkills; left out where the CLI can't say). */
-export async function claudeInit(m: Machine, query: QueryFn, dir?: string, skills = false): Promise<SDKControlInitializeResponse & { skills?: string[] }> {
+export async function claudeInit(m: Machine, query: QueryFn, dir?: string, skills = false): Promise<ClaudeInit> {
+  const where = dir ?? (m.ssh ? m.home || '~' : homedir());
+  const k = `${m.id}\0${m.ssh ? where : expandLocal(where)}`;
+  let a = asking.get(k);
+  if (!a) {
+    let gotInit!: (i: SDKControlInitializeResponse) => void, failed!: (e: unknown) => void;
+    const init = new Promise<SDKControlInitializeResponse>((ok, no) => { gotInit = ok; failed = no; });
+    const done = askInit(m, query, where, gotInit).finally(() => asking.delete(k));
+    done.catch(failed);
+    a = { init, skills: done.then(r => r, () => undefined) };
+    asking.set(k, a);
+  }
+  const init = await a.init;
+  if (!skills) return init;
+  const names = await a.skills;
+  return { ...init, ...(names ? { skills: names } : {}) };
+}
+
+/** One no-prompt query: hands over the initialize response as soon as it comes, then reads the skills' names. */
+async function askInit(m: Machine, query: QueryFn, where: string, gotInit: (i: SDKControlInitializeResponse) => void): Promise<string[] | undefined> {
   let end!: () => void;
   const stopped = new Promise<void>(r => (end = r));
   let stderr = '';
-  const where = dir ?? (m.ssh ? m.home || '~' : homedir());
   const opts: Options = {
     cwd: m.ssh ? undefined : expandLocal(where),
     // the same settings the driver reads, so availableModels / modelPicker narrow the list as they do in a chat,
@@ -126,10 +149,9 @@ export async function claudeInit(m: Machine, query: QueryFn, dir?: string, skill
   let q: Query | null = null;
   try {
     q = query({ prompt: silence(stopped), options: opts });
-    const init = await withTimeout(q.initializationResult(), 'Claude Code');
-    if (!skills) return init;
-    const asked = q; const names = await withTimeout(Promise.resolve().then(() => asked.reloadSkills()), 'Claude Code').then(r => r.skills.map(s => s.name), () => undefined);
-    return { ...init, ...(names ? { skills: names } : {}) };
+    gotInit(await withTimeout(q.initializationResult(), 'Claude Code'));
+    const asked = q;
+    return await withTimeout(Promise.resolve().then(() => asked.reloadSkills()), 'Claude Code').then(r => r.skills.map(s => s.name), () => undefined);
   } catch (e) {
     throw new Error(((e as Error).message || String(e)) + (stderr.trim() ? ` (${stderr.trim().split('\n').pop()})` : ''));
   } finally {
