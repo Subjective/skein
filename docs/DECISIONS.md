@@ -331,11 +331,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
   the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
   a restart. agy has no such thing.
-- **Subagents and tool boxes** (owner, 2026-12-03): a subagent is a step in its run like any other (counted in its
-  label, "started 2 subagents"): its type, its task and time, the popout icon on hover; it opens its popup. A finished
-  turn lists them in a "Ran N subagents" card under Edited files. Every tool whose harness gives output opens to the
-  command's box: its input on top (a line per argument), its output, and how long it took bottom right; a tool with
-  none stays a plain row. No ticks or crosses on rows; a failure is red words ("Failed · 0.1s").
+- **Subagents and tool boxes** (owner, 2026-12-03): subagents started together are a group of their own where they
+  were started, folding with the turn's other work: "Ran 2 subagents" ("Running 1 of 2 subagents" with a spinner while
+  some run) over a box with a row each (type, task, time) that opens its popup. Claude Code's "general-purpose" reads
+  "Subagent". No card at the end of the turn (it doubled up with Edited files and read as if they ran last). Every
+  tool whose harness gives output opens to the command's box: its input on top (a line per argument), its output, and
+  how long it took bottom right; a tool with none stays a plain row. No ticks or crosses on rows; a failure is red
+  words ("Failed · 0.1s").
 - **Shell commands in the chat** (owner, 2026-12-01): a command's row reads as its harness's summary of it (Claude
   Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
   Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,

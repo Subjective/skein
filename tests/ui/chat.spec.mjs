@@ -293,6 +293,53 @@ await test('reader: k from the composer never scrolls; leader [ goes back to whe
   assert.ok(d && d.top >= 0 && d.bottom >= 0, 'the cursor is on screen');
 });
 
+// Josh, 2026-12-03: as the composer keeps a hollow cursor while the reader reads, the reader keeps one where its cursor
+// was left while the composer types: it marks where k comes back to, so it shows only while that is on screen
+await test('reader: back in the composer, a ghost marks where k comes back to; gone off screen and once reading again', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const th = p.locator('.pane.focus .keep.on .thread'), ghost = p.locator('.pane.focus .keep.on .rghost');
+  const box = () => p.evaluate(() => { const g = document.querySelector('.pane.focus .keep.on .rghost'); return g && !g.hidden ? g.getBoundingClientRect().toJSON() : null; });
+  await composer(p).press('Escape'); await keys(p, 'k g g'); await settle(p);
+  const was = await p.evaluate(() => [...(CSS.highlights.get('vcur') || [])][0]?.getBoundingClientRect().toJSON());
+  assert.ok(was, 'reading a line of text');
+  assert.equal(await ghost.count(), 0, 'no ghost while reading');
+  await keys(p, 'q'); await settle(p);
+  assert.ok(await composer(p).evaluate(el => el === document.activeElement), 'the composer has the keys');
+  const g = await box();
+  assert.ok(g && Math.abs(g.left - was.left) < 1 && Math.abs(g.top - was.top) < 1 && Math.abs(g.width - was.width) < 1, `on the character it left (${JSON.stringify(g)} vs ${JSON.stringify(was)})`);
+  assert.equal(await ghost.evaluate(e => getComputedStyle(e).outlineStyle), 'solid', 'a hollow box, as the composer\'s');
+  // scrolled away, k would take the bottom line on screen: no ghost; back again, it shows
+  await th.evaluate(e => { e.scrollTop = e.scrollHeight; }); await settle(p, 200);
+  assert.equal(await box(), null, 'hidden while off screen');
+  await th.evaluate(e => { e.scrollTop = 0; }); await settle(p, 200);
+  assert.ok(await box(), 'back on screen, back again');
+  // k goes back to it and the ghost goes
+  await keys(p, 'k'); await settle(p);
+  const now = await p.evaluate(() => [...(CSS.highlights.get('vcur') || [])][0]?.getBoundingClientRect().toJSON());
+  assert.ok(now && Math.abs(now.top - was.top) < 1 && Math.abs(now.left - was.left) < 1, 'k landed where the ghost was');
+  assert.equal(await ghost.count(), 0, 'no ghost while reading');
+});
+
+await test('reader: on a row of buttons the ghost rings the button the cursor was on; none with Vim keys off', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).press('Escape'); await keys(p, 'k l'); await settle(p);
+  const btn = await p.evaluate(() => document.querySelector('.pane.focus .keep.on .m-acts .kcur')?.getBoundingClientRect().toJSON());
+  assert.ok(btn, 'on the reply\'s action row, a button ringed');
+  await keys(p, 'j'); await settle(p);
+  const g = await p.evaluate(() => { const g = document.querySelector('.pane.focus .keep.on .rghost'); return g && !g.hidden ? g.getBoundingClientRect().toJSON() : null; });
+  assert.ok(g && Math.abs(g.left - btn.left) < 1 && Math.abs(g.width - btn.width) < 1, `rings that button (${JSON.stringify(g)} vs ${JSON.stringify(btn)})`);
+  // a click on the transcript moves the cursor there: no ghost of the old spot on the way
+  await p.locator('.pane.focus .keep.on .m-asst p').last().click(); await settle(p);
+  assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'the click reads there');
+  assert.equal(await p.locator('.pane.focus .keep.on .rghost').count(), 0, 'a click in the transcript leaves no ghost');
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await composer(p).click(); await p.keyboard.press('Escape'); await p.keyboard.press('ArrowUp'); await settle(p);
+  assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'the arrows read');
+  await p.keyboard.press('Escape'); await settle(p);
+  assert.equal(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 0, 'esc left the reader');
+  assert.equal(await p.locator('.pane.focus .keep.on .rghost').count(), 0, 'Vim keys off: no ghost, as the composer has none');
+});
+
 /** The reader's cursor: its message's text (a bubble or a reply) and whether it is on screen. */
 const cursorAt = p => p.evaluate(() => {
   const h = [...(CSS.highlights.get('vcur') || [])][0], row = document.querySelector('.pane.focus .keep.on .rowcur');
@@ -672,14 +719,19 @@ await test('mirror: holding j past the end of the reader never moves the sidebar
   assert.equal(steps, 3, 'a hold that starts on the sidebar cursor keeps moving it');
 });
 
-await test('subagent: a step in its run, opening its popup in INSERT, ready to message it', async p => {
+await test('subagent: a group where they were started, a row each that opens its popup in INSERT, ready to message it', async p => {
   await openChat(p, 'Fix session-restore race');
-  const row = p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Test runner' });
-  assert.equal(await row.locator('.v').innerText(), 'Test runner');
+  const group = p.locator('.pane.focus .keep.on details.agents').last();
+  assert.equal(await group.locator(':scope > summary').innerText(), 'Running 1 of 3 subagents', 'a run-style header');
+  assert.equal(await group.locator(':scope > summary .spin').count(), 1);
+  // after the command that came before them, in the order they happened, not in the run of steps
+  assert.equal(await group.evaluate(g => g.previousElementSibling?.querySelector('.cx-sum, summary')?.textContent ?? ''), 'Run the sessions tests');
+  const row = group.locator('.ag', { hasText: 'Test runner' });
+  assert.equal(await row.locator('b').innerText(), 'Test runner');
   assert.equal(await row.locator('.at').innerText(), 'Run the sessions suite and report failures');
   assert.equal(await row.locator('.spin').count(), 1, 'a spinner while it runs');
-  assert.ok((await p.locator('.pane.focus .keep.on details.run > summary').last().innerText()).includes('Started 3 subagents'), 'counted in its run');
-  assert.equal(await p.locator('.pane.focus .keep.on .ag-list').count(), 0, 'no separate subagents card');
+  assert.equal(await group.locator('.ag', { hasText: 'Explore' }).locator('svg.i-agent').count(), 1, 'a done one keeps its icon, no tick');
+  assert.equal(await p.locator('.pane.focus .keep.on .edited.subs').count(), 0, 'no card at the end of the turn');
   await row.click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
@@ -695,7 +747,7 @@ await test('subagent: a step in its run, opening its popup in INSERT, ready to m
 
 await test('subagent without follow-ups: its turns show, under a locked composer that shows its model, and no footer', async p => {
   await openChat(p, 'Fix session-restore race');
-  await p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Explore' }).click();
+  await p.locator('.pane.focus .keep.on .ag', { hasText: 'Explore' }).click();
   const pop = p.locator('.peek.focus');
   await pop.locator('.m-asst', { hasText: 'Three callers' }).waitFor();
   assert.equal(await pop.locator('.comp.locked').count(), 1, 'the composer, locked');
