@@ -173,6 +173,12 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       if (how === 'end') { const f = composer.current.field(); const s = f?.state(); if (f && s) f.set(s.text); }
     },
     edit: (id, offset, key) => startEdit(id, offset, key),
+    toEdit: from => {
+      const ed = editor.current, f = ed?.field(); if (!ed || !f) return;
+      if (from === 'below') { ed.controls(); return; }
+      f.focus(false); f.at(0);
+      read.current?.querySelector('.m-edit .cm-editor')?.scrollIntoView({ block: 'nearest' });
+    },
     answer: yes => answerKey(yes),
     selection: s => setSel(s),
     density: d => {
@@ -438,12 +444,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     document.addEventListener('mousedown', onDown, true);
     return () => document.removeEventListener('mousedown', onDown, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // k on the edit box's first line reads the conversation above it, with the box left open (the mockup's 'up')
-  const readAboveEdit = () => {
-    const root = read.current, box = root?.querySelector('.m-edit'); if (!root || !box) return;
-    const before = reader.texts(root).filter(n => box.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING);
-    const n = before[before.length - 1]; if (!n) return;
-    reader.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) }); reader.key('0');
+  // k on the edit box's first line reads the conversation above it, j on its row of controls the conversation below,
+  // with the box left open (the mockup's 'up'); j / k in the reader come back into it
+  const readBesideEdit = (d: -1 | 1) => {
+    const root = read.current, box = root?.querySelector('.m-edit');
+    return !!root && !!box && reader.fromEdit(root, box, d);
   };
   // esc out of an edit box puts the reader's cursor back on that message (the mockup's editCancel), not the composer
   const cancelEdit = () => {
@@ -518,7 +523,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     editing: tc.edit?.event,
     editBox: tc.edit && (
       <Composer ref={editor} tabId={t.id} thread={th} draft={tc.edit.draft} onDraft={d => { tc.edit!.draft = d; bump(); }} placeholder="Edit message"
-        onSend={resend} onLeave={cancelEdit} onCommand={onCommand} onLeaveUp={readAboveEdit} />
+        onSend={resend} onLeave={cancelEdit} onCommand={onCommand}
+        onLeaveUp={() => void readBesideEdit(-1)} onLeaveBelow={() => readBesideEdit(1)} />
     ),
     onEdit: t.kind === 'sub' || mirror || !canBranch(th.harness) ? undefined : (id, x, y) => {
       const own = x === undefined ? null : read.current?.querySelector(`.m-user[data-ev="${CSS.escape(id)}"] .mt`);

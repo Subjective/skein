@@ -30,6 +30,9 @@ export interface ReaderHost {
   exit(how: 'normal' | 'insert' | 'end'): void;
   /** Edit one of your messages, with the cursor at `offset` in its text, then run `key` there. */
   edit(eventId: string, offset: number, key: string): void;
+  /** j / k reached the open edit box: its text takes the keys ('above': j from the reader above it, on its first line),
+   *  or its row of controls ('below': k from the reader below it, as j from its text would have gone). */
+  toEdit?(from: 'above' | 'below'): void;
   /** y with a selection while a request waits is still yank; this is for a bare y / n in NORMAL. */
   answer?(yes: boolean): boolean;
   selection?(text: string | null): void;
@@ -168,6 +171,38 @@ export class Reader {
     this.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) });
     if (where === 'end' && !this.row) this.key('0');
     if (where === 'block') this.key('block-start');
+    return true;
+  }
+  /** Out of the open edit box into the conversation beside it: k from its first line reads the line above it, j from
+   *  its last row the line below it. False when there is nothing that way. */
+  fromEdit(root: HTMLElement, box: Element, d: -1 | 1): boolean {
+    this.root = root;
+    const n = d < 0 ? this.edgeBefore(box) : this.edgeAfter(box); if (!n) return false;
+    this.begin(root, 'n', d < 0 ? { n, o: Math.max(0, n.data.trimEnd().length - 1) } : { n, o: n.data.length - n.data.trimStart().length });
+    if (d < 0 && !this.row) this.key('0');
+    return true;
+  }
+  /** The last text before `el`, and the first after it, without walking the whole transcript. */
+  private edgeBefore(el: Element): Text | null {
+    for (let s: Element | null = el; s && s !== this.root; s = s.parentElement)
+      for (let p = s.previousElementSibling; p; p = p.previousElementSibling) { const n = this.edgeText(p, true); if (n) return n; }
+    return null;
+  }
+  private edgeAfter(el: Element): Text | null {
+    for (let s: Element | null = el; s && s !== this.root; s = s.parentElement)
+      for (let p = s.nextElementSibling; p; p = p.nextElementSibling) { const n = this.edgeText(p, false); if (n) return n; }
+    return null;
+  }
+  /** j / k on their way to `to` (null: nothing more that way) would pass the open edit box: it is a stop like any line,
+   *  so the keys go into it instead. */
+  private intoEdit(d: number, to: Node | null): boolean {
+    const box = this.root?.querySelector('.m-edit'), f = this.f;
+    if (!box || !f || this.mode !== 'n' || !this.host.toEdit || box.contains(f.n)) return false;
+    const P = Node.DOCUMENT_POSITION_PRECEDING, F = Node.DOCUMENT_POSITION_FOLLOWING;
+    if (!(box.compareDocumentPosition(f.n) & (d > 0 ? P : F))) return false;   // the box is behind the cursor
+    if (to && !(box.compareDocumentPosition(to) & (d > 0 ? F : P))) return false;   // a line comes before the box
+    this.clear(); getSelection()?.removeAllRanges();
+    this.host.toEdit(d > 0 ? 'above' : 'below');
     return true;
   }
   begin(root: HTMLElement, mode: 'n' | 'v' | 'V', f: Pt, a?: Pt) {
@@ -491,12 +526,12 @@ export class Reader {
     for (let i = 1; i <= 16; i++) {
       let y = (d > 0 ? rect.bottom + i * lh * 0.55 - 3 : rect.top - i * lh * 0.55 + 3) - moved;
       const b = sc.getBoundingClientRect();
-      if (y > b.bottom - 4 || y < b.top + 4) { const before = sc.scrollTop; sc.scrollTop += d * lh * 4; moved += sc.scrollTop - before; y -= sc.scrollTop - before; if (y > b.bottom - 4 || y < b.top + 4) return false; }
+      if (y > b.bottom - 4 || y < b.top + 4) { const before = sc.scrollTop; sc.scrollTop += d * lh * 4; moved += sc.scrollTop - before; y -= sc.scrollTop - before; if (y > b.bottom - 4 || y < b.top + 4) return this.intoEdit(d, null); }
       const c = probe(y); if (!c) continue;
-      return this.land(c.startContainer, c.startOffset);
+      return this.intoEdit(d, c.startContainer) || this.land(c.startContainer, c.startOffset);
     }
     const now = row ? seen(row) : fr.getClientRects()[0];   // the probe may have scrolled
-    return !!now && this.across(d, now, x, row, sc);
+    return (!!now && this.across(d, now, x, row, sc)) || this.intoEdit(d, null);
   }
   /** j / k over a gap taller than the probe reaches (an image, a tall block of anything without text): the next line
    *  of text in that direction, wherever it is, scrolled into view, at the column nearest the cursor's. */
@@ -510,6 +545,7 @@ export class Reader {
       // text hidden below a long message's fold is not a line on screen; going up, the fold is passed over
       const clip = n.parentElement?.closest('.m-clip.shut');
       if (d < 0 && clip && rs[k].top > clip.getBoundingClientRect().bottom - 8) continue;
+      if (this.intoEdit(d, n)) return true;
       const b = sc.getBoundingClientRect();
       if (rs[k].bottom > b.bottom - MARGIN) sc.scrollTop += rs[k].bottom - b.bottom + MARGIN;
       else if (rs[k].top < b.top + MARGIN) sc.scrollTop += rs[k].top - b.top - MARGIN;
@@ -712,12 +748,12 @@ export class Reader {
       case 'w': case 'e': case 'b': { const p = this.word(k); if (p && this.ok(p)) this.f = p; break; }
       case '0': case 'home': this.go('backward', 'lineboundary'); break;
       case '$': case 'end': this.go('forward', 'lineboundary'); break;
-      case 'k': case 'up': this.vert(-1); break;
+      case 'k': case 'up': this.vert(-1); if (!this.on) return true; break;   // into the edit box
       case 'ctrl-d': case 'pagedown': case 'ctrl-u': case 'pageup': {   // the screen already moved: don't move it back
         this.still = this.half(k === 'ctrl-d' || k === 'pagedown' ? 1 : -1);
         try { return settle(); } finally { this.still = false; }
       }
-      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit(); return true; } break;
+      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit(); return true; } if (!this.on) return true; break;
       case 'v': case 'V':
         if (this.mode === 'n') this.a = this.f;
         this.mode = this.mode === k ? 'n' : k;
