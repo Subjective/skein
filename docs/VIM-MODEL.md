@@ -104,8 +104,8 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     way out, `k` reads the thread above, and `i` presses the button that gets you typing (Take back).
 13. **Vim keys off removes the NORMAL layer only.** No modes, `esc` just leaves, and everything stays
     reachable through modifiers, the leader, arrows and the mouse. The mouse then works as in any app: a click
-    or a drag in a reader leaves no Vim cursor (no block, no VISUAL), and a reader's cursor shows only while the
-    arrows move it.
+    or a drag in a reader leaves no Vim cursor (no block, no VISUAL), a mouse selection (drag, double or triple
+    click) still offers Add to Chat, and a reader's cursor shows only while the arrows move it.
 18. **One register, with the clipboard behind it.** Every field shares one unnamed register, as Vim has one per
     instance, not per buffer: `y`, `d`, `c`, `x` fill it, `p` / `P` (with a count, `3p`) put it, in any field.
     A yank in a reader (the thread, a file, a diff, the scrollback) fills it too, and every yank also goes to the

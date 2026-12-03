@@ -1352,6 +1352,33 @@ await test('file: double click selects a word in VISUAL with Add to Chat, triple
   assert.equal(await bar(p).count(), 0);
 });
 
+await test('file: with Vim keys off a double click selects the word, a triple click the line, a drag what it covers, each with Add to Chat', async p => {
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await openFile(p, 'package.json');
+  const line = F(p).locator('.cm-line').nth(1);
+  const w = await wordAt(line, 'name');
+  await p.mouse.dblclick(w.x, w.y);
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel, 'name');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
+  assert.equal(await p.locator('#status .vim').count(), 0, 'no mode in the status bar');
+  await settle(p, 500);   // past the double click, so the next clicks count from one
+  await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel.replace(/\n$/, ''), '  "name": "skein",');
+  assert.ok(await bar(p).isVisible());
+  // a click elsewhere lets it go
+  await F(p).locator('.cm-line').nth(3).click();
+  await settle(p, 150);
+  assert.equal(await bar(p).count(), 0);
+  await settle(p, 500);
+  const a = await wordAt(line, 'name'), b = await wordAt(line, 'skein');
+  await p.mouse.move(a.l, a.y); await p.mouse.down(); await p.mouse.move(b.r, b.y, { steps: 6 }); await p.mouse.up();
+  await settle(p, 200);
+  assert.equal((await ed(p)).sel, 'name": "skein');
+  assert.ok(await bar(p).isVisible());
+});
+
 await test('file: a drag selects in VISUAL with Add to Chat; the line number puts the cursor at the line start', async p => {
   await openFile(p, 'package.json');
   const line = F(p).locator('.cm-line').nth(1);
