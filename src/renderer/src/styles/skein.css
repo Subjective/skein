@@ -57,6 +57,8 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+/* bold is Semibold everywhere, as in replies (--strong): a bare <b> in a toast or note, a table head */
+b, strong, th { font-weight: var(--strong); }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--line-2); outline-offset: 1px; }
 input:focus-visible, textarea:focus-visible { outline: 0; }
