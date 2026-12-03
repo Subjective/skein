@@ -7,9 +7,11 @@ export function replyAgo(t: number, now = Date.now()): string {
   if (m < 60) return `${Math.floor(m)}m ago`;
   if (m < 1440) return `${Math.floor(m / 60)}h ago`;
   if (m < 7 * 1440) return `${Math.floor(m / 1440)}d ago`;
-  const d = new Date(t), y = d.getFullYear() !== new Date(now).getFullYear();
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) });
+  const y = new Date(t).getFullYear() !== new Date(now).getFullYear();
+  return (y ? (dayYear ??= new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })) : (day ??= new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }))).format(t);
 }
+// formatters made once: a date string with options builds a new one on every call (~0.3 ms, for every reply)
+let day: Intl.DateTimeFormat | undefined, dayYear: Intl.DateTimeFormat | undefined;
 
 /** The exact time, for the tooltip. */
 let exact: Intl.DateTimeFormat | undefined;   // one formatter: making one per reply was a noticeable part of opening a long thread

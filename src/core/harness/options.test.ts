@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Options, Query } from '@anthropic-ai/claude-agent-sdk';
 import type { Machine } from '../../shared/types';
 import type { QueryFn } from './claude/driver';
-import { askClaude, askCodex, claudeOptions, codexOptions, OptionsCache, type ClaudeModelInfo, type CodexModel } from './options';
+import { askClaude, askCodex, claudeInit, claudeOptions, codexOptions, OptionsCache, type ClaudeModelInfo, type CodexModel } from './options';
 import type { Rpc } from './codex/rpc';
 
 const local: Machine = { id: 'local', name: 'here', os: 'Linux', link: 'up', has: ['claude', 'codex'] };
@@ -99,9 +99,22 @@ describe('harness options', () => {
     };
     const o = await askClaude(local, q);
     expect(o.models).toHaveLength(3);
-    expect(closed).toBe(true);
+    await vi.waitFor(() => expect(closed).toBe(true));   // the process closes after it has also read the skills
     expect(sent).toBe(false);
     expect(got?.settingSources).toEqual(['user', 'project', 'local']);
+  });
+
+  it('shares one Claude Code process between asks for the same folder that overlap', async () => {
+    let started = 0;
+    const q: QueryFn = () => {
+      started++;
+      return { initializationResult: async () => ({ models: CLAUDE, commands: [] }), reloadSkills: async () => ({ skills: [{ name: 'tidy' }] }), close: () => {} } as unknown as Query;
+    };
+    const [a, b] = await Promise.all([claudeInit(local, q), claudeInit(local, q, undefined, true)]);
+    expect(started).toBe(1);
+    expect(a.models).toHaveLength(3);
+    expect(b.skills).toEqual(['tidy']);
+    await claudeInit(local, q); expect(started).toBe(2);   // nothing is kept once it has answered
   });
 
   it('falls back to the bundled lists when the harness can\'t be asked, and asks again sooner', async () => {
