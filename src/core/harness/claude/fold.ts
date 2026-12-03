@@ -10,7 +10,7 @@ import { dur as fmtDur } from '../../../shared/duration';
 import { commandKind } from '../../../shared/commands';
 import { EFFORTS } from '../../../shared/models';
 import type { StepKind, ThreadEvent } from '../../../shared/types';
-import { clip, countDiff, errorKind, replaceDiff, textOf, tidy } from '../common';
+import { clip, countDiff, errorKind, paramsOf, replaceDiff, textOf, tidy } from '../common';
 import { exitOf } from '../tasks';
 
 type Block = { type: string; [k: string]: unknown };
@@ -125,7 +125,7 @@ function editOf(id: string, name: string, input: Record<string, unknown>): Extra
 
 function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map(c => (c?.type === 'text' ? c.text : c?.type === 'image' ? '[image]' : '')).filter(Boolean).join('\n');
+  if (Array.isArray(content)) return content.map(c => (c?.type === 'text' ? c.text : c?.type === 'image' ? '[image]' : c?.type === 'tool_reference' && c.tool_name ? String(c.tool_name) : '')).filter(Boolean).join('\n');
   return '';
 }
 
@@ -195,7 +195,11 @@ export class ClaudeFold {
   constructor(private emit: Emit, private now: () => number = Date.now, private promptId?: string) {}
 
   assistant(m: AssistantIn, parentTool?: string | null) {
-    if (parentTool) return this.toSub(parentTool, f => f.assistant(m));
+    if (parentTool) {
+      const s = this.subs.get(parentTool), model = m.message.model;
+      if (s && model && model !== '<synthetic>' && s.ev.model !== model) this.update(parentTool, { model } as Partial<SubEvent>);
+      return this.toSub(parentTool, f => f.assistant(m));
+    }
     const msgId = m.message.id ?? m.uuid ?? 'm' + this.now();
     const content = Array.isArray(m.message.content) ? (m.message.content as Block[]) : [];
     if (m.isApiErrorMessage || m.error) {
@@ -320,9 +324,11 @@ export class ClaudeFold {
       this.subs.set(id, { ev, started: this.now(), fold: new ClaudeFold((se, rep) => this.subEvent(id, se, rep), this.now, subPromptId(id)) });
       e = ev;
     } else {
-      e = { t: 'tool', id, name: toolName(name), arg: toolArg(name, input), status: 'running', kind: stepKind(name) };
+      e = { t: 'tool', id, name: toolName(name), arg: toolArg(name, input), status: 'running', kind: stepKind(name), at };
       const desc = name === 'Bash' && typeof input.description === 'string' ? input.description.trim() : '';
-      if (name === 'Bash') Object.assign(e, { at, ...(desc ? { desc } : {}) });
+      if (desc) e.desc = desc;
+      const params = name === 'Bash' ? undefined : paramsOf(input);
+      if (params) e.params = params;
     }
     this.tools.set(id, e);
     this.put(e, uuid);
@@ -349,11 +355,12 @@ export class ClaudeFold {
     const bg = (extra as { backgroundTaskId?: string } | undefined)?.backgroundTaskId;
     if (bg && !isError) { this.update(id, { status: 'running', bg } as Partial<ToolEvent>); return; }
     let text = resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
-    if (e.kind !== 'command' || e.at == null) { this.update(id, { status, out: clip(text) }); return; }
+    const ms = e.at != null ? { ms: Math.max(0, at - e.at) } : {};
+    if (e.kind !== 'command') { this.update(id, { status, out: clip(text), ...ms } as Partial<ToolEvent>); return; }
     // a command: how long it ran, and the exit code a failed one leads its output with ("Exit code 1")
     const code = isError ? /^Exit code (\d+)\n?/.exec(text) : null;
     if (code) text = text.slice(code[0].length);
-    this.update(id, { status, out: clip(text), ms: Math.max(0, at - e.at), ...(code ? { exit: +code[1] } : {}) } as Partial<ToolEvent>);
+    this.update(id, { status, out: clip(text), ...ms, ...(code ? { exit: +code[1] } : {}) } as Partial<ToolEvent>);
   }
 
   private toSub(toolId: string, f: (fold: ClaudeFold) => void) {

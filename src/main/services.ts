@@ -302,7 +302,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
       sub: async (id, sub) => {
         const t = threads.get(id);
-        return harnesses.subHistory ? harnesses.subHistory(t, M(t.machine), sub) : [];
+        return harnesses.subHistory ? harnesses.subHistory(t, M(t.machine), sub) : { events: [] };
       },
       move: async (id, machine, dir) => {
         const t = threads.get(id), from = M(t.machine), to = M(machine);

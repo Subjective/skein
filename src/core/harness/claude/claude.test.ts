@@ -100,6 +100,21 @@ describe('Claude history', () => {
     expect(b2).toMatchObject({ arg: 'ls', status: 'done', ms: 200, out: 'a.ts' });
     expect(b2).not.toHaveProperty('desc');
   });
+  it("gives any other tool its input for its box, how long it took, and what it found when that isn't text (ToolSearch)", () => {
+    const { events } = parseClaudeTranscript([
+      user('u1', null, 'Find it'),
+      asst('a1', 'u1', 'm1', { type: 'tool_use', id: 't1', name: 'ToolSearch', input: { query: 'select:TodoWrite', max_results: 1 } }, '2026-11-20T10:00:01Z'),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'tool_reference', tool_name: 'TodoWrite' }] }], {}, '2026-11-20T10:00:01.3Z'),
+    ].join('\n'));
+    expect(events.find(e => e.t === 'tool')).toMatchObject({ params: [['query', 'select:TodoWrite'], ['max_results', '1']], out: 'TodoWrite', ms: 300, status: 'done' });
+  });
+  it("reads a subagent's model from its transcript", () => {
+    const h = parseClaudeTranscript([
+      user('u1', null, 'Look around', { isSidechain: true }),
+      J({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', isSidechain: true, timestamp: '2026-11-20T10:00:05Z', message: { id: 'm1', role: 'assistant', model: 'claude-haiku-4-5-20251001', content: [{ type: 'text', text: 'Found it.' }] } }),
+    ].join('\n'), 'tuA');
+    expect(h.model).toBe('claude-haiku-4-5-20251001');
+  });
   it('hides harness-injected user text', () => {
     expect(userText('<system-reminder>x</system-reminder>')).toBeNull();
     expect(userText('<local-command-stdout>hi</local-command-stdout>')).toBeNull();
@@ -760,9 +775,9 @@ describe('Claude subagents', () => {
     process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
     try {
       const local = { id: 'local', name: 'This computer' } as Machine;
-      expect((await claudeSubHistory(local, 'sess', 'tuA', 'a08')).map(e => e.id)).toEqual(['p-tuA', 'tuB', 'sm2:0']);
-      expect((await claudeSubHistory(local, 'sess', 'tuA')).map(e => e.id)).toEqual(['p-tuA', 'tuB', 'sm2:0']);
-      expect(await claudeSubHistory(local, 'sess', 'tuNone')).toEqual([]);
+      expect((await claudeSubHistory(local, 'sess', 'tuA', 'a08')).events.map(e => e.id)).toEqual(['p-tuA', 'tuB', 'sm2:0']);
+      expect((await claudeSubHistory(local, 'sess', 'tuA')).events.map(e => e.id)).toEqual(['p-tuA', 'tuB', 'sm2:0']);
+      expect(await claudeSubHistory(local, 'sess', 'tuNone')).toEqual({ events: [] });
     } finally {
       for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
       rmSync(home, { recursive: true, force: true });

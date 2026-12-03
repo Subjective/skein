@@ -80,10 +80,16 @@ await test('open: a row each with its last line and time; an ended one says so; 
   assert.match(await rows(p).nth(0).locator('.bgmeta').innerText(), /^4m \d+s$/);
   assert.equal(await rows(p).nth(3).getAttribute('class').then(c => c.includes('done')), true);
   assert.equal(await rows(p).nth(3).locator('.bgmeta').innerText(), '1m 12s');
-  const act = rows(p).nth(0).locator('.bgact');
+  // its kind on the left whatever its state; on the right a spinner while it runs, a tick once it ended well
+  assert.equal(await rows(p).nth(3).locator('.bgic svg.i-terminal').count(), 1);
+  assert.equal(await rows(p).nth(0).locator('.bgend .spin').count(), 1);
+  assert.equal(await rows(p).nth(3).locator('.bgend svg.i-check').count(), 1);
+  // which its actions take the place of on hover
+  const act = rows(p).nth(0).locator('.bgact'), end = rows(p).nth(0).locator('.bgend');
   assert.equal(await act.evaluate(el => getComputedStyle(el).opacity), '0');
   await rows(p).nth(0).hover(); await settle(p, 200);
   assert.equal(await act.evaluate(el => getComputedStyle(el).opacity), '1');
+  assert.equal(await end.evaluate(el => getComputedStyle(el).opacity), '0');
   assert.ok(await rows(p).nth(0).getByRole('button', { name: /^Output/ }).isVisible());
   assert.ok(await rows(p).nth(3).getByRole('button', { name: /^Dismiss/ }).count());
   assert.ok(await rows(p).nth(2).getByRole('button', { name: /^Open/ }).count());
@@ -121,13 +127,13 @@ await test('Output opens the end of what it printed over the composer; esc close
   assert.equal(await pop.count(), 0);
 });
 
-await test('a background command in the transcript is tagged, runs while its process does, and opens like any command', async p => {
+await test('a background command in the transcript is a plain step that runs while its process does, and opens like any command', async p => {
   await openChat(p);
   // the finished turn is shut under "Worked for": open it and its runs
   await p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .reply')].pop().querySelectorAll('details.turn, details.run').forEach(d => { d.open = true; }));
   const dev = p.locator('.pane.focus .keep.on details.cx', { has: p.locator(':scope > summary', { hasText: 'Start the dev server' }) }).first();
   await dev.waitFor();
-  assert.ok(await dev.locator(':scope > summary .bgtag').isVisible());
+  assert.equal(await p.locator('.pane.focus .keep.on .bgtag').count(), 0, 'no background tag: the tray shows it');
   assert.equal(await dev.locator(':scope > summary .spin').count(), 1);
   // open, the box has the command and what the process has printed so far, and how long it has run
   await dev.locator(':scope > summary').click(); await p.waitForTimeout(350);   // the box unfolds
@@ -136,7 +142,6 @@ await test('a background command in the transcript is tagged, runs while its pro
   assert.match(await dev.locator('.cx-end').innerText(), /^4m \d+s$/);
   const build = p.locator('.pane.focus .keep.on details.cx', { has: p.locator(':scope > summary code', { hasText: /^pnpm build$/ }) }).first();
   assert.equal(await build.locator(':scope > summary .spin').count(), 0);
-  assert.ok(await build.locator(':scope > summary .bgtag').isVisible());
   await build.locator(':scope > summary').click(); await p.waitForTimeout(350);
   await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on details.cx .cx-out')].some(o => o.textContent.includes('built in 4.12s')));
   assert.equal((await build.locator('.cx-end').innerText()).trim(), '1m 12s');

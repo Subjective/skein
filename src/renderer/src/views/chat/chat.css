@@ -86,6 +86,15 @@
 .ec-file code.flink::after { content: ''; position: absolute; inset: 0; }   /* the whole row opens the file */
 .ec-dir { color: var(--fg-3); }
 .ec-file .nums { flex: none; }
+/* the subagents a turn ran, under the files it edited: a row each (type, task, time) that opens its popup */
+.edited.subs .ec-file { gap: 8px; width: 100%; text-align: left; font: inherit; color: var(--fg-2); }
+.edited.subs .ec-file > svg.i { width: 14px; height: 14px; flex: none; color: var(--fg-3); }
+.edited.subs .ec-file > .spin { margin-inline: 1.5px; }
+.edited.subs .ec-file .v { flex: none; color: var(--fg); }
+.edited.subs .ec-file .at { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); }
+.edited.subs .ec-t { flex: none; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.edited.subs .ec-t.c-del { color: var(--red); }
+.edited + .edited { margin-top: 8px; }
 .ec-more { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--line); color: var(--fg-2); font-size: 13px; text-align: left; transition: color var(--ease); }
 .ec-more:hover { color: var(--fg); }
 .ec-more.rowcur { background: var(--active); box-shadow: none; border-radius: 0; color: var(--fg); }
@@ -139,6 +148,8 @@ body.scrubbing, body.scrubbing * { cursor: ns-resize !important; user-select: no
 .cx-cmd.shut > .cx-more { position: absolute; left: 12px; bottom: 4px; margin: 0; }   /* on the fade: the box keeps its height */
 .cx-cmd.shut > code { cursor: pointer; }
 .cx-ob { position: relative; border-top: 1px solid var(--line); }
+.cx-box > .cx-ob:first-child { border-top: 0; }   /* a tool with no input to show: its output alone */
+.cx-k { color: var(--fg-3); }   /* an argument's name, before its value */
 .cx-out { margin: 0; padding: 8px 12px; max-height: calc(1.6em * 10 + 16px); overflow: auto; color: var(--fg-3); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .cx-box > :nth-last-child(2) { padding-bottom: 24px; }   /* room for how it ended, under the last part */
 .cx-box > .cx-ob:nth-last-child(2) { padding-bottom: 0; }

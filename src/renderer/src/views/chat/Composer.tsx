@@ -58,6 +58,8 @@ export interface ComposerProps {
   showContext?: boolean;
   /** Hide the pickers (subagents run with their thread's settings). */
   bare?: boolean;
+  /** A bare composer's model, shown read-only: the subagent's own. */
+  model?: string;
   autoFocus?: boolean;
   startMode?: 'INSERT' | 'NORMAL';
   className?: string;
@@ -420,6 +422,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <IconButton icon="plus" label="Attach image · or paste one" onMouseDown={e => e.preventDefault()} onClick={() => file.current?.click()} />
         {!p.bare && <Chip icon={permRow(h, th.perm)?.icon ?? 'shield'} className={cx(permRow(h, th.perm)?.warn && 'warn')} lbl="lbl" label={permLabel(h, th.perm)} title="Permissions" onClick={e => pickPerm(e.currentTarget.getBoundingClientRect())} />}
         <span className="sp" />
+        {p.bare && p.model && <SubModel thread={th} model={p.model} />}
         {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
           onClick={e => pickModel(e.currentTarget.getBoundingClientRect())} />}
         {p.showContext && ctx != null && (
@@ -617,3 +620,32 @@ export function clipImages(dt: DataTransfer | null): File[] {
   return out;
 }
 
+
+/** A model the harness named by its full id ('claude-haiku-4-5-20251001'): the picker's name for it, else one made
+ *  from the id ('Haiku 4.5'). */
+const fullModelName = (h: ThreadMeta['harness'], id: string, machine: string) => {
+  const bare = id.replace(/-\d{8}$/, ''), label = modelLabel(h, bare, machine);
+  const m = label === bare ? /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(bare) : null;
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}` : label;
+};
+
+/** The model a subagent runs on: its composer's chip, read-only (it runs with what its harness gave it). */
+const SubModel = ({ thread, model }: { thread: ThreadMeta; model: string }) => (
+  <Chip icon={thread.harness} raw className="ro" tabIndex={-1} aria-disabled title="The model this subagent runs on" label={<span>{fullModelName(thread.harness, model, thread.machine)}</span>} />
+);
+
+/** The composer of a subagent its harness takes no messages for: the same box, locked, saying so. Nothing in it
+ *  takes the focus or a selection; its model still shows. */
+export function LockedComposer({ thread, model, text }: { thread: ThreadMeta; model?: string; text: string }) {
+  return (
+    <div className="comp locked" aria-disabled title={text}>
+      <div className="taw"><div className="cf-text ph">{text}</div></div>
+      <div className="cf">
+        <IconButton icon="plus" label="Attach image" disabled tabIndex={-1} />
+        <span className="sp" />
+        {model && <SubModel thread={thread} model={model} />}
+        <SendButton disabled tabIndex={-1} />
+      </div>
+    </div>
+  );
+}

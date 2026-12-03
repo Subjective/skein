@@ -15,7 +15,7 @@ import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
 import { openPalette } from '../../shell/overlays';
-import { clipImages, Composer, type ComposerHandle } from './Composer';
+import { clipImages, Composer, type ComposerHandle, LockedComposer } from './Composer';
 import { onText, Reader, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
@@ -36,7 +36,7 @@ import './chat.css';
 const NOVIM_IDLE = new Set(['enter', 'up', 'left', 'right', 'space', 'esc']);
 
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
-setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? e.name : 'Subagent'; });
+setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: e.name, task: e.task } : { name: 'Subagent' }; });
 
 export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
   useApp(); useChat(); startChat();
@@ -51,7 +51,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const sub = t.kind === 'sub' ? lg.events.find((e): e is Sub => e.t === 'sub' && e.id === t.sub) : undefined;
   const subTurns = useSubTurns(th, sub);
   const events = t.kind === 'sub' ? subTurns.events : lg.events;
-  // a subagent the harness takes no messages for gets a grayed-out composer that says so
+  // a subagent the harness takes no messages for gets a locked composer that says so (its model still shows)
   const locked = t.kind === 'sub' && !sub?.followUps;
   const key = t.kind === 'sub' ? `${th.id}:${t.sub}` : th.id;   // a thread's draft follows the thread, whichever tab shows it
   const tc = tabChat(key);
@@ -588,7 +588,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     <div className={cx('chat', (th.side || t.kind === 'sub') && 'side')} onFocus={onFocusIn}>
       <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={e => { downAt.current = { x: e.clientX, y: e.clientY }; }} onMouseUp={onMouseUp} onClick={onLinkClick}>
         <div className="col" data-read ref={read}>
-          {t.kind === 'sub' && sub && <div className="sub-h"><Icon name="agent" /><span>{sub.task}</span></div>}
           {th.side && parent && (
             <button type="button" className="sc-anchor" title="Open the thread at this message" onClick={() => A.openThread(parent.id)}>
               <Icon name="branch" /><span>{anchorText ? anchorText.replace(/[`*]/g, '') : parent.title}</span>
@@ -614,7 +613,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
               : <><Button small onClick={() => A.setView(t, 'term')}>Show terminal</Button>
                 <Button small variant="primary" title="Continue here. The terminal picks up what you send when you open it again" onClick={takeBack}>Take back</Button></>}
           </div>
-        ) : locked ? null : (
+        ) : locked ? (
+          <LockedComposer thread={th} model={subTurns.model} text={`${harnessName(th.harness)} subagents can't take follow-ups`} />
+        ) : (
           <>
           {!!tasks.length && <BgTray tabId={t.id} thread={th.id} tasks={tasks} open={bgOpen} onOpen={setBgOpen} cursor={focused ? bcur : null} onCursor={setBcur}
             onLeaveDown={() => { setBcur(null); if (!toQueue(0)) composer.current?.focus(false); }}
@@ -627,7 +628,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub?.name || 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
-            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
+            showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} model={t.kind === 'sub' ? subTurns.model : undefined} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
             onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
           </>
@@ -640,18 +641,18 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
 
 /** A subagent's turns: what the harness keeps of it (read when its popup opens, and again every few seconds while
  *  it runs, since a session driven from a terminal streams nothing here), with what streamed in live on top. */
-function useSubTurns(th: ThreadMeta, sub: Sub | undefined): { events: ThreadEvent[]; loaded: boolean } {
-  const [kept, setKept] = useState<ThreadEvent[] | null>(null);
+function useSubTurns(th: ThreadMeta, sub: Sub | undefined): { events: ThreadEvent[]; loaded: boolean; model?: string } {
+  const [kept, setKept] = useState<ThreadEvent[] | null>(null), [model, setModel] = useState<string>();
   const id = sub?.id, agent = sub?.agent, running = sub?.status === 'running';
   useEffect(() => {
     if (!id) return;
     let live = true;
-    const read = () => api.threads.sub(th.id, { id, ...(agent ? { agent } : {}) }).then(es => { if (live) setKept(es); }, () => { if (live) setKept(k => k ?? []); });
+    const read = () => api.threads.sub(th.id, { id, ...(agent ? { agent } : {}) }).then(h => { if (live) { setKept(h.events); if (h.model) setModel(h.model); } }, () => { if (live) setKept(k => k ?? []); });
     void read();
     const timer = running ? setInterval(read, 2500) : undefined;
     return () => { live = false; if (timer) clearInterval(timer); };
   }, [th.id, id, agent, running]);
-  return useMemo(() => ({ events: mergeTurns(kept ?? [], sub?.events ?? []), loaded: kept !== null || !!sub?.events?.length }), [kept, sub?.events]);
+  return useMemo(() => ({ events: mergeTurns(kept ?? [], sub?.events ?? []), loaded: kept !== null || !!sub?.events?.length, model: sub?.model ?? model }), [kept, sub?.events, sub?.model, model]);
 }
 
 /** The kept turns, with each live event in its place (or after them, when it is newer than the record). */

@@ -123,12 +123,14 @@ export type ThreadEvent =
   | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind;
       /** a command's summary, as its harness wrote it (Claude Code's `description`, Antigravity's `toolSummary`) */ desc?: string;
       /** a command's start (epoch ms), how long it ran, and its exit code, where the harness says */ at?: number; ms?: number; exit?: number;
-      /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string }
+      /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string;
+      /** the call's input, one [name, value] per argument, for the tool box (not for commands: `arg` is the command) */ params?: [string, string][] }
   | { t: 'edit'; id: string; path: string; add: number; del: number; diff?: string; status: 'running' | 'done' | 'failed' }
   | { t: 'todo'; id: string; items: { text: string; done: boolean }[] }
   /** A subagent. `events`: its turns as they stream in (the full record comes from api.threads.sub). `agent`: the
-   *  harness's own id for it (Claude Code's agentId, Codex's thread id). `followUps`: the harness takes messages to it. */
-  | { t: 'sub'; id: string; name: string; task: string; status: 'running' | 'done' | 'failed'; dur?: string; events?: ThreadEvent[]; agent?: string; followUps?: boolean }
+   *  harness's own id for it (Claude Code's agentId, Codex's thread id). `followUps`: the harness takes messages to it.
+   *  `model`: the model it runs on, where the harness says. */
+  | { t: 'sub'; id: string; name: string; task: string; status: 'running' | 'done' | 'failed'; dur?: string; events?: ThreadEvent[]; agent?: string; followUps?: boolean; model?: string }
   | { t: 'image'; id: string; src: string; cap?: string }
   | { t: 'approval'; id: string; request: ApprovalRequest }
   | { t: 'error'; id: string; kind: 'crash' | 'rate' | 'auth' | 'missing' | 'other'; text: string }
@@ -141,6 +143,9 @@ export type ThreadEvent =
    *  Code (or Codex) starts a turn of its own when a background subagent or command ends, and the reply's time runs
    *  from the first one's start to the last one's end (see workedMs). */
   | { t: 'worked'; id: string; ms: number; end?: number };
+
+/** A subagent's turns as its harness keeps them, and the model it ran on where that record says. */
+export interface SubHistory { events: ThreadEvent[]; model?: string }
 
 export interface ApprovalRequest {
   requestId: string;

@@ -75,7 +75,7 @@ describe.skipIf(!process.env.SKEIN_REAL_AGY)('real Antigravity', () => {
     expect(sub!.agent).toBeTruthy();
     // the parent shows none of the subagent's calls
     expect(h.view().some(e => e.t === 'tool' && e.kind === 'command')).toBe(false);
-    const turns = await hs.subHistory!(h.thread('t2'), m, { id: sub!.id, agent: sub!.agent });
+    const turns = (await hs.subHistory!(h.thread('t2'), m, { id: sub!.id, agent: sub!.agent })).events;
     expect(turns.some(e => e.t === 'tool' && e.kind === 'command')).toBe(true);
   }, 600_000);
 });

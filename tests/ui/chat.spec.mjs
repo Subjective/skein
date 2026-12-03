@@ -666,12 +666,18 @@ await test('mirror: holding j past the end of the reader never moves the sidebar
   assert.equal(steps, 3, 'a hold that starts on the sidebar cursor keeps moving it');
 });
 
-await test('subagent: a row opens its popup in INSERT, ready to message it', async p => {
+await test('subagent: a step in its run, opening its popup in INSERT, ready to message it', async p => {
   await openChat(p, 'Fix session-restore race');
-  await p.locator('.pane.focus .keep.on .ag', { hasText: 'Test runner' }).click();
+  const row = p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Test runner' });
+  assert.equal(await row.locator('.v').innerText(), 'Test runner');
+  assert.equal(await row.locator('.at').innerText(), 'Run the sessions suite and report failures');
+  assert.equal(await row.locator('.spin').count(), 1, 'a spinner while it runs');
+  assert.ok((await p.locator('.pane.focus .keep.on details.run > summary').last().innerText()).includes('Started 3 subagents'), 'counted in its run');
+  assert.equal(await p.locator('.pane.focus .keep.on .ag-list').count(), 0, 'no separate subagents card');
+  await row.click();
   const pop = p.locator('.peek.focus');
   await pop.waitFor();
-  assert.ok((await pop.locator('.tb').innerText()).includes('Test runner'));
+  assert.equal(await pop.locator('.tb .pt .th').innerText(), 'Run the sessions suite and report failures', 'its task beside its name');
   assert.equal(await pop.locator('.cm-content').getAttribute('placeholder'), 'Message Test runner');
   await settle(p);
   assert.equal(await mode(p), 'INSERT');
@@ -681,12 +687,16 @@ await test('subagent: a row opens its popup in INSERT, ready to message it', asy
   await pop.locator('.m-asst', { hasText: 'Nothing else failed' }).waitFor();
 });
 
-await test('subagent without follow-ups: its turns show, with no composer and no footer', async p => {
+await test('subagent without follow-ups: its turns show, under a locked composer that shows its model, and no footer', async p => {
   await openChat(p, 'Fix session-restore race');
-  await p.locator('.pane.focus .keep.on .ag', { hasText: 'Explore' }).click();
+  await p.locator('.pane.focus .keep.on .tool .ag', { hasText: 'Explore' }).click();
   const pop = p.locator('.peek.focus');
   await pop.locator('.m-asst', { hasText: 'Three callers' }).waitFor();
-  assert.equal(await pop.locator('.comp').count(), 0, 'no composer to type into');
+  assert.equal(await pop.locator('.comp.locked').count(), 1, 'the composer, locked');
+  assert.equal(await pop.locator('.comp.locked').innerText().then(t => t.includes("Claude Code subagents can't take follow-ups")), true);
+  assert.equal(await pop.locator('.comp.locked .chip').innerText(), 'Haiku 4.5', 'its model');
+  assert.equal(await pop.locator('.cm-content').count(), 0, 'nothing to type into');
+  assert.ok(await pop.locator('.comp.locked .send').isDisabled());
   assert.equal(await pop.locator('.under').count(), 0, 'no footer');
   await settle(p);
   assert.equal(await mode(p), 'NORMAL', 'the popup reads instead of typing');
@@ -703,7 +713,7 @@ await test('/subagents lists them; picking opens the popup', async p => {
   await composer(p).press('Enter');
   await p.locator('.menu .mi', { hasText: 'Explore' }).waitFor();
   await p.keyboard.press('Enter');
-  await p.locator('.peek.focus .sub-h').waitFor();
+  await p.locator('.peek.focus .tb .th').waitFor();
 });
 
 await test('side chat: no footer; Add to Chat quotes into the thread, Add to Side Chat into this side chat', async p => {

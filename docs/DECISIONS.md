@@ -241,8 +241,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Pane menu** (the chevron at a tab bar's right): only the active tab's thread, within this workspace: its
   side chats and subagents, then its open tabs (plus Changes / Files / Browser / Shell when not open), then pane
   actions. Other threads' tabs are left to ctrl-k.
-- **Side chat and subagent popups** (owner, 2026-11-27): no footer. The duration is in the turn's "Worked for" fold,
-  and a subagent that takes no follow-ups (Claude Code) has no composer. In a side chat the selection bar's Add to
+- **Side chat and subagent popups** (owner, 2026-11-27): no footer. The duration is in the turn's "Worked for" fold.
+  A subagent popup's header has its task beside its type; its composer shows its model, and is locked where it takes
+  no follow-ups (Claude Code; owner, 2026-12-03, like Cursor). In a side chat the selection bar's Add to
   Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
   Add to Chat goes to its thread.
 - **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
@@ -308,13 +309,19 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   the composer's top edge, like the queue (Codex's desktop app keeps it in its thread summary panel; Skein has none).
   Shut, one line ("2 background processes running" and their commands); open, a row each with the last line it
   printed (Codex's /ps), how long it has run or how it ended, and Output / Stop (Dismiss once ended). Output is a
-  popup over the composer that follows the end. The transcript row is tagged "background" and runs as long as the
-  process. Claude Code: background shells, subagents and monitors from the SDK's task_* messages and
+  popup over the composer that follows the end. A row's kind icon stays on the left; on the right a spinner while it
+  runs and a green tick once it ended well, swapped for its actions on hover or the cursor. The transcript row has no
+  background mark (owner, 2026-12-03: the tray says it) and spins as long as the process runs. Claude Code: background shells, subagents and monitors from the SDK's task_* messages and
   background_tasks_changed, `stopTask`, `getTaskOutput`; Skein declares `perTaskStopAffordance` so Stop ends the
   turn without killing them, and shows the turn Claude Code starts by itself when one ends. Codex: a unified-exec
   command still running when its turn ends, stopped with `thread/backgroundTerminals/terminate`, its output from
   the item's deltas. Ended rows stay until dismissed or your next message; nothing survives the harness process or
   a restart. agy has no such thing.
+- **Subagents and tool boxes** (owner, 2026-12-03): a subagent is a step in its run like any other (counted in its
+  label, "started 2 subagents"): its type, its task and time, the popout icon on hover; it opens its popup. A finished
+  turn lists them in a "Ran N subagents" card under Edited files. Every tool whose harness gives output opens to the
+  command's box: its input on top (a line per argument), its output, and how long it took bottom right; a tool with
+  none stays a plain row. No ticks or crosses on rows; a failure is red words ("Failed · 0.1s").
 - **Shell commands in the chat** (owner, 2026-12-01): a command's row reads as its harness's summary of it (Claude
   Code's Bash `description`, Antigravity's `toolSummary`), or as Ran and the command when there is none (Codex).
   Opening it, also while it runs (it never opens by itself), shows a box: the whole command (highlighted, wrapped,

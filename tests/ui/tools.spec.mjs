@@ -1177,12 +1177,12 @@ await test('popups: every kind pops out and docks back with its state and the ke
   await settle(p, 450);
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
-  await p.locator('.pane.focus .ag', { hasText: 'Test runner' }).click();
+  await p.locator('.pane.focus .tool .ag', { hasText: 'Test runner' }).click();
   await p.locator('.peek.focus .cm-content').waitFor();
   await p.locator('.peek.focus .cm-content').fill('sub draft');
   await keys(p, 'Control+Space d');
-  await p.locator('.pane.focus .sub-h').waitFor();
-  await roundTrip(p, 'subagent', '.sub-h', draftKept('.comp .cm-content', 'sub draft'));
+  await p.locator('.pane.focus .tab .th', { hasText: 'Run the sessions suite' }).waitFor();
+  await roundTrip(p, 'subagent', '.th:has-text("Run the sessions suite")', draftKept('.comp .cm-content', 'sub draft'));
   await p.locator('#side').getByText(THREAD, { exact: true }).first().click();
   await settle(p, 450);
   await p.locator('.pane.focus .sc-link', { hasText: 'Why not a mutex here?' }).first().click();

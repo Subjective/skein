@@ -88,10 +88,10 @@ function Fold({ f, k, def, className, src, head, children }: { f: Folds; k: stri
   );
 }
 
-function Row({ icon, verb, arg, meta, body, open = false, src, status, f, k }: { icon: IconName; verb: string; arg?: ReactNode; meta?: ReactNode; body?: ReactNode; open?: boolean; src: string; status: 'running' | 'done' | 'failed'; f: Folds; k: string }) {
+function Row({ icon, verb, arg, meta, body, box, open = false, src, status, f, k }: { icon: IconName; verb: string; arg?: ReactNode; meta?: ReactNode; body?: ReactNode; box?: boolean; open?: boolean; src: string; status: 'running' | 'done' | 'failed'; f: Folds; k: string }) {
   const head = <>{status === 'running' ? <Spinner /> : <Icon name={icon} />}<span className="v">{verb}</span>{arg}{meta != null && <span className={cx('meta', status === 'failed' && 'c-del')}>{meta}</span>}</>;
   if (!body) return <div className="tool" data-src={src}><div className="sum">{head}</div></div>;
-  return <Fold f={f} k={k} def={open} src={src} head={head}>{body}</Fold>;
+  return <Fold f={f} k={k} def={open} className={box ? 'cx' : undefined} src={src} head={head}>{body}</Fold>;
 }
 
 function Approval({ e, thread, count }: { e: Ev<'approval'>; thread: ThreadMeta; count: number }) {
@@ -131,16 +131,17 @@ function Live() {
   return <div className="live" role="status"><span className="shine">Thinking</span></div>;
 }
 
-type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'>;
+type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'> | Ev<'sub'>;
 /** A step's state. A background command whose process is gone (the harness stopped, the app restarted) without a
  *  word of how it ended isn't running any more. */
 const stepStatus = (e: Step, th: ThreadMeta): 'running' | 'done' | 'failed' =>
   e.t === 'thinking' ? 'done' : e.t === 'tool' && e.bg && e.status === 'running' && th.tasks?.find(x => x.id === e.bg)?.status !== 'running' ? 'done' : e.status;
-const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit';
+const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit' || e.t === 'sub';
 
-/** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
+/** One step: a thought, a tool call, an edit or a subagent. An edit's diff starts open only in Detailed. */
 function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   const src = `${c.src}:${e.id}`, k = e.id;
+  if (e.t === 'sub') return <SubRow e={e} c={c} src={src} />;
   // trimmed: Claude's thinking ends in blank lines, which pre-wrap would show as an empty line under the text
   if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text.trim()}</div>} />;
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
@@ -149,10 +150,41 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   // a command, in the foreground or the background
   if (kind === 'command' && e.arg && e.name !== 'BashOutput' && e.name !== 'KillShell') return <Command e={e} c={c} f={f} src={src} />;
   const file = kind === 'read' && !!e.arg;   // a read names a file: its path opens it
-  // started in the background: tagged, and running for as long as it does (Background processes over the composer)
-  const meta = e.bg ? <><span className="bgtag" title="Runs in the background">background</span>{e.meta && <> {e.meta}</>}</> : e.meta;
-  if (e.bg && e.desc) return <Row src={src} f={f} k={k} icon={icon} verb={e.desc} status={stepStatus(e, c.thread)} meta={meta} />;
-  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={stepStatus(e, c.thread)} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined} meta={meta} body={e.out ? <pre className="out">{e.out}</pre> : undefined} />;
+  // started in the background: running for as long as it does (Background processes over the composer lists it)
+  const st = stepStatus(e, c.thread);
+  if (e.bg && e.desc) return <Row src={src} f={f} k={k} icon={icon} verb={e.desc} status={st} meta={e.meta} />;
+  return <Row src={src} f={f} k={k} icon={icon} verb={verb} status={st} arg={file ? <code className="flink" data-p={e.arg} title={`Open ${e.arg} · g f`}>{e.arg}</code> : e.arg ? <code>{e.arg}</code> : undefined}
+    meta={e.meta} box body={e.out != null && e.out !== '' ? <ToolBox e={e} failed={st === 'failed'} /> : undefined} />;
+}
+
+/** A subagent: its type, its task and how long it ran. It opens its own transcript (a popup), not a fold. */
+function SubRow({ e, c, src }: { e: Ev<'sub'>; c: TranscriptCtx; src: string }) {
+  return (
+    <div className="tool" data-src={src}>
+      <button type="button" className="sum ag" title="Open its transcript" onClick={() => c.onOpenSub?.(e.id)}>
+        {e.status === 'running' ? <Spinner /> : <Icon name="agent" />}<span className="v">{e.name}</span><span className="at">{e.task}</span>
+        {e.status === 'failed' ? <span className="meta c-del">{['Failed', e.dur].filter(Boolean).join(' · ')}</span> : e.dur && <span className="meta">{e.dur}</span>}
+        <Icon name="popout" className="pop" />
+      </button>
+    </div>
+  );
+}
+
+/** A tool's box, as a command's: what it was given (a line per argument) on top, then what it gave back, and bottom
+ *  right how long it took and how it ended. */
+function ToolBox({ e, failed }: { e: Ev<'tool'>; failed: boolean }) {
+  const args = e.params?.length ? e.params : null, out = e.out ?? '';
+  const ended = failed ? ['Failed', e.ms != null ? took(e.ms) : ''].filter(Boolean).join(' · ') : null;
+  return (
+    <div className="cx-box" data-out={out}>
+      {args && <div className="cx-cmd">
+        <code className="cx-args">{args.map(([n, v], i) => <span key={i}><span className="cx-k">{n}</span> {v}{i < args.length - 1 ? '\n' : ''}</span>)}</code>
+        <IconButton small icon="copy" label="Copy input" keys="y" onClick={() => copyOf(args.map(([n, v]) => `${n}: ${v}`).join('\n'), 'input')} />
+      </div>}
+      <div className="cx-ob"><CmdOut text={out} live={false} /><IconButton small icon="copy" label="Copy output" keys="Y" onClick={() => copyOf(out, 'output')} /></div>
+      <div className={cx('cx-end', failed && 'c-del')}>{ended ? <span>{ended}</span> : <>{e.ms != null && <span>{took(e.ms)}</span>}<Icon name="check" /></>}</div>
+    </div>
+  );
 }
 
 /** A shell command in colour: each command's program, variables, strings, flags, and the operators between commands.
@@ -256,7 +288,6 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
   const head = <>
     {live ? <Spinner /> : <Icon name="terminal" />}
     {e.desc ? <span className="v cx-sum">{e.desc}</span> : <><span className="v">Ran</span><code>{e.arg}</code></>}
-    {e.bg && <span className="meta"><span className="bgtag" title="Runs in the background">background</span></span>}
     {failed && <span className="meta c-del cx-shut">{Number.isFinite(exit) ? `Exit ${exit}` : task?.status === 'stopped' ? 'Stopped' : 'Failed'}</span>}
   </>;
   return (
@@ -284,15 +315,16 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
 function summary(run: Step[]): { text: string; icon: IconName } {
-  const n = { edit: new Set<string>(), read: 0, search: 0, list: 0, command: 0, web: 0, tool: 0, think: 0 };
+  const n = { edit: new Set<string>(), sub: 0, read: 0, search: 0, list: 0, command: 0, web: 0, tool: 0, think: 0 };
   for (const e of run) {
     if (e.t === 'edit') n.edit.add(e.path);
+    else if (e.t === 'sub') n.sub++;
     else if (e.t === 'thinking') n.think++;
     else { const k = kindOf(e); if (k === 'mcp' || k === 'other') n.tool++; else n[k]++; }
   }
   const files = (x: number) => `${x} file${x > 1 ? 's' : ''}`, times = (x: number) => (x === 1 ? 'once' : x === 2 ? 'twice' : `${x} times`);
   const parts: [number, string, IconName][] = [
-    [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
+    [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'], [n.sub, `started ${n.sub === 1 ? 'a subagent' : n.sub + ' subagents'}`, 'agent'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
     [n.list, `listed ${n.list} folder${n.list > 1 ? 's' : ''}`, 'folder'], [n.command, `ran ${n.command === 1 ? 'a command' : n.command + ' commands'}`, 'terminal'],
     [n.web, `fetched ${n.web === 1 ? 'a page' : n.web + ' pages'}`, 'globe'], [n.tool, `used ${n.tool === 1 ? 'a tool' : n.tool + ' tools'}`, 'wrench'], [n.think, 'thought', 'brain'],
   ];
@@ -420,7 +452,7 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
         {!folded && <SideLinks at={e.id} c={c} />}
       </>;
     }
-    case 'thinking': case 'tool': case 'edit': return <StepRow e={e} c={c} f={f} />;
+    case 'thinking': case 'tool': case 'edit': case 'sub': return <StepRow e={e} c={c} f={f} />;
     case 'todo':
       return <div className="todo" data-src={src}>{e.items.map((it, i) => {
         const now = !it.done && e.items.findIndex(x => !x.done) === i;
@@ -444,22 +476,22 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
       : <div className="note-row" data-src={src} role="status"><Icon name={e.icon ?? 'layers'} /><span className={e.live ? 'shine' : undefined}>{e.text}</span></div>;
     case 'interrupted': return <div className="note-row" data-src={src}><Icon name="stop" /><span>Interrupted</span></div>;
     case 'worked': return null;   // the duration heads the turn's work: see Turn
-    case 'sub': return null;   // grouped: see Subagents
   }
 }
 
-/** Subagents a turn started: one row each, a click opens its transcript (in INSERT, to message it). */
+/** The subagents a finished turn ran, under its answer beside the files it edited: a row each (its type, task and
+ *  time) that opens its transcript. Inside the turn's work they are steps; this keeps them in reach once it folds. */
 function Subagents({ subs, c }: { subs: Ev<'sub'>[]; c: TranscriptCtx }) {
-  const run = subs.filter(g => g.status === 'running').length;
   return (
-    <details className="tool agents" open data-src={`${c.src}:${subs[0].id}:agents`}>
-      <summary><Icon name="agent" /><span className="v">Subagents</span><span className="meta">{run ? `${run} running · ` : ''}{subs.length - run} done</span><Icon name="chev" className="ch" /></summary>
-      <div className="ag-list">{subs.map(g => (
-        <button key={g.id} type="button" className="ag" onClick={() => c.onOpenSub?.(g.id)}>
-          {g.status === 'running' ? <Spinner /> : <Icon name={g.status === 'failed' ? 'alert' : 'check'} />}<b>{g.name}</b><span className="at">{g.task}</span>{g.dur && <span className="dim">{g.dur}</span>}
+    <div className="edited subs" data-src={`${c.src}:${subs[0].id}:subs`}>
+      <div className="ec-head"><Icon name="agent" /><span className="v">Ran {plural(subs.length, 'subagent')}</span></div>
+      {subs.map(g => (
+        <button key={g.id} type="button" className="ec-file ag" title="Open its transcript" onClick={() => c.onOpenSub?.(g.id)}>
+          {g.status === 'running' ? <Spinner /> : <Icon name="agent" />}<span className="v">{g.name}</span><span className="at">{g.task}</span>
+          {g.status === 'failed' ? <span className="ec-t c-del">{['Failed', g.dur].filter(Boolean).join(' · ')}</span> : g.dur && <span className="ec-t">{g.dur}</span>}
         </button>
-      ))}</div>
-    </details>
+      ))}
+    </div>
   );
 }
 
@@ -489,26 +521,14 @@ function Acts({ c, at, text, last, when }: { c: TranscriptCtx; at: string; text:
   );
 }
 
-/** A run of events as they come, with consecutive subagents as one block. */
+/** A run of events as they come. */
 function inOrder(list: ThreadEvent[], c: TranscriptCtx, f: Folds): ReactNode[] {
-  const out: ReactNode[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i];
-    if (e.t === 'sub') {
-      const run: Ev<'sub'>[] = [];
-      while (list[i]?.t === 'sub') run.push(list[i++] as Ev<'sub'>);
-      i--;
-      out.push(<Subagents key={run[0].id} subs={run} c={c} />);
-      continue;
-    }
-    out.push(<Event key={e.id} e={e} c={c} f={f} />);
-  }
-  return out;
+  return list.map(e => <Event key={e.id} e={e} c={c} f={f} />);
 }
 
 /** One reply. Its work (the agent's notes and steps) sits under "Worked for", a fold at the top; the notes after the
- *  last step are the answer, below it. What needs you or went wrong (requests, errors, subagents, the latest to-do
- *  list, images) stays out of the fold. While the turn runs, the fold is open with its newest run of steps open too;
+ *  last step are the answer, below it. What needs you or went wrong (requests, errors, the latest to-do list,
+ *  images) stays out of the fold. While the turn runs, the fold is open with its newest run of steps open too;
  *  a run folds when the agent writes its next note, and in Compact the whole turn folds when it ends. */
 /** Links to the side chats started from a note. A note in the turn's work shows them below the fold, so they stay in view when it is shut. */
 function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
@@ -523,7 +543,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
   let last = -1; evs.forEach((e, i) => { if (isStep(e)) last = i; });
   if (last < 0) return inOrder(evs, c, f);   // nothing but words: a plain answer
   const lastTodo = evs.filter(e => e.t === 'todo').pop();
-  const pinned = (e: ThreadEvent) => e.t === 'sub' || e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo;
+  const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo;
   const end = live ? evs.length : last + 1;
   const work = evs.slice(0, end).filter(e => !pinned(e) && e.t !== 'todo');
   const nodes: ReactNode[] = [];
@@ -536,7 +556,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
     nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (live && i === work.length - 1)} />);
   }
   const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact';
-  const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
+  const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit'), subs = work.filter((e): e is Ev<'sub'> => e.t === 'sub');
   return [
     <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
       : <span className="v">{worked ? `Worked for ${dur(worked)}` : 'Worked'}</span>}>
@@ -546,6 +566,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
     ...inOrder(evs.filter(pinned), c, f),
     ...inOrder(evs.slice(end).filter(e => !pinned(e)), c, f),
     ...(!live && edits.length ? [<Edited key="edited" edits={edits} c={c} since={since} until={until} />] : []),
+    ...(!live && subs.length ? [<Subagents key="subs" subs={subs} c={c} />] : []),
   ];
 }
 
