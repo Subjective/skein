@@ -3330,3 +3330,40 @@ await test('command: a running one stays shut, opens like any row, and its box s
   assert.equal(await row.locator('.cx-end .spin').count(), 1, 'a spinner where the tick will land, so the time won\'t move');
   await p.waitForFunction(was => [...document.querySelectorAll('.pane.focus .keep.on details.cx')].pop().querySelector('.cx-end').textContent.trim() !== was, t0, { timeout: 3000 });
 });
+
+await test('composer Markdown: inline marks draw rendered, their syntax shows where the cursor is, the text stays raw', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await composer(p).click();
+  const raw = 'run `npm ci` then **build** and *check* [docs](https://x.dev/a)';
+  await p.keyboard.type(raw);
+  const c = composer(p), txt = sel => c.locator(sel).first().innerText();
+  await keys(p, 'Escape 0');
+  assert.equal(await c.inputValue(), raw, 'the text is the Markdown as typed');
+  assert.equal(await txt('.md-code'), 'npm ci', 'inline code is a pill, its backticks hidden');
+  assert.equal(await txt('.md-strong'), 'build');
+  assert.equal(await txt('.md-em'), 'check');
+  assert.equal(await txt('.md-link'), 'docs');
+  assert.ok(!(await c.innerText()).includes('](https'), 'a link\'s address is hidden');
+  // the cursor on a span shows its marks, so Vim acts on the real text
+  await keys(p, 'f p');
+  assert.equal(await c.locator('.md-code').first().innerText(), '`npm ci`', 'its backticks show under the cursor');
+  assert.equal(await txt('.md-strong'), 'build', 'other spans stay rendered');
+  await keys(p, 'd i `');
+  assert.equal(await c.inputValue(), raw.replace('npm ci', ''), 'di` takes the code\'s text');
+  await keys(p, 'u');
+  // blurred, everything draws rendered
+  await p.locator('.pane.focus .keep.on .chat .col[data-read]').click();
+  await settle(p);
+  assert.equal(await c.locator('.md-dim').count(), 0, 'no marks show without the focus');
+  // a quote line: the bar, its > shown only on the cursor's line
+  await composer(p).click();
+  await p.keyboard.press(`${mod}+a`); await p.keyboard.press('Backspace');
+  await p.keyboard.type('> quoted');
+  await p.keyboard.press('Shift+Enter'); await p.keyboard.press('Shift+Enter');
+  await p.keyboard.type('plain');
+  assert.equal(await c.locator('.md-quote').count(), 1, 'a blank line ends the quote, as in Markdown');
+  assert.equal(await c.locator('.md-quote').innerText(), 'quoted', 'the > hides off its line');
+  await keys(p, 'Escape g g');
+  assert.equal(await c.locator('.md-quote').innerText(), '> quoted', 'and shows on it');
+  assert.equal(await c.inputValue(), '> quoted\n\nplain');
+});

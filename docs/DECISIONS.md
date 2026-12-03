@@ -36,6 +36,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   composer, the edit box included (`CodeField`). The dispatcher keeps priority; the editor reads every other key from
   the DOM event (a surface may answer `'native'`), so IME, keyboard layouts and Vim's own insert-mode keys work as
   CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
+  A composer draws inline Markdown (code, bold, italics, links) and quote lines rendered, Obsidian style (owner,
+  2026-12-03): a span's marks show while the cursor touches it (a quote's `>` on its line), so Vim acts on the text
+  as typed and the text sent is that Markdown. Headings, lists, fences and tables stay raw (`markdown` inlinePreview).
   `vimtext` / `VimField` remain for the small fields (menu search, dialogs).
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
