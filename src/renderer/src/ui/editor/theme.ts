@@ -65,6 +65,8 @@ export const skeinTheme = EditorView.theme({
   '.md-check': { display: 'inline-block', width: '13px', height: '13px', margin: '0 2px -2px 0', border: '1.5px solid var(--fg-4)', borderRadius: '4px', boxSizing: 'border-box', cursor: 'pointer', verticalAlign: 'baseline' },
   '.md-check.on': { background: 'var(--blue)', borderColor: 'var(--blue)', boxShadow: 'inset 0 0 0 2px var(--bg)' },
   '.md-quote': { marginLeft: '22px', borderLeft: '2px solid var(--line-2)', paddingLeft: '10px !important', color: 'var(--fg-2)' },
+  // a composer's quote line (inlinePreview): the bar at the text's edge, as in a sent message
+  '&.md-inline .md-quote': { marginLeft: '2px' },
   '.md-rule': { display: 'inline-block', width: '100%', borderTop: '1px solid var(--line)', verticalAlign: 'middle' },
   // code, and a table's source while the cursor is in it: a chat reply's code block (.cblk), its box on the text's
   // left edge and the code inset in it

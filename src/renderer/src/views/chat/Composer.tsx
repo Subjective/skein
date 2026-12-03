@@ -415,7 +415,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <CodeField ref={field} tabId={p.tabId} id={`${p.tabId}|${p.persist ?? 'edit'}`} className="cf-text" value={p.draft.text} onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
           autoFocus={p.autoFocus} onEnter={() => { if (open) return; if (ourCommand()) return; p.onSend(); }} onLeave={() => { setPop(null); p.onLeave?.(); }}
           onLeaveUp={() => p.onLeaveUp?.()} onLeaveDown={toControls} onKey={onKey} local={() => popOpen.current}
-          chips={{ re: TOK, lead: QI, hot: hot?.i ?? -1 }}
+          chips={{ re: TOK, lead: QI, hot: hot?.i ?? -1 }} markdown
           startMode={p.startMode} onPaste={e => { const fs = clipImages(e.clipboardData); if (fs.length) { e.preventDefault(); addFiles(fs); } }} />
       </div>
       <div className="cf" ref={cf}>

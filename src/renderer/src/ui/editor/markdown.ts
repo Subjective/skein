@@ -10,6 +10,7 @@ import { StateField, type EditorState, type Extension, type Range } from '@codem
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { fenceLabel } from '../../views/tools/highlight';
 import { copyCode } from '../copy';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownLang } from './lang';
 
 class Bullet extends WidgetType {
@@ -329,3 +330,72 @@ export function mdHeadings(state: EditorState): { pos: number; text: string }[] 
   }
   return out;
 }
+
+// ---------- a composer's light preview ----------
+// Inline marks only (inline code, bold, italic, strikethrough, links) and quote lines, drawn as a chat reply draws
+// them; headings, lists, fences and tables stay as typed, since prompts are short and those get in the way. A mark's
+// syntax shows while the cursor (or a selection) touches that span, not the whole line: a prompt is mostly one line,
+// and it would never read rendered. A quote's `>` shows while the cursor is on its line. Hidden marks are still the
+// text, so Vim's motions, the register and the text sent are the Markdown as typed.
+const INLINE = new Set(['Emphasis', 'StrongEmphasis', 'Strikethrough', 'InlineCode', 'Link']);
+const SKIP = /^(FencedCode|CodeBlock|HTMLBlock|Table|ATXHeading\d|SetextHeading\d|CommentBlock|ProcessingInstructionBlock)$/;
+
+function buildInline(view: EditorView, skip: () => RegExp | undefined): DecorationSet {
+  const st = view.state, doc = st.doc, out: Range<Decoration>[] = [];
+  const sel = view.hasFocus ? st.selection.ranges : [];
+  const touched = (from: number, to: number) => sel.some(r => r.from <= to && r.to >= from);
+  const lines = view.hasFocus ? cursorLines(st) : [];
+  // text that reads as one item (a quoted selection's chip) is left alone, and so is anything that crosses one
+  const re = skip(), chips: [number, number][] = [];
+  if (re) { const g = new RegExp(re.source, 'g'), t = doc.toString(); for (let m; (m = g.exec(t));) { chips.push([m.index, m.index + m[0].length]); if (!m[0].length) g.lastIndex++; } }
+  const inChip = (from: number, to: number) => chips.some(([a, z]) => from < z && to > a);
+  const hideOr = (from: number, to: number, show: boolean) => { if (from < to) out.push((show ? cls('md-dim') : hide).range(from, to)); };
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(st).iterate({
+      from, to,
+      enter: n => {
+        if (SKIP.test(n.name)) return false;
+        if (n.name === 'Blockquote') {
+          if (inChip(n.from, n.to)) return false;
+          for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) out.push(line('md-quote').range(doc.line(l).from));
+          return;
+        }
+        if (n.name === 'QuoteMark') {
+          const ln = doc.lineAt(n.from);
+          hideOr(n.from, Math.min(ln.to, n.to + (st.sliceDoc(n.to, n.to + 1) === ' ' ? 1 : 0)), lines.includes(ln.number));
+          return;
+        }
+        if (!INLINE.has(n.name)) return;
+        if (inChip(n.from, n.to)) return false;
+        const show = touched(n.from, n.to);
+        if (n.name === 'Link') {
+          const marks = n.node.getChildren('LinkMark');
+          if (marks.length < 2) return false;
+          const open = marks[0], close = marks[1];
+          if (close.from > open.to) out.push(cls('md-link').range(open.to, close.from));
+          hideOr(open.from, open.to, show);
+          hideOr(close.from, n.to, show);
+          return false;
+        }
+        out.push(cls(MARK[n.name]).range(n.from, n.to));
+        for (const k of ['EmphasisMark', 'StrikethroughMark', 'CodeMark']) for (const m of n.node.getChildren(k)) hideOr(m.from, m.to, show);
+        // marks nested inside (a bold word in italics, a link in bold) are their own spans
+      },
+    });
+  }
+  return Decoration.set(out, true);
+}
+
+/** The composer's light Markdown preview (see above). `chips` is the field's quoted-selection pattern, if any. */
+export const inlinePreview = (chips: () => RegExp | undefined = () => undefined): Extension => [
+  // no Markdown keymap: enter, shift-enter and backspace stay the field's own
+  markdown({ base: markdownLanguage, addKeymap: false }),
+  ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(v: EditorView) { this.decorations = buildInline(v, chips); }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = buildInline(u.view, chips);
+    }
+  }, { decorations: v => v.decorations }),
+  EditorView.editorAttributes.of({ class: 'md-inline' }),
+];
