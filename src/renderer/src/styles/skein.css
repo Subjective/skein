@@ -402,6 +402,10 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .sc-anchor { max-width: 100%; display: flex; align-items: center; gap: 7px; color: var(--fg-3); font-size: 12.500px; text-align: left; }
 .sc-anchor:hover { color: var(--fg); }
 .sc-anchor svg.i { width: 13px; height: 13px; }
+/* a fork: where its own messages begin, after the ones it carried over */
+.fork-line { justify-content: center; }
+.fork-line::before, .fork-line::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.fork-line span { flex: none; max-width: 70%; }
 .under .link { cursor: pointer; flex: none; }
 .under .link:hover { color: var(--fg); }
 .peek-scrim { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--scrim); }
