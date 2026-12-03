@@ -3306,7 +3306,7 @@ await test('command: Show more and Show less sit the same distance above the box
   const more = row.locator('.cx-more'); await more.waitFor(); await settle(p, 200);
   const gap = () => row.evaluate(d => {
     const r = s => d.querySelector(s).getBoundingClientRect(), t = r('.cx-more span'), end = r('.cx-end');
-    return { under: Math.round(r('.cx-cmd').bottom - r('.cx-more').bottom), level: Math.round((t.top + t.bottom) / 2 - (end.top + end.bottom) / 2) };
+    return { under: Math.round(r('.cx-cmd').bottom - r('.cx-more').bottom), level: Math.abs(Math.round((t.top + t.bottom) / 2 - (end.top + end.bottom) / 2)) };
   });
   const shut = await gap(); await more.click(); await settle(p, 150);
   assert.equal((await gap()).under, shut.under, 'with output');
