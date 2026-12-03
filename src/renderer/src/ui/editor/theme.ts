@@ -51,7 +51,7 @@ export const skeinTheme = EditorView.theme({
   '.md-h3': { fontSize: 'var(--prose-h3)', paddingTop: '.4em !important' },
   '.md-h4, .md-h5, .md-h6': { fontSize: '14px', paddingTop: '.3em !important' },
   '.md-blank': { lineHeight: '9px', fontSize: '9px' },
-  '.md-strong': { fontWeight: '600' },
+  '.md-strong': { fontWeight: 'var(--strong)' },
   '.md-em': { fontStyle: 'italic' },
   '.md-s, .md-s *': { textDecoration: 'line-through', color: 'var(--fg-3)' },
   // inline code and links as in a chat reply (.prose code, .prose a): the text's colour on a chip, the link colour
