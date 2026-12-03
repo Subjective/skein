@@ -2577,6 +2577,50 @@ await test('Markdown tables render as tables: alignment, formatting in cells, si
   assert.equal(await u.locator('.tbl').evaluate(e => getComputedStyle(e).overflowX), 'auto');
 });
 
+await test('Markdown tables: an empty first header cell keeps every column in place', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await composer(p).fill('|   | A | B |\n|---|---|---|\n| x | 1 | 2 |\n|  |  | 3 |\n\nend');
+  await composer(p).press('Enter');
+  const t = p.locator('.pane.focus .keep.on .m-user', { hasText: 'end' }).locator('table');
+  await t.waitFor();
+  assert.deepEqual(await t.locator('th').allInnerTexts(), ['', 'A', 'B']);
+  assert.deepEqual(await t.locator('tbody tr').first().locator('td').allInnerTexts(), ['x', '1', '2']);
+  assert.deepEqual(await t.locator('tbody tr').nth(1).locator('td').allInnerTexts(), ['', '', '3']);
+});
+
+await test('Markdown tables: wide ones keep prose columns readable, scroll sideways, and follow the reader cursor', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  const prose = 'Compacts the conversation when the context window is nearly full, keeping a summary.';
+  const row = n => `| \`key${n}\` | ${prose} | ${prose} | ${prose} | last${n} |`;
+  await composer(p).fill(`| Key | One | Two | Three | End |\n|---|---|---|---|---|\n${row(1)}\n${row(2)}\n\nwide end`);
+  await composer(p).press('Enter');
+  const u = p.locator('.pane.focus .keep.on .m-user', { hasText: 'wide end' }), box = u.locator('.tbl');
+  await box.waitFor();
+  const w = await u.locator('td.w').first().evaluate(e => e.getBoundingClientRect().width / parseFloat(getComputedStyle(e).fontSize));
+  assert.ok(w >= 14.9, `a prose column keeps its width (${w.toFixed(1)}em)`);
+  assert.equal(await u.locator('td').first().evaluate(e => e.classList.contains('w')), false, 'a short cell sets no width');
+  assert.ok(await box.evaluate(e => e.scrollWidth > e.clientWidth), 'the table scrolls sideways');
+  // the reader cursor walks right along the row: the box scrolls to keep it in sight, and back
+  const seen = () => p.evaluate(() => {
+    const h = [...(CSS.highlights.get('vcur') || [])][0], b = h?.startContainer.parentElement.closest('.tbl');
+    if (!b) return { text: null };
+    const r = h.getBoundingClientRect(), o = b.getBoundingClientRect();
+    return { left: b.scrollLeft, inside: r.left >= o.left - 1 && r.right <= o.right + 1, text: h.startContainer.data };
+  });
+  // into the reader, up into the table's last row (clicking your message would edit it), then along it with w and b
+  await composer(p).press('Escape');
+  for (let i = 0; i < 8 && !(await seen()).text; i++) await p.keyboard.press('k');
+  for (let i = 0; i < 80 && (await seen()).text !== 'last2'; i++) await p.keyboard.press('w');
+  await settle(p);
+  let s = await seen();
+  assert.equal(s.text, 'last2', 'w goes cell by cell to the last column');
+  assert.ok(s.left > 0 && s.inside, 'the box scrolled to show the cursor');
+  for (let i = 0; i < 80 && (await seen()).text !== 'key2'; i++) await p.keyboard.press('b');
+  await settle(p);
+  s = await seen();
+  assert.ok(s.left === 0 && s.inside, 'and back to the first column');
+});
+
 await test('new thread: after the model or permissions picker closes, the composer has the keys again in INSERT', async p => {
   const box = p.locator('.pane.focus .keep.on .comp .cm-content').first();
   await box.click();

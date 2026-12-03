@@ -61,6 +61,8 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
    messages again and span the whole conversation.
 9. **Some things are one unit.** A row in a thread (tool call, subagent, side-chat chip) and a quoted
    selection in a composer take the cursor as a whole: no sideways movement inside, deleted whole.
+   A table cell is a block of its own for `w` / `b` / `e`, and a box that scrolls sideways (a wide table, a long
+   code line) scrolls just enough to keep the reader's cursor in sight.
 10. **The mouse does what the keys do.** Click a field: INSERT at that spot. Click read-only text: the
     NORMAL cursor goes there. Double-click: the word, in VISUAL. Drag: VISUAL. Triple-click: V-LINE (in a chat
     reply, the paragraph in VISUAL; in a code block, the line clicked). In a composer or edit box a mouse

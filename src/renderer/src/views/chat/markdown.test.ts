@@ -81,6 +81,13 @@ describe('GFM blocks', () => {
     expect(html('<div>x</div>')).toContain('&lt;div&gt;x&lt;/div&gt;');
     expect(html('Owl.[^1]')).toBe('<p data-ml="0-0">Owl.[^1]</p>');
   });
+  it('keep each table cell in its column, empty ones too', () => {
+    const cells = (md: string) => [...html(md).matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(r => [...r[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map(c => c[1]));
+    expect(cells('|   | A | B |\n|---|---|---|\n| x | 1 | 2 |')).toEqual([['', 'A', 'B'], ['x', '1', '2']]);
+    expect(cells('| a | b | c |\n|--|--|--|\n| | | 3 |\n| 1 | |')).toEqual([['a', 'b', 'c'], ['', '', '3'], ['1', '', '']]);
+    expect(cells('a | b\n--|--\n | 2')).toEqual([['a', 'b'], ['2', '']]);
+    expect(cells('| a | b |\n|--|--|\n| `x \\| y` | z |')).toEqual([['a', 'b'], ['<code>x | y</code>', 'z']]);
+  });
   it('lead a link to a file with its icon, not a web link', () => {
     expect(html('[App.tsx](src/App.tsx#L5)')).toMatch(/<a class="clink f"[^>]*><svg class="fi"/);
     expect(html('[docs](https://a.io)')).toMatch(/<a class="clink" [^>]*>docs<\/a>/);

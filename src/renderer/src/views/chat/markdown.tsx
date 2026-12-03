@@ -51,6 +51,9 @@ function plain(s: string, key: number, links: boolean): ReactNode[] {
   return out;
 }
 
+/** A table cell longer than this (in source characters) is prose: it keeps a column wide enough to read (`.w`). */
+const PROSE = 40;
+
 const parser = base.configure([Table, TaskList, Strikethrough]);
 type SyntaxNode = ReturnType<typeof parser.parse>['topNode'];
 
@@ -66,6 +69,8 @@ const kids = (n: SyntaxNode) => { const out: SyntaxNode[] = []; for (let c = n.f
 class Draw {
   private starts = [0];
   private k = 0;
+  /** Drawing a table's cells: `\|` in code there is a pipe (GFM), escaped so it does not end the cell. */
+  private cell = false;
   constructor(private src: string) { for (let i = 0; i < src.length; i++) if (src[i] === '\n') this.starts.push(i + 1); }
   private line(pos: number) { let lo = 0, hi = this.starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.starts[m] <= pos) lo = m; else hi = m - 1; } return lo; }
   private ml(from: number, to: number) { return `${this.line(from)}-${this.line(Math.max(from, to - 1))}`; }
@@ -96,6 +101,7 @@ class Draw {
         case 'Strikethrough': out.push(<s key={this.k++}>{inner('StrikethroughMark')}</s>); break;
         case 'InlineCode': {
           let t = this.src.slice(m0?.name === 'CodeMark' ? m0.to : c.from, mN?.name === 'CodeMark' && mN !== m0 ? mN.from : c.to).replace(/\n/g, ' ');
+          if (this.cell) t = t.replace(/\\\|/g, '|');
           if (/^ .*[^ ].* $/.test(t)) t = t.slice(1, -1);
           out.push(isFile(t) ? <code key={this.k++} className="flink" data-p={t} title={`Open ${t} · g f`}>{t}</code> : <code key={this.k++}>{t}</code>);
           break;
@@ -177,18 +183,32 @@ class Draw {
     );
   }
 
+  /** A row's cells by column: the parser makes no cell for an empty one (`|  | A |`), so the cells are counted
+   *  between the row's pipes, not listed. Null for an empty column. */
+  private cells(r: SyntaxNode): (SyntaxNode | null)[] {
+    const out: (SyntaxNode | null)[] = [null], pipes = kids(r).filter(c => c.name === 'TableDelimiter');
+    for (const c of kids(r)) if (c.name === 'TableCell') out[out.length - 1] = c; else if (c.name === 'TableDelimiter') out.push(null);
+    if (pipes.length && !this.src.slice(r.from, pipes[0].from).trim()) out.shift();   // a leading pipe
+    if (pipes.length && !this.src.slice(pipes[pipes.length - 1].to, r.to).trim()) out.pop();   // a trailing pipe
+    return out;
+  }
+
   private table(n: SyntaxNode, k: number, ml: string): ReactNode {
     const rows = kids(n).filter(c => c.name === 'TableHeader' || c.name === 'TableRow');
     const sep = kids(n).find(c => c.name === 'TableDelimiter');
     const align = sep ? this.src.slice(sep.from, sep.to).trim().replace(/^\||\|$/g, '').split('|').map(c => {
       c = c.trim(); return c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : undefined;
     }) : [];
-    const head = rows[0]?.name === 'TableHeader' ? rows[0] : null, cols = head ? kids(head).filter(c => c.name === 'TableCell').length : 0;
+    const head = rows[0]?.name === 'TableHeader' ? rows[0] : null;
+    const cols = Math.max(align.length, head ? this.cells(head).length : 0, 1);   // GFM: the delimiter row sets the columns
     const tr = (r: SyntaxNode, H: 'th' | 'td') => {
-      const cs = kids(r).filter(c => c.name === 'TableCell');
-      return <tr key={r.from} data-ml={r === head && sep ? this.ml(r.from, sep.to) : this.ml(r.from, r.to)}>
-        {Array.from({ length: Math.max(cols, 1) }, (_, j) => <H key={j} style={align[j] ? { textAlign: align[j] } : undefined}>{cs[j] ? this.inline(cs[j]) : null}</H>)}
+      const cs = this.cells(r);
+      this.cell = true;
+      const row = <tr key={r.from} data-ml={r === head && sep ? this.ml(r.from, sep.to) : this.ml(r.from, r.to)}>
+        {Array.from({ length: cols }, (_, j) => <H key={j} className={H === 'td' && cs[j] && cs[j]!.to - cs[j]!.from > PROSE ? 'w' : undefined} style={align[j] ? { textAlign: align[j] } : undefined}>{cs[j] ? this.inline(cs[j]!) : null}</H>)}
       </tr>;
+      this.cell = false;
+      return row;
     };
     const body = rows.filter(r => r !== head);
     return (
