@@ -2,7 +2,7 @@
 // Keys: the composer is a Vim field (gg / G stay in its text); k from its first line, { or [[ read the thread
 // with the reader; y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Density, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
@@ -45,12 +45,25 @@ export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
   return <Chat key={th.id + (t.sub || '')} t={t} th={th} focused={focused} />;
 }
 
+/** How many of the last turns a long thread draws first. */
+const RECENT = 12;
+/** A long thread draws its last turns first, so it opens on its end at once, and every turn above them straight after,
+ *  in the background (React stops for keys meanwhile). The turns above are out of view: the thread opens at the bottom. */
+function useRecentFirst(events: ThreadEvent[]): ThreadEvent[] {
+  const [all, setAll] = useState(false);
+  let cut = 0;
+  if (!all) for (let i = events.length - 1, n = 0; i > 0; i--) if (events[i].t === 'user' && ++n === RECENT) { cut = i; break; }
+  useEffect(() => { if (cut) startTransition(() => setAll(true)); }, [cut > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => (cut ? events.slice(cut) : events), [events, cut]);
+}
+
 function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) {
   useEffect(() => { if (focused && !t.sub) A.markRead(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const lg = log(th.id);
   const sub = t.kind === 'sub' ? lg.events.find((e): e is Sub => e.t === 'sub' && e.id === t.sub) : undefined;
   const subTurns = useSubTurns(th, sub);
   const events = t.kind === 'sub' ? subTurns.events : lg.events;
+  const drawn = useRecentFirst(events);
   // a subagent the harness takes no messages for gets a locked composer that says so (its model still shows)
   const locked = t.kind === 'sub' && !sub?.followUps;
   const key = t.kind === 'sub' ? `${th.id}:${t.sub}` : th.id;   // a thread's draft follows the thread, whichever tab shows it
@@ -595,10 +608,10 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           )}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
-            : <Transcript events={events} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
+            : <Transcript events={drawn} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} />}
         </div>
       </div>
-      {t.kind !== 'sub' && <Ticks scroller={scroller} version={events.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={drawn.length} />}
       <div className="compw"><div className="col">
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />

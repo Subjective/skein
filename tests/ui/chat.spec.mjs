@@ -2871,6 +2871,8 @@ await test('timeline ticks: on hover each tick is lighter the further it is from
 
 await test('timeline ticks: a green dot follows the tick of a turn that changed files, and only those', async p => {
   await openChat(p, 'Walk through the backlog');
+  // a long thread draws its last turns first and the rest straight after (ChatView useRecentFirst)
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .ticks button').length === 70);
   const r = await p.evaluate(() => {
     const bs = [...document.querySelectorAll('.pane.focus .keep.on .ticks button')];
     const dots = bs.map(b => getComputedStyle(b, '::after').content !== 'none');
