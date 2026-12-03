@@ -93,6 +93,8 @@ export const skeinTheme = EditorView.theme({
   '.md-tbl td + td, .md-tbl th + th': { borderLeft: '1px solid var(--line)' },
   // V-LINE in the preview: the text column only, the same left edge as the text, quotes and code
   '&.md-live .cm-line.vsel, &.md-live.has-sel .cm-line.vsel': { backgroundColor: 'transparent', backgroundImage: 'linear-gradient(var(--sel), var(--sel))', backgroundClip: 'content-box' },
+  '.md-sel': { backgroundColor: 'var(--sel)' },
+  '&.vline .md-sel': { backgroundColor: 'transparent' },   // V-LINE paints the whole rows (vsel)
   '&.md-live .cm-line.vsel.md-fence, &.md-live .cm-line.vsel.md-table': { backgroundImage: 'linear-gradient(var(--sel), var(--sel)), linear-gradient(var(--code), var(--code))', backgroundClip: 'content-box, border-box' },
   '.hit': { background: 'var(--hit)', borderRadius: '2px' },
   '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--active)', outline: 'none' },

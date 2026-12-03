@@ -847,6 +847,28 @@ await test('file: in the preview, a triple click in a code block selects that li
   assert.equal((await ed(p)).sel.replace(/\n$/, '').trim(), 'n = 0');
 });
 
+await test('file: in the preview, a selection inside a code block is highlighted over the block, Vim keys on or off', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'PLAN.md');
+  await F(p).locator('.md-live').waitFor();
+  const l = F(p).locator('.cm-line', { hasText: 'store.load' }).first();
+  await l.scrollIntoViewIfNeeded();
+  const w = await wordAt(l, 'store');
+  // the block's own background covers CodeMirror's selection layer: the selection is marked on the text instead
+  const marked = () => F(p).locator('.md-sel').evaluateAll(es => es.filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)').map(e => e.textContent).join(''));
+  for (const vim of [true, false]) {
+    await p.evaluate(v => { window.__skein.S.settings.vim = v; }, vim);
+    await p.mouse.dblclick(w.x, w.y);
+    await settle(p, 200);
+    assert.equal((await ed(p)).sel, 'store');
+    assert.equal(await marked(), 'store', `highlighted (Vim keys ${vim ? 'on' : 'off'})`);
+    await keys(p, 'Escape');
+    await p.mouse.click(w.x + 400, w.y);
+    await settle(p, 500);
+    assert.equal(await marked(), '', 'gone with the selection');
+  }
+});
+
 await test('file: a click anywhere in the preview puts the cursor on that line, below a drawn table too', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
