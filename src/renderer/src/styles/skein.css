@@ -4,7 +4,7 @@
 :root {
   --side: #181818; --bg: #212121; --bg-2: #282828; --pop: #2a2a2a;
   --comp: #2c2c2c; --comp-line: rgba(255, 255, 255, .06); --comp-shadow: none;
-  --bubble: #2f2f2f; --code: rgba(255, 255, 255, .08); --seg-on: #3c3c3c;
+  --bubble: #2f2f2f; --bubble-hover: #373737; --code: rgba(255, 255, 255, .08); --seg-on: #3c3c3c;
   --hover: rgba(255, 255, 255, .055); --active: rgba(255, 255, 255, .1);
   --line: rgba(255, 255, 255, .08); --line-2: rgba(255, 255, 255, .15);
   --fg: #ececec; --fg-2: #b6b6b6; --fg-3: #8c8c8c; --fg-4: #5c5c5c;
@@ -18,6 +18,7 @@
   --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --mono-w: 350;
+  --strong: 600;   /* **bold** in Markdown: Semibold, as Cursor and Codex (and our headings) */
   /* Markdown's heading scale, shared by chat replies (chat.css) and the file's Preview (editor/theme.ts) */
   --prose-h1: 20px; --prose-h2: 17px; --prose-h3: 15px;
   --ease: 120ms ease;
@@ -37,7 +38,7 @@
 [data-theme="light"] {
   --side: #f6f6f6; --bg: #fdfdfd; --bg-2: #f4f4f4; --pop: #ffffff;
   --comp: #ffffff; --comp-line: rgba(0, 0, 0, .1); --comp-shadow: 0 2px 12px rgba(0, 0, 0, .05);
-  --bubble: #efefef; --code: rgba(0, 0, 0, .06); --seg-on: #ffffff;
+  --bubble: #efefef; --bubble-hover: #e9e9e9; --code: rgba(0, 0, 0, .06); --seg-on: #ffffff;
   --hover: rgba(0, 0, 0, .045); --active: rgba(0, 0, 0, .08);
   --line: rgba(0, 0, 0, .08); --line-2: rgba(0, 0, 0, .16);
   --fg: #1a1a1a; --fg-2: #4a4a4a; --fg-3: #707070; --fg-4: #adadad;
@@ -49,6 +50,9 @@
   --sx-k: #a626a4; --sx-s: #50a14f; --sx-n: #986801; --sx-t: #4078f2; --sx-f: #c18401;
   color-scheme: light;
 }
+
+/* Windows: Cascadia's 350 is its SemiLight face, thin at 12px (macOS has no 350 mono, so it draws Regular) */
+[data-os="win"] { --mono-w: 400; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -296,10 +300,11 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 /* ---------- chat view ---------- */
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .thread { flex: 1; min-height: 0; overflow: auto; padding: 20px 0 12px; }
-/* text running under the composer fades out over the last 36px instead of stopping at a hard edge (the padding keeps
-   the last line clear of it, with a gap above the composer, when scrolled to the end); a mask, so it
-   works on any theme's background (the scrollbar fades with it, only there) */
-.chat > .thread { padding-bottom: 64px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
+/* text running under the composer fades out over the last 36px instead of stopping at a hard edge: a band in the
+   pane's colour stuck to the bottom, which is also the 64px of room under the last line (a gap above the composer).
+   Not a mask: Chromium draws masked text without ClearType, which reads thin and blurry on Windows. */
+.chat > .thread { padding-bottom: 0; }
+.chat > .thread::after { content: ""; display: block; position: sticky; bottom: 0; height: 64px; background: linear-gradient(to bottom, transparent 28px, var(--bg)); pointer-events: none; }
 .col { --col-gap: 12px; width: min(740px, calc(100% - 48px)); margin: 0 auto; display: flex; flex-direction: column; gap: var(--col-gap); }
 .m-user { align-self: flex-end; max-width: 84%; overflow-wrap: anywhere; margin-top: 12px; padding: 9px 15px; border-radius: 18px; background: var(--bubble); font-size: 14px; line-height: 1.550; }
 .m-user:first-child { margin-top: 0; }
@@ -376,7 +381,7 @@ pre.out { margin: 3px 0 8px; padding: 8px 12px; font: var(--mono-w) 12px/1.600 v
 
 /* sent messages: hover shades, click edits in place */
 .m-user.can-edit { cursor: pointer; transition: background var(--ease); }
-.m-user.can-edit:hover { background: var(--active); }
+.m-user.can-edit:hover { background: var(--bubble-hover); }   /* --active over the pane, opaque so a long message's fade can match it */
 /* Vim NORMAL inside a composer: the block cursor is a one-character selection */
 textarea.vn { caret-color: transparent; }
 textarea.vn::selection { background: var(--fg); color: var(--bg); }

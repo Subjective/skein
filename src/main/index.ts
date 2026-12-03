@@ -135,6 +135,10 @@ app.on('web-contents-created', (_e, wc) => {
   });
 });
 
+// Windows at 150% and up: Chromium gives every scrolling list its own layer and draws that text without ClearType
+// (thin, blurry). This keeps the 100% / 125% behaviour, ClearType everywhere. macOS has no subpixel text to lose.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-prefer-compositing-to-lcd-text');
+
 app.whenReady().then(() => {
   // pages in Browser tabs ask for nothing: no camera, notifications, geolocation...
   session.fromPartition(BROWSER_PARTITION).setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'fullscreen'));

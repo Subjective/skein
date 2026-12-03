@@ -1,5 +1,5 @@
 // Chat view: every interactive state.
-import { assert, keys, mod, mode, settle, test, URL } from './harness.mjs';
+import { assert, keys, mod, mode, page, settle, test, URL } from './harness.mjs';
 /** A chip's text once it reads `want`: a pick lands as a thread push after the menu closes, as IPC's does. */
 async function chipReads(chip, want, msg) {
   const read = async () => (await chip.innerText()).replace(/\s+/g, ' ').trim();
@@ -2503,9 +2503,30 @@ await test('popups fit the window: the model picker of an edit box near the top 
   assert.ok(m.y + m.height <= 800 && m.x >= 0 && m.x + m.width <= 1280, 'inside the window');
 });
 
-await test('the transcript fades out above the composer', async p => {
+await test('the transcript fades out above the composer, with a band in the pane colour (no mask, so Windows keeps ClearType)', async p => {
   await openChat(p, 'Fix session-restore race');
-  assert.match(await p.locator('.pane.focus .keep.on .chat > .thread').evaluate(t => getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage), /linear-gradient/);
+  const t = p.locator('.pane.focus .keep.on .chat > .thread');
+  const f = await t.evaluate(el => { const a = getComputedStyle(el, '::after'); return { bg: a.backgroundImage, pos: a.position, h: a.height, events: a.pointerEvents }; });
+  assert.match(f.bg, /linear-gradient/);
+  assert.deepEqual([f.pos, f.h, f.events], ['sticky', '64px', 'none'], 'stuck to the bottom, the room under the last line, clicks go through');
+  // masked text loses ClearType: nothing from the window down to a reply's words is masked
+  const masked = await t.evaluate(el => { const out = []; for (let e = el.querySelector('.prose'); e; e = e.parentElement) { const s = getComputedStyle(e); if ((s.maskImage || s.webkitMaskImage || 'none') !== 'none') out.push(e.className); } return out; });
+  assert.deepEqual(masked, []);
+});
+
+await test('Markdown bold is Semibold everywhere; code is Regular on Windows (Cascadia 350 is SemiLight), 350 on the Mac', async p => {
+  const w = async os => {
+    const q = await page({ os });
+    try {
+      await openChat(q, 'Tidy PowerShell profile');
+      await composer(q).fill('a **bold** word and `code`');
+      await composer(q).press('Enter');
+      const u = q.locator('.pane.focus .keep.on .m-user', { hasText: 'bold word' });
+      return [await u.locator('b').evaluate(e => getComputedStyle(e).fontWeight), await u.locator('code').evaluate(e => getComputedStyle(e).fontWeight)];
+    } finally { await q.close(); }
+  };
+  assert.deepEqual(await w('win'), ['600', '400']);
+  assert.deepEqual(await w('mac'), ['600', '350']);
 });
 
 await test('Markdown tables render as tables: alignment, formatting in cells, sideways scroll when wide', async p => {
