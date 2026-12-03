@@ -12,7 +12,8 @@ export function replyAgo(t: number, now = Date.now()): string {
 }
 
 /** The exact time, for the tooltip. */
-export const exactTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+let exact: Intl.DateTimeFormat | undefined;   // one formatter: making one per reply was a noticeable part of opening a long thread
+export const exactTime = (t: number) => (exact ??= new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })).format(t);
 
 // one clock for every reply's time, ticking only while one is on screen
 const subs = new Set<() => void>();

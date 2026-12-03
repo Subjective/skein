@@ -31,6 +31,9 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
+// ?threads=N adds N older threads across a few projects (for measuring speed with a long sidebar)
+const manyScene = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('threads') || 0) : 0;
+for (let i = 0; i < manyScene; i++) threads.push(T('m' + i, i % 3 ? 'claude' : 'codex', i % 4 ? 'local' : 'linux', `~/projects/app-${i % 12}`, `Older thread ${i + 1}`, 60 * 24 * 2 + i * 37));
 // what the background processes print (fakeChat's "background"): chat.taskOutput
 const devLog = `> skein@0.1.0 dev /Users/you/projects/skein
 > electron-vite dev

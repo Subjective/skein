@@ -123,6 +123,19 @@ export const histories: Record<string, ThreadEvent[]> = {
     text('A mutex only covers one process. Restore runs in both the server and the CLI, so the lock file is the cross-process option. `sessions/lock.ts` already takes it; a mutex would only add a second, weaker layer.')],
 };
 
+// ?turns=N makes "Walk through the backlog" a long, rich thread (for measuring speed)
+const turnsScene = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('turns') || 0) : 0;
+if (turnsScene > 0) histories.s2 = Array.from({ length: turnsScene }, (_, i) => [
+  user(`Step ${i + 1}: find why \`restore()\` reads a stale value and fix it.`),
+  { t: 'thinking', id: id(), text: 'Check the order of the lock and the read, then the flush.' } as ThreadEvent,
+  tool('Read', `sessions/restore-${i}.ts`, { meta: '84 lines' }),
+  tool('Grep', 'lastActive', { meta: '6 matches' }),
+  tool('Bash', 'pnpm test sessions', { desc: 'Run the sessions tests', ms: 4_200, out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
+  { t: 'edit', id: id(), path: `sessions/restore-${i}.ts`, add: 3, del: 2, diff: restoreDiff, status: 'done' } as ThreadEvent,
+  text(`The restore path reads \`lastActive\` **before** the store flushed. The fix:\n\n\`\`\`ts\nawait lock.acquire(id)\nawait store.flushed(id)\nconst last = store.lastActive(id)\n\`\`\`\n\n| File | Change |\n| --- | --- |\n| restore.ts | lock first |\n| store.ts | flush wait |\n\nSee [restore.ts](sessions/restore.ts) and https://example.com/issue/${i}.`),
+  { t: 'worked', id: id(), ms: 30_000 + i * 1000 } as ThreadEvent,
+]).flat();
+
 /** Side chats and other extra threads the sample starts with. */
 export const extraThreads = (T: (id: string, h: Harness, m: string, dir: string, title: string, age: number, x?: Partial<ThreadMeta>) => ThreadMeta) => [
   T('s1', 'claude', 'local', '~/projects/skein', 'Why not a mutex here?', 3, { side: true, parent: { id: 't1', at: histories.t1[2].id } }),

@@ -15,6 +15,12 @@ async function openChat(p, title) {
   await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
 }
 const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content');
+/** "Walk through the backlog" draws its last turns first and the rest straight after (ChatView useRecentFirst): wait
+ *  for all 70 of your messages' ticks, and for the rail's fades to settle after it grew. */
+async function allTicks(p) {
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .ticks button').length === 70);
+  await settle(p, 300);
+}
 /** The Claude thread its terminal drives, shown as chat while the terminal is mid-turn: the read-only mirror, waiting
  *  to take the thread back. `release()` lets the terminal's turn end. */
 async function openMirror(p) {
@@ -1294,6 +1300,7 @@ await test('timeline ticks: fade away while there is still room beside the text,
 // 12/14 px). Read the drawn pixels down the rail: every bar the same rows, every gap the same.
 for (const dpr of [1, 1.25, 1.5, 2]) await test(`timeline ticks: at ${dpr * 100}% scaling every tick is drawn alike, on whole pixels, evenly spaced`, async p => {
   await openChat(p, 'Walk through the backlog');
+  await allTicks(p);
   await p.mouse.move(600, 400);
   const rail = p.locator('.pane.focus .keep.on .ticks');
   await settle(p, 300);
@@ -2399,8 +2406,8 @@ await test('a long link wraps inside your message bubble and inside a reply', as
 
 await test('handoff: after chat sends, the terminal starts again and resumes (one writer at a time)', async p => {
   // the terminal drives: show it, so its TUI runs
-  await p.locator('#side').getByText('Migrate ETL config to TOML', { exact: true }).first().click();
   await p.evaluate(() => { const a = window.__skein.api, spawn = a.pty.spawn; window.__spawns = []; a.pty.spawn = async s => { window.__spawns.push(s); return spawn(s); }; });
+  await p.locator('#side').getByText('Migrate ETL config to TOML', { exact: true }).first().click();
   const seg = v => p.locator(`.pane.focus .tb .seg button[aria-label^="${v}"]`);
   await seg('Terminal').click();
   await p.locator('.pane.focus .keep.on .term-host .xterm').waitFor();
@@ -2915,6 +2922,7 @@ await test('timeline ticks: on hover each tick is lighter the further it is from
 
 await test('timeline ticks: a green dot follows the tick of a turn that changed files, and only those', async p => {
   await openChat(p, 'Walk through the backlog');
+  await allTicks(p);
   const r = await p.evaluate(() => {
     const bs = [...document.querySelectorAll('.pane.focus .keep.on .ticks button')];
     const dots = bs.map(b => getComputedStyle(b, '::after').content !== 'none');

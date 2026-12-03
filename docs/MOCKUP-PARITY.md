@@ -161,7 +161,7 @@ Rows that already matched are not listed. At review time: 159 rows Fixed, 41 Dev
 | ID | Behaviour | Status | Where / why |
 |---|---|---|---|
 | KNOWN-13 / shell B14 | Machine heading hover `+` and `⋯` | Fixed | `shell/Sidebar.tsx`. |
-| KNOWN-14 / shell B9 | Double click renames a thread or project; a single click waits 350 ms | Fixed | `shell/Sidebar.tsx:246-248, 333`. |
+| KNOWN-14 / shell B9 | Double click renames a thread or project; a single click opens the thread at once (Josh, 2026-12-03: no 350 ms wait) | Fixed | `shell/Sidebar.tsx` Row. |
 | shell B9 (empty name) | Clearing a project name keeps the old name | Proposed deviation | Clearing resets it to the folder's name (`shell/Sidebar.tsx:112-115`), the only way to undo a rename. |
 | KNOWN-15 / shell B17, CT-26 | Project drag reorder shows a preview of the row under the pointer | Fixed | `.s-d.drag-preview` (folder icon and name) follows the pointer (`shell/Sidebar.tsx:128`). |
 | KNOWN-16 / CT-22 | Sidebar resize handle | Fixed | `shell/Sidebar.tsx` ResizeHandle (see KNOWN-59). |

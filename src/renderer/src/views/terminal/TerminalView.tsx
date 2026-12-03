@@ -32,6 +32,8 @@ import { openLinkMenu, pointAt, webUrl } from '../tools/linkmenu';
 export interface TermEntry {
   term: Terminal;
   fit: FitAddon;
+  /** The GPU renderer, while it has a WebGL context (see gpu) */
+  gl?: WebglAddon;
   el: HTMLDivElement;
   ptyId: string | null;
   exited: number | null | undefined;
@@ -160,6 +162,17 @@ export function disposeTerm(tabId: string) {
   t.mouse.dispose(); t.term.dispose(); cache.delete(tabId);
 }
 
+/** Draw with the GPU. A window has room for 16 WebGL contexts: past that the browser takes back the oldest, and that
+ *  terminal falls back to the much slower DOM renderer. It gets the GPU back the next time it has the focus. */
+function gpu(t: TermEntry) {
+  if (t.gl || !t.term.element) return;
+  try {
+    const gl = new WebglAddon();
+    gl.onContextLoss(() => { gl.dispose(); if (t.gl === gl) t.gl = undefined; });
+    t.term.loadAddon(gl); t.gl = gl;
+  } catch { /* falls back to the DOM renderer */ }
+}
+
 /** Mount a cached terminal into this component; register the tab's TERMINAL surface while focused. */
 export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, onExit?: (code: number | null) => void) {
   const host = useRef<HTMLDivElement>(null);
@@ -169,7 +182,7 @@ export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, on
     host.current.appendChild(t.el);
     if (!t.term.element) {
       t.term.open(t.el);
-      try { const gl = new WebglAddon(); gl.onContextLoss(() => gl.dispose()); t.term.loadAddon(gl); } catch { /* falls back to the DOM renderer */ }
+      gpu(t);
     }
     const ro = new ResizeObserver(() => { if (t.el.offsetWidth > 0) { try { t.fit.fit(); } catch { /* hidden */ } } });
     ro.observe(host.current);
@@ -191,6 +204,7 @@ export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, on
       key: (k, e) => (isReading(tab.id) ? readerKey(tab.id, k, e) : false),
     };
     const un = registerTab(tab.id, surface);
+    gpu(t);
     // H / L carry the mode you came from (VIM-MODEL rule 15): from NORMAL a terminal opens on its scrollback, so the
     // next H / L steps on instead of typing into the program; from typing (ctrl-pageup / down) it takes the keys
     const step = A.steppedInsert();

@@ -101,8 +101,10 @@ export function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDiv
   const show = (i: number) => {
     const el = box.current, t = el?.children[i] as HTMLElement | undefined; if (!el || !t) return;
     const pad = t.offsetHeight * 2;
-    if (t.offsetTop - pad < el.scrollTop) el.scrollTop = t.offsetTop - pad;
-    else if (t.offsetTop + t.offsetHeight + pad > el.scrollTop + el.clientHeight) el.scrollTop = t.offsetTop + t.offsetHeight + pad - el.clientHeight;
+    // a scroll of whole device pixels, so the bars stay on whole pixels too (at 125%, a multiple of 4px)
+    const step = [1, 2, 3, 4, 5].find(k => Math.abs(k * dpr - Math.round(k * dpr)) < 0.01) ?? 1, put = (v: number) => { el.scrollTop = Math.round(v / step) * step; };
+    if (t.offsetTop - pad < el.scrollTop) put(t.offsetTop - pad);
+    else if (t.offsetTop + t.offsetHeight + pad > el.scrollTop + el.clientHeight) put(t.offsetTop + t.offsetHeight + pad - el.clientHeight);
   };
   useLayoutEffect(() => { if (!scrub.current) show(on); edges(); }, [on, us]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

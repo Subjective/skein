@@ -19,13 +19,13 @@ async function cmd(p, c) {
 }
 async function openChanges(p) {
   await p.locator('#side').getByText(THREAD, { exact: true }).first().click();
-  await settle(p, 450);   // a sidebar click waits 350ms for a possible double-click (rename)
+  await settle(p);
   await cmd(p, 'changes');
   await p.locator('.pane.focus .changes .cfile').first().waitFor();
 }
 async function openFiles(p) {
   await p.locator('#side').getByText(THREAD, { exact: true }).first().click();
-  await settle(p, 450);   // a sidebar click waits 350ms for a possible double-click (rename)
+  await settle(p);
   await cmd(p, 'filesview');
   await p.locator('.pane.focus .files-v .ptree [role=treeitem]').first().waitFor();
 }

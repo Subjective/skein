@@ -15,6 +15,7 @@ const transcript = p => p.locator('.pane.focus .keep.on .chat .col[data-read]').
 await test('/recap: no message of yours; the whole recap stays in the thread as a titled block', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).fill('/recap');
+  await p.locator('.composer-menu').waitFor();
   await composer(p).press('Escape');   // the / menu
   await composer(p).press('Enter');
   const block = p.locator('.pane.focus .keep.on .note-block');
