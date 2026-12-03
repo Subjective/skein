@@ -862,6 +862,8 @@ await test('file: a click anywhere in the preview puts the cursor on that line, 
       await l.scrollIntoViewIfNeeded();
       const box = await l.boundingBox();
       await p.mouse.click(box.x + 80, at === 'middle' ? box.y + box.height / 2 : box.y + box.height - 1.5);
+      // the click lands a frame or two later on a slow machine (CI): wait for it before reading the line
+      await p.waitForFunction(n => window.__skein.cm('.pane.focus .file-v .src')?.line === n, first + i, { timeout: 2000 }).catch(() => {});
       assert.equal((await ed(p)).line, first + i, `line ${first + i}, clicked at its ${at}`);
     }
   }
