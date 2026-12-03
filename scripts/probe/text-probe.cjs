@@ -38,6 +38,41 @@ app.whenReady().then(async () => {
   report.chatP = await fontsOf('.pane.focus .keep.on .prose p');
   report.chatStrong = await fontsOf('.pane.focus .keep.on .prose strong');
   report.sidebar = await fontsOf('#side .s-top');
+  // chroma of text pixels in a region: ClearType (LCD) text has colour fringes, greyscale text has none
+  const chroma = async sel => {
+    const r = await js(`(()=>{const c=document.querySelector(${JSON.stringify(sel)}); if(!c) return null; const r=c.getBoundingClientRect(); return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(Math.min(r.width,700)),height:Math.round(Math.min(r.height,400))};})()`);
+    if (!r || !r.width || !r.height) return null;
+    const img = await win.webContents.capturePage(r); const { width, height } = img.getSize(); const b = img.toBitmap();
+    const bg = [b[(height - 2) * width * 4 + 8], b[(height - 2) * width * 4 + 9], b[(height - 2) * width * 4 + 10]];
+    let n = 0, c = 0;
+    for (let i = 0; i < b.length; i += 4) { const x = b[i], y = b[i + 1], z = b[i + 2]; if (Math.abs(x - bg[0]) + Math.abs(y - bg[1]) + Math.abs(z - bg[2]) > 40) { n++; c += Math.max(x, y, z) - Math.min(x, y, z); } }
+    return +(c / Math.max(n, 1)).toFixed(1);
+  };
+  const TWEAKS = [
+    ['none', ''],
+    ['no-mask', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; }'],
+    ['thread-bg', '.thread { background: var(--bg) !important; }'],
+    ['no-cv', '.chat .col[data-read] > .reply { content-visibility: visible !important; }'],
+    ['no-body-transition', '.pane > .body { transition: none !important; }'],
+    ['mask+bg', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } .thread { background: var(--bg) !important; }'],
+    ['all', '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } .thread { background: var(--bg) !important; } .chat .col[data-read] > .reply { content-visibility: visible !important; } .pane > .body { transition: none !important; }'],
+  ];
+  report.tweaks = {};
+  for (const [n, css] of TWEAKS) {
+    await js(`(()=>{let s=document.getElementById('tw'); if(!s){s=document.createElement('style'); s.id='tw'; document.head.append(s);} s.textContent=${JSON.stringify(css)};})()`);
+    await wait(500);
+    report.tweaks[n] = { chat: await chroma('.pane.focus .keep.on .chat .col'), side: await chroma('#side'), status: await chroma('#status'), tabs: await chroma('.pane.focus .tb') };
+  }
+  await js(`document.getElementById('tw').textContent=''`); await wait(300);
+  // layers and why they are composited
+  await dbg.sendCommand('LayerTree.enable');
+  const layers = await new Promise(res => { const h = (_e, m, p) => { if (m === 'LayerTree.layerTreeDidChange' && p.layers) { dbg.removeListener('message', h); res(p.layers); } }; dbg.on('message', h); js('document.body.offsetHeight'); setTimeout(() => res([]), 3000); });
+  report.layers = [];
+  for (const l of layers.filter(l => l.width > 100 && l.height > 100 && l.drawsContent)) {
+    let why = []; try { why = (await dbg.sendCommand('LayerTree.compositingReasons', { layerId: l.layerId })).compositingReasons; } catch {}
+    let node = null; if (l.backendNodeId) { try { const d = await dbg.sendCommand('DOM.describeNode', { backendNodeId: l.backendNodeId }); node = d.node.localName + '.' + (d.node.attributes || []).join(' '); } catch {} }
+    report.layers.push({ w: l.width, h: l.height, x: l.offsetX, y: l.offsetY, why, node });
+  }
   // the real chat column, then the sample variants on an opaque overlay
   const rect = await js(`(()=>{const c=document.querySelector('.pane.focus .keep.on .chat .col'); if(!c) return null; const r=c.getBoundingClientRect(); return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(Math.min(r.width,800)),height:Math.round(Math.min(r.height,500))};})()`);
   report.chatRect = rect;
