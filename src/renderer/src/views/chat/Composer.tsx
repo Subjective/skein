@@ -31,6 +31,8 @@ export interface ComposerHandle {
   focus(insert?: boolean): void; caret(): number; field(): CodeFieldHandle | null
   /** The row under the text (permissions, model, send) has the keys: a menu it opened keeps them there when it closes. */
   onControls(): boolean;
+  /** Give the row under the text the keys (k into an edit box from the conversation below it). */
+  controls(): void;
 }
 
 export interface ComposerProps {
@@ -53,6 +55,8 @@ export interface ComposerProps {
   onCommand?(cmd: string, anchor: DOMRect): void;
   onLeave?(): void;
   onLeaveUp?(): void;
+  /** j on the last row under the text (an edit box: the conversation below it); true when something took the keys. */
+  onLeaveBelow?(): boolean;
   /** Keys the view wants first in NORMAL (y / n for requests, { and [[ into the reader). */
   onNormalKey?(k: string): boolean;
   showContext?: boolean;
@@ -90,7 +94,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const menu = useRef<Surface | undefined>(undefined);
   const h: Harness = p.thread.harness;
 
-  useImperativeHandle(handle, () => ({ focus: i => field.current?.focus(i), caret: () => field.current?.state().pos ?? 0, field: () => field.current, onControls: () => !!ctl.current.un }));
+  useImperativeHandle(handle, () => ({ focus: i => field.current?.focus(i), caret: () => field.current?.state().pos ?? 0, field: () => field.current, onControls: () => !!ctl.current.un, controls: () => toControls() }));
 
   const set = (d: Partial<Draft>) => {
     const next = { ...props.current.draft, ...d };
@@ -280,7 +284,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       const i = ctl.current.i;
       if (k === 'h' || k === 'left') ctlMark(i - 1);
       else if (k === 'l' || k === 'right') ctlMark(i + 1);
-      else if (k === 'j' || k === 'down') ctlMark(i, ctl.current.r + 1);
+      else if (k === 'j' || k === 'down') {
+        if (ctl.current.r < rows().length - 1 || !props.current.onLeaveBelow?.()) ctlMark(i, ctl.current.r + 1);
+        else { unmark(); ctl.current.un?.(); ctl.current.un = undefined; }
+      }
       else if (k === 'k' || k === 'up') { if (ctl.current.r > 0) ctlMark(i, ctl.current.r - 1); else ctlEnd('normal'); }
       else if (k === 'i' || k === 'a') { const f = field.current; if (f) f.set(f.state().text); ctlEnd('insert'); }   // back at the END of the text (mockup keys.js)
       else if (k === 'esc') ctlEnd();

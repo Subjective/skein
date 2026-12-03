@@ -496,6 +496,19 @@ await test('edit: a click on your message puts the caret before the clicked lett
   assert.equal(await box.inputValue(), 'Ends with a newline');
 });
 
+await test('edit: esc esc after a click on the message goes back to the composer, with no reading cursor left on the message', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.locator('.pane.focus .keep.on .m-user .mt').first().click();
+  const box = p.locator('.pane.focus .keep.on .m-edit .cm-content');
+  await box.waitFor(); await settle(p);
+  await box.press('Escape'); await box.press('Escape');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .m-edit'));
+  await settle(p, 200);
+  assert.ok(await composer(p).evaluate(el => document.activeElement === el), 'the composer has the keys');
+  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await p.evaluate(() => [...(CSS.highlights.get('vcur') || [])].length + document.querySelectorAll('.pane.focus .keep.on [data-read].rd').length), 0, 'no reader cursor on the message');
+});
+
 await test('edit: esc esc then straight to the composer, before the reader takes the message, types and sends there', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await p.locator('.pane.focus .keep.on .m-user .mt').first().click();
@@ -588,6 +601,47 @@ await test('edit from the reader: x on your message edits it in NORMAL', async p
   await p.waitForFunction(() => document.querySelector('#status .vim')?.textContent === 'NORMAL' && document.activeElement?.closest('.m-edit'), null, { timeout: 2000 }).catch(() => {});
   assert.equal(await box.inputValue(), 'y PowerShell profile takes two seconds to load. Trim it.');
   assert.equal(await mode(p), 'NORMAL');
+});
+
+await test('edit box: j / k from the conversation above and below it come back into it, both ways', async p => {
+  await openChat(p, 'Walk through the backlog'); await allTicks(p);
+  await composer(p).press('Escape'); await keys(p, 'k [ [');   // your last message
+  await settle(p); await keys(p, '0 x');
+  const box = p.locator('.pane.focus .keep.on .m-edit .cm-content'); await box.waitFor();
+  await p.waitForFunction(() => document.activeElement?.closest('.m-edit'), null, { timeout: 2000 });
+  /** Where the keys are: the edit box's text, its row of controls, or the reader (and the line it is on). */
+  const where = () => p.evaluate(() => {
+    if (document.activeElement?.closest('.m-edit')) return 'text';
+    if (document.querySelector('.pane.focus .keep.on .m-edit .kcur')) return 'controls';
+    const h = [...(CSS.highlights.get('vcur') || [])][0], row = document.querySelector('.pane.focus .keep.on .rowcur');
+    const n = row ?? h?.startContainer, el = n && (n.nodeType === 1 ? n : n.parentElement), box = document.querySelector('.pane.focus .keep.on .m-edit');
+    if (!el || !box) return 'none';
+    return box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING ? 'above' : 'below';
+  });
+  const until = async want => { for (let i = 0; i < 20 && (await where()) !== want; i++) await settle(p, 50); return where(); };
+  assert.equal(await where(), 'text');
+  // up out of the box and straight back down into it, on its first line
+  await keys(p, 'k'); assert.equal(await until('above'), 'above', 'k on the first line reads the line above');
+  await keys(p, 'j'); assert.equal(await until('text'), 'text', 'j from the line above goes back into the box');
+  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await box.evaluate(el => window.__skein.at(el)[2]), 0, 'on the first line of its text');
+  // further up, then down a line at a time: the box is still a stop
+  await keys(p, 'k k k'); assert.equal(await until('above'), 'above');
+  for (let i = 0; i < 6 && (await where()) === 'above'; i++) await keys(p, 'j');
+  assert.equal(await until('text'), 'text', 'j a line at a time lands in the box, not past it');
+  // down out of the box (text, its controls, the reply below) and back up the same way
+  await keys(p, 'G j'); assert.equal(await until('controls'), 'controls');
+  await keys(p, 'j'); assert.equal(await until('below'), 'below', 'j from the controls reads the reply below');
+  await keys(p, 'k'); assert.equal(await until('controls'), 'controls', 'k from the line below goes back to the controls');
+  await keys(p, 'k'); assert.equal(await until('text'), 'text');
+  // from further below, k a line at a time comes back too
+  await keys(p, 'G j j j'); assert.equal(await until('below'), 'below');   // the reply's actions
+  for (let i = 0; i < 6 && (await where()) === 'below'; i++) await keys(p, 'k');
+  assert.equal(await until('controls'), 'controls', 'k a line at a time lands on the box, not past it');
+  assert.ok(await p.locator('.pane.focus .keep.on .m-edit').count(), 'the box stays open throughout');
+  // opened from the reader, esc esc goes back to reading that message
+  await keys(p, 'k Escape');   // the text, in NORMAL: esc ends the edit
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .m-edit') && document.querySelector('.pane.focus .keep.on [data-read].rd'));
 });
 
 await test('edit from the reader: i, a and cw on your message type into it in INSERT', async p => {
