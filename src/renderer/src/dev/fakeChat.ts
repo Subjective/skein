@@ -29,7 +29,7 @@ const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id:
 /** A message you send has its time, as the drivers stamp it. */
 const sent = (m: { text: string; images?: string[] }): ThreadEvent => ({ ...user(m.text, m.images), at: Date.now() } as ThreadEvent);
 const text = (s: string): ThreadEvent => ({ t: 'text', id: id(), text: s });
-type ToolX = Partial<Pick<Extract<ThreadEvent, { t: 'tool' }>, 'out' | 'meta' | 'status' | 'desc' | 'at' | 'ms' | 'exit'>>;
+type ToolX = Partial<Pick<Extract<ThreadEvent, { t: 'tool' }>, 'out' | 'meta' | 'status' | 'desc' | 'at' | 'ms' | 'exit' | 'params'>>;
 const tool = (name: string, arg: string, x: ToolX = {}): ThreadEvent => ({ t: 'tool', id: id(), name, arg, status: 'done', ...x });
 
 export const histories: Record<string, ThreadEvent[]> = {
@@ -39,6 +39,7 @@ export const histories: Record<string, ThreadEvent[]> = {
     text('The restore path reads `lastActive` before the store has flushed, so a restore that lands mid-write sees the old value.'),
     tool('Read', 'sessions/restore.ts', { meta: '84 lines' }),
     tool('Grep', 'lastActive', { meta: '6 matches' }),
+    tool('ToolSearch', 'select:TodoWrite', { params: [['query', 'select:TodoWrite'], ['max_results', '1']], out: 'TodoWrite', ms: 300 }),
     text('The fix is to take the restore lock and wait for the flush **before** reading, not after.'),
     { t: 'edit', id: id(), path: 'sessions/restore.ts', add: 3, del: 2, diff: restoreDiff, status: 'done' },
     { t: 'todo', id: id(), items: [{ text: 'Reproduce the race', done: true }, { text: 'Take the lock before the read', done: true }, { text: 'Add a regression test', done: false }, { text: 'Run the full suite', done: false }] },
@@ -48,7 +49,7 @@ export const histories: Record<string, ThreadEvent[]> = {
     { t: 'worked', id: id(), ms: 12_000, end: 1_780_000_105_000 },
     user('Add a regression test too.'),
     tool('Bash', 'pnpm test sessions', { desc: 'Run the sessions tests', ms: 4_200, out: ' PASS  sessions/store.test.ts\n PASS  sessions/lock.test.ts\n\nTests: 21 passed, 21 total' }),
-    { t: 'sub', id: 'g1', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', events: [
+    { t: 'sub', id: 'g1', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', model: 'claude-haiku-4-5', events: [
       tool('Grep', 'lastActive', { meta: '6 matches' }), tool('Read', 'sessions/store.ts', { meta: '140 lines' }),
       text('Three callers: `restore()`, `touch()` and the export job. Only `restore()` reads before the flush.')] },
     { t: 'sub', id: 'g3', name: 'Review', task: 'Check lock ordering in restore.ts', status: 'done', dur: '1m 4s', events: [

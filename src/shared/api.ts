@@ -6,7 +6,7 @@
 // layer thin: replacing Electron (Tauri fallback) means reimplementing this file's transport only.
 
 import type {
-  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput,
+  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory,
 } from './types';
 import type { KeyLike } from './keys';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from './commands';
@@ -179,7 +179,7 @@ export interface SkeinApi {
     /** Full history, normalized. */
     history(id: string): Promise<ThreadEvent[]>;
     /** A subagent's turns (its `sub` event: id, and `agent` when known), read from what the harness keeps of it. */
-    sub(id: string, sub: { id: string; agent?: string }): Promise<ThreadEvent[]>;
+    sub(id: string, sub: { id: string; agent?: string }): Promise<SubHistory>;
     /** Move an idle thread to another folder, on this machine or another (DECISIONS "Moving a thread"). Its
      *  terminals close and its chat driver lets go first; the session file is copied where the harness will
      *  look for it (the original stays). Rejects with the reason when it can't move. */

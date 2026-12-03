@@ -5,7 +5,7 @@
 import type { ChatSend } from '../shared/api';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
-import type { Harness, Machine, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
+import type { Harness, Machine, SubHistory, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
 
 export interface ChatDriver {
@@ -61,7 +61,7 @@ export interface ChatHost {
 export interface Harnesses {
   history(t: ThreadMeta, m: Machine): Promise<ThreadEvent[]>;
   /** A subagent's turns: the `sub` event's id and, when known, the harness's id for it (ThreadEvent 'sub'.agent). */
-  subHistory?(t: ThreadMeta, m: Machine, sub: { id: string; agent?: string }): Promise<ThreadEvent[]>;
+  subHistory?(t: ThreadMeta, m: Machine, sub: { id: string; agent?: string }): Promise<SubHistory>;
   driver(t: ThreadMeta, host: ChatHost): ChatDriver;
   /** Call right after creating a thread, whichever view opens it. Codex: creates (or forks) the Codex thread
    *  so ThreadMeta.sessionId is known before the terminal or chat uses it. Returns the updated meta. */

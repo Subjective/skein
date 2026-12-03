@@ -57,7 +57,7 @@ describe.skipIf(!process.env.SKEIN_REAL_CLAUDE)('real Claude Code', () => {
     expect(live.some(e => e.t === 'tool' && e.name === 'Bash')).toBe(true);
     expect(live.some(e => e.t === 'text')).toBe(true);
     await d.release();
-    const kept = await hs.subHistory!(h.thread('t1'), h.host.machine('local'), { id: sub.id });
+    const kept = (await hs.subHistory!(h.thread('t1'), h.host.machine('local'), { id: sub.id })).events;
     expect(kept.map(e => e.id)).toEqual(live.map(e => e.id));
   }, 300_000);
 

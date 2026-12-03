@@ -45,14 +45,13 @@ export function tabMeta(t: Tab): { icon: string; title: string; hint?: string; s
       const same = twins(t, x => base(x.path));
       return { icon: 'file', title: base(t.path), hint: same && same.some(x => x.path !== t.path) ? base((t.path || '').replace(/[\\/][^\\/]*$/, '')) : undefined };
     }
-    case 'sub': return { icon: 'agent', title: subName(t) };
+    case 'sub': { const s = subNames(t); return { icon: 'agent', title: s.name, ...(s.task ? { hint: s.task } : {}) }; }
     case 'browser': return { icon: 'globe', title: t.title || hostOf(t.url || '') || 'Browser', ssh };
     default: return { icon: 'compose', title: 'New thread' };
   }
 }
 export { base };
 
-/** A subagent tab's name, from its thread's chat log. */
-let subNames: (t: Tab) => string = () => 'Subagent';
-export const setSubNames = (f: (t: Tab) => string) => { subNames = f; };
-const subName = (t: Tab) => subNames(t);
+/** A subagent tab's name and task, from its thread's chat log. */
+let subNames: (t: Tab) => { name: string; task?: string } = () => ({ name: 'Subagent' });
+export const setSubNames = (f: (t: Tab) => { name: string; task?: string }) => { subNames = f; };

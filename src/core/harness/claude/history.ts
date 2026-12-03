@@ -1,7 +1,7 @@
 // Claude Code history: ~/.claude/projects/<slug>/<session-id>.jsonl folded into ThreadEvents.
 // A transcript is a tree: an edit-and-resend or a rewind starts a new branch from an older entry, so the
 // conversation is the chain from the newest entry back through parentUuid, not the file in order.
-import type { Machine, ThreadEvent } from '../../../shared/types';
+import type { Machine, SubHistory, ThreadEvent } from '../../../shared/types';
 import { harnessFileWith, jsonLines, readHarnessFile } from '../common';
 import { ClaudeFold, collector, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
 
@@ -31,7 +31,8 @@ export function currentChain(entries: Entry[], sidechain = false): Entry[] {
   return out.reverse();
 }
 
-export interface ClaudeHistory { events: ThreadEvent[]; fold: ClaudeFold }
+/** `model`: the model the last reply came from (a subagent's popup shows it). */
+export interface ClaudeHistory { events: ThreadEvent[]; fold: ClaudeFold; model?: string }
 
 /** Fold transcript text (or its already parsed lines) into events. Pure, for tests. `sub`: the transcript is the
  *  subagent started by that tool call (its entries are a sidechain; its first prompt is the task it was given). */
@@ -42,7 +43,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
   let turnStart: number | null = null, turnEnd = 0, turnId = '';
   // Claude Code records each stretch of work (a turn_duration): your message's, then one for each turn it starts by
   // itself when a background subagent or command ends. Each is kept, with when it ended: the reply's time spans them.
-  let stretches = 0, timedEnd = 0, said = 0;
+  let stretches = 0, timedEnd = 0, said = 0, model: string | undefined;
   const sent = new Map<string, number>();   // your messages' times (a turn's changes are found by them)
   const endTurn = () => {
     // a subagent's time shows on its row in the thread, not as a line of its own
@@ -62,6 +63,8 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
       if (!Number.isNaN(at)) turnEnd = at;
     } else if (e.type === 'assistant') {
       fold.assistant(e as unknown as AssistantIn);
+      const mm = (e as unknown as AssistantIn).message?.model;
+      if (mm && mm !== '<synthetic>') model = mm;
       if (!Number.isNaN(at)) turnEnd = said = at;
     } else if (e.type === 'system') {
       if (e.subtype === 'compact_boundary') fold.notice('c-' + e.uuid, 'Context compacted');
@@ -80,7 +83,7 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
   }
   endTurn();
   for (const e of c.list) if (e.t === 'user' && e.at == null && sent.has(e.id)) e.at = sent.get(e.id);
-  return { events: c.list, fold };
+  return { events: c.list, fold, ...(model ? { model } : {}) };
 }
 
 /** How full the context window is, from the transcript (the terminal drove the last turns): what the last reply
@@ -127,14 +130,16 @@ export async function claudeHistory(m: Machine, sessionId: string | undefined): 
 /** A subagent's turns: the transcript Claude Code keeps for it beside the session's
  *  (<session>/subagents/agent-<agentId>.jsonl). `agent` is its agentId when the thread knows it; otherwise it is
  *  found from the .meta.json beside each transcript, which names the tool call that started it. */
-export async function claudeSubHistory(m: Machine, sessionId: string | undefined, toolId: string, agent?: string): Promise<ThreadEvent[]> {
-  if (!sessionId || !/^[\w-]+$/.test(sessionId) || !/^[\w-]+$/.test(toolId)) return [];
+export async function claudeSubHistory(m: Machine, sessionId: string | undefined, toolId: string, agent?: string): Promise<SubHistory> {
+  if (!sessionId || !/^[\w-]+$/.test(sessionId) || !/^[\w-]+$/.test(toolId)) return { events: [] };
   const dir = [...configDir(m), 'projects', '*', sessionId, 'subagents'];
   if (!agent || !/^[\w-]+$/.test(agent)) {
     const meta = await harnessFileWith(m, [...dir, 'agent-*.meta.json'], toolId);
     agent = meta?.match(/^agent-([\w-]+)\.meta\.json$/)?.[1];
-    if (!agent) return [];
+    if (!agent) return { events: [] };
   }
   const text = await readHarnessFile(m, [...dir, `agent-${agent}.jsonl`]);
-  return text ? parseClaudeTranscript(text, toolId).events : [];
+  if (!text) return { events: [] };
+  const h = parseClaudeTranscript(text, toolId);
+  return { events: h.events, ...(h.model ? { model: h.model } : {}) };
 }

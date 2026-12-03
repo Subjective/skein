@@ -377,7 +377,7 @@ describe('Codex sub-agents', () => {
 
   it('history: the spawn is a sub event that takes follow-ups; a later wait reports how it ended', () => {
     const { events } = turnEvents([{ id: 'turn1', status: 'completed', error: null, durationMs: 10, items: [spawn(), wait] }] as never);
-    expect(events).toEqual([{ t: 'sub', id: 'sp1', name: 'Agent (gpt-5.2)', task: 'Run the tests', status: 'done', agent: 'cx-child', followUps: true }]);
+    expect(events).toEqual([{ t: 'sub', id: 'sp1', name: 'Agent', model: 'gpt-5.2', task: 'Run the tests', status: 'done', agent: 'cx-child', followUps: true }]);
   });
 
   it("reads its turns from its own thread, streams them into its event, and sends follow-ups to that thread", async () => {
@@ -394,7 +394,7 @@ describe('Codex sub-agents', () => {
     await until(() => !!(h.view().find(e => e.t === 'sub') as { events?: unknown[] }).events?.length);
     srv.request('item/commandExecution/requestApproval', { threadId: 'cx-child', turnId: 'ct1', itemId: 'cmd9', command: 'npm test', reason: null });
     await until(() => h.view().some(e => e.t === 'approval'));
-    expect(h.view().find(e => e.t === 'approval')).toMatchObject({ request: { from: 'Agent (gpt-5.2)' } });
+    expect(h.view().find(e => e.t === 'approval')).toMatchObject({ request: { from: 'Agent' } });
     // a follow-up while its turn runs steers it; after the turn, it starts a new one on the sub-agent's thread
     await d.send({ text: 'and lint?', sub: 'sp1' });
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { threadId: 'cx-child', expectedTurnId: 'ct1' } });
@@ -413,7 +413,7 @@ describe('Codex sub-agents', () => {
 
   it('v2 history: a started activity is the sub event, named by its task; a later activity says how it ended', () => {
     const read = (...items: object[]) => turnEvents([{ id: 'turn1', status: 'completed', error: null, durationMs: 10, items: [started, { type: 'agentMessage', id: 'm1', text: 'Spawned.' }, ...items] }] as never).events;
-    expect(read(ended('completed'))[0]).toEqual({ t: 'sub', id: 'call_1', name: 'Agent (gpt-6.2-sol)', task: 'Repo survey', status: 'done', agent: 'cx-child', followUps: true });
+    expect(read(ended('completed'))[0]).toEqual({ t: 'sub', id: 'call_1', name: 'Agent', model: 'gpt-6.2-sol', task: 'Repo survey', status: 'done', agent: 'cx-child', followUps: true });
     expect(read(ended('interrupted'))[0]).toMatchObject({ status: 'failed' });
     expect(read()[0]).toMatchObject({ status: 'running' });
     expect(read(ended('completed')).map(e => e.t)).toEqual(['sub', 'text']);

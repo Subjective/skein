@@ -1,7 +1,7 @@
 // The real chat drivers: Claude Code through the Agent SDK, Codex through `codex app-server`, Antigravity through
 // `agy acp` (the Agent Client Protocol).
 import type { ChatDriver, ChatHost, Harnesses } from '../chat';
-import type { Machine, ThreadEvent, ThreadMeta } from '../../shared/types';
+import type { Machine, SubHistory, ThreadEvent, ThreadMeta } from '../../shared/types';
 import { ClaudeDriver, type QueryFn } from './claude/driver';
 import { claudeHistory, claudeSubHistory } from './claude/history';
 import { CodexDriver, CodexServers, type Launch } from './codex/driver';
@@ -57,15 +57,15 @@ export function createHarnesses(deps: HarnessDeps = {}): Harnesses {
       const rpc = await servers.get(m).catch(() => null);
       return rpc ? (await codexHistory(rpc, t.sessionId)).events : [];
     },
-    async subHistory(t: ThreadMeta, m: Machine, sub: { id: string; agent?: string }): Promise<ThreadEvent[]> {
+    async subHistory(t: ThreadMeta, m: Machine, sub: { id: string; agent?: string }): Promise<SubHistory> {
       if (t.harness === 'claude') return claudeSubHistory(m, t.sessionId, sub.id, sub.agent);
-      if (t.harness === 'agy') return agySubHistory(agyReaders, m, sub, agyDir(m, t.dir));
+      if (t.harness === 'agy') return { events: await agySubHistory(agyReaders, m, sub, agyDir(m, t.dir)) };
       // a Codex sub-agent is a thread of its own on the same app-server
       const rpc = await servers.get(m).catch(() => null);
-      if (!rpc) return [];
+      if (!rpc) return { events: [] };
       const spawn = sub.agent ? undefined : (await codexHistory(rpc, t.sessionId)).events.find(e => e.t === 'sub' && e.id === sub.id);
       const agent = sub.agent ?? (spawn?.t === 'sub' ? spawn.agent : undefined);
-      return agent ? (await codexHistory(rpc, agent)).events : [];
+      return { events: agent ? (await codexHistory(rpc, agent)).events : [], ...(spawn?.t === 'sub' && spawn.model ? { model: spawn.model } : {}) };
     },
     driver(t: ThreadMeta, host: ChatHost): ChatDriver {
       lastHost = host;

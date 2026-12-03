@@ -154,7 +154,7 @@ export const fakeApi: SkeinBridge = {
     },
     history: async id => chat.history(id),
     // a subagent's turns are all in its event here
-    sub: async () => [],
+    sub: async () => ({ events: [] }),
     // moving copies nothing here: the record follows after a short wait, or the reason it can't comes back
     move: async (id, machine, dir) => {
       const t = threads.find(x => x.id === id)!, m = machines.find(x => x.id === machine)!;

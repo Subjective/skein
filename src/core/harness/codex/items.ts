@@ -2,7 +2,7 @@
 // through itemEvents, so an event's id is the item's id from either source.
 import { dur as fmtDur } from '../../../shared/duration';
 import type { StepKind, ThreadEvent } from '../../../shared/types';
-import { clip, countDiff, errorKind, textOf, tidy } from '../common';
+import { clip, countDiff, errorKind, paramsOf, textOf, tidy } from '../common';
 import type { CollabAgentStatus } from './protocol/v2/CollabAgentStatus';
 import type { ThreadItem } from './protocol/v2/ThreadItem';
 import type { TurnError } from './protocol/v2/TurnError';
@@ -92,11 +92,11 @@ export function itemEvents(item: ThreadItem, started = false): ThreadEvent[] {
     }
     case 'mcpToolCall': {
       const out = item.error?.message ?? (item.result ? textOf(item.result.content) : '');
-      return [{ t: 'tool', id: item.id, kind: 'mcp', name: `${item.server}: ${item.tool}`, arg: argText(item.arguments), ...(out ? { out: clip(out) } : {}), status: item.error ? 'failed' : st(item.status), ...(dur(item.durationMs) ? { meta: dur(item.durationMs) } : {}) }];
+      return [{ t: 'tool', id: item.id, kind: 'mcp', name: `${item.server}: ${item.tool}`, arg: argText(item.arguments), ...params(item.arguments), ...(out ? { out: clip(out) } : {}), status: item.error ? 'failed' : st(item.status), ...(dur(item.durationMs) ? { meta: dur(item.durationMs), ms: item.durationMs ?? undefined } : {}) }];
     }
     case 'dynamicToolCall': {
       const out = item.contentItems ? textOf(item.contentItems) : '';
-      return [{ t: 'tool', id: item.id, name: item.tool, arg: argText(item.arguments), ...(out ? { out: clip(out) } : {}), status: item.success === false ? 'failed' : st(item.status) }];
+      return [{ t: 'tool', id: item.id, name: item.tool, arg: argText(item.arguments), ...params(item.arguments), ...(out ? { out: clip(out) } : {}), status: item.success === false ? 'failed' : st(item.status) }];
     }
     case 'webSearch': {
       const a = item.action;
@@ -109,13 +109,13 @@ export function itemEvents(item: ThreadItem, started = false): ThreadEvent[] {
       const agent = item.receiverThreadIds[0];
       const state = agent ? item.agentsStates[agent] : undefined;
       const status: Status = state ? agentStatus(state.status) : item.status === 'failed' ? 'failed' : 'running';
-      return [{ t: 'sub', id: item.id, name: item.model ? `Agent (${item.model})` : 'Agent', task: tidy(item.prompt ?? '', 160), status, ...(agent ? { agent, followUps: true } : {}) }];
+      return [{ t: 'sub', id: item.id, name: 'Agent', ...(item.model ? { model: item.model } : {}), task: tidy(item.prompt ?? '', 160), status, ...(agent ? { agent, followUps: true } : {}) }];
     }
     case 'subAgentActivity': {
       // multi-agent v2 reports a sub-agent's start (and later how it ended) instead of the collab call; its task is
       // not exposed, so the row shows the task name it was spawned under (/root/repo_survey: "Repo survey")
       if (item.kind !== 'started') return [];
-      return [{ t: 'sub', id: item.id, name: item.model ? `Agent (${item.model})` : 'Agent', task: taskName(item.agentPath), status: 'running', agent: item.agentThreadId, followUps: true }];
+      return [{ t: 'sub', id: item.id, name: 'Agent', ...(item.model ? { model: item.model } : {}), task: taskName(item.agentPath), status: 'running', agent: item.agentThreadId, followUps: true }];
     }
     case 'imageView': return [{ t: 'tool', id: item.id, kind: 'read', name: 'View image', arg: item.path, status: 'done' }];
     // item/started: under way, the notice shimmers; item/completed rewrites it in place
@@ -126,6 +126,7 @@ export function itemEvents(item: ThreadItem, started = false): ThreadEvent[] {
   }
 }
 
+const params = (v: unknown) => { const p = paramsOf(v); return p ? { params: p } : {}; };
 const taskName = (path: string) => { const s = (path.split('/').pop() ?? '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 
 const agentStatus = (s: CollabAgentStatus): Status => (s === 'pendingInit' || s === 'running' ? 'running' : s === 'completed' ? 'done' : 'failed');

@@ -27,6 +27,14 @@ export const tidy = (s: string, n = 80) => {
 /** Long tool output is cut so a chat event stays small; the full text lives in the harness's history. */
 export const clip = (s: string, n = 6000) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
 
+/** A tool call's input as [name, value] lines for its box: strings as they are, anything else as compact JSON. */
+export const paramsOf = (input: unknown): [string, string][] | undefined => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const out = Object.entries(input as Record<string, unknown>).filter(([, v]) => v != null && v !== '')
+    .map(([k, v]): [string, string] => [k, clip(typeof v === 'string' ? v : JSON.stringify(v), 2000)]);
+  return out.length ? out : undefined;
+};
+
 /** Text blocks of an Anthropic-style or Codex-style content array. */
 export const textOf = (content: unknown): string => {
   if (typeof content === 'string') return content;

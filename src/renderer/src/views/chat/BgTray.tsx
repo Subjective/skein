@@ -19,7 +19,6 @@ import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
 import { Sh } from './Transcript';
 
 const ICON: Record<BgTask['kind'], string> = { shell: 'terminal', agent: 'agent', monitor: 'bell' };
-const ENDED: Record<Exclude<BgTask['status'], 'running'>, string> = { done: 'check', failed: 'alert', stopped: 'stop' };
 const hasOutput = (t: BgTask) => t.kind !== 'agent';
 const lastLine = (s: string) => s.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '';
 
@@ -28,7 +27,7 @@ export function taskMeta(t: BgTask, now = Date.now()) {
   const d = dur(Math.max(0, (t.ended ?? now) - t.started));
   if (t.status === 'running') return d;
   if (t.status === 'stopped') return `Stopped · ${d}`;
-  if (t.exit != null && t.exit !== 0) return `exit ${t.exit} · ${d}`;
+  if (t.exit != null && t.exit !== 0) return `Exit ${t.exit} · ${d}`;
   return t.status === 'failed' ? `Failed · ${d}` : d;
 }
 
@@ -138,11 +137,14 @@ export function BgTray(p: BgTrayProps) {
           {p.tasks.map((t, i) => (
             <div key={t.id} role="listitem" data-id={t.id} className={cx('bgrow', t.status, p.cursor === i + 1 && 'cur')}
               onMouseDown={e => { if (!(e.target as Element).closest('button')) p.onCursor(i + 1); }} onDoubleClick={() => show(t)}>
-              <span className="bgic"><Icon name={t.status === 'running' ? ICON[t.kind] : ENDED[t.status]} /></span>
+              <span className="bgic"><Icon name={ICON[t.kind]} /></span>
               {/* a task or a command's summary reads as words; a bare command as code */}
               {t.kind === 'agent' || t.cmd ? <span className="bglabel" title={t.cmd}>{t.label}</span> : <code className="bglabel">{t.label}</code>}
               <span className="bgline">{hasOutput(t) ? lines[t.id] ?? '' : ''}</span>
               <span className={cx('bgmeta', t.status === 'failed' && 'c-del')}>{taskMeta(t)}</span>
+              {/* how it is doing (a spinner, then a tick once it ended well), swapped for its actions on hover or the cursor */}
+              <span className="bgslot">
+              <span className="bgend">{t.status === 'running' ? <Spinner label="Running" /> : t.status === 'done' ? <Icon name="check" /> : null}</span>
               <span className={cx('bgact', p.cursor === i + 1 && 'on')}>
                 {t.kind === 'agent'
                   ? <IconButton icon="chat" label="Open" keys="enter" onClick={() => show(t)} />
@@ -150,6 +152,7 @@ export function BgTray(p: BgTrayProps) {
                 {t.status === 'running'
                   ? <IconButton icon="stop" label="Stop" keys="x" onClick={() => stop(t)} />
                   : <IconButton icon="x" label="Dismiss" keys="x" onClick={() => stop(t)} />}
+              </span>
               </span>
             </div>
           ))}
@@ -221,7 +224,7 @@ function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: 
   return (
     <section id="task-output" ref={ref} popover="auto" aria-label={`Output of ${label}`} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
       <div className="ci-h">
-        {!t || running ? <Spinner label="Running" /> : <Icon name={ENDED[t.status as keyof typeof ENDED]} />}
+        {t ? <Icon name={ICON[t.kind]} /> : <Spinner label="Running" />}
         {t?.cmd ? <span className="to-cmd to-sum" title={label}>{label}</span> : <code className="to-cmd" title={cmd}>{cmd}</code>}
         {t && <span className={cx('to-meta', t.status === 'failed' && 'c-del')}>{running ? `Running · ${taskMeta(t)}` : taskMeta(t)}</span>}
         <IconButton small icon="copy" label="Copy" keys="y" onClick={copy} />
