@@ -18,7 +18,7 @@
   --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --mono-w: 350;
-  --strong: 700;   /* **bold** in Markdown */
+  --strong: 600;   /* **bold** in Markdown: Semibold, as Cursor and Codex (and our headings) */
   /* Markdown's heading scale, shared by chat replies (chat.css) and the file's Preview (editor/theme.ts) */
   --prose-h1: 20px; --prose-h2: 17px; --prose-h3: 15px;
   --ease: 120ms ease;
@@ -51,9 +51,8 @@
   color-scheme: light;
 }
 
-/* Windows: Segoe UI's Bold is heavy at 14px, and Cascadia's 350 is its SemiLight face (macOS has no 350 mono, so it
-   draws Regular): Semibold and Regular read like the Mac */
-[data-os="win"] { --strong: 600; --mono-w: 400; }
+/* Windows: Cascadia's 350 is its SemiLight face, thin at 12px (macOS has no 350 mono, so it draws Regular) */
+[data-os="win"] { --mono-w: 400; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }

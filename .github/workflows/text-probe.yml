@@ -29,9 +29,10 @@ jobs:
           for i in $(seq 1 120); do curl -s localhost:5199 >/dev/null && break; sleep 1; done
           mkdir -p probe-out
           E=$(node -p "require('path').join('node_modules/electron/dist', require('fs').readFileSync('node_modules/electron/path.txt','utf8').trim())")
-          mkdir -p probe-out/t probe-out/sw
-          PROBE_OUT=probe-out/t PROBE_DPR=1.5 "$E" scripts/probe/text-probe.cjs || echo failed
-          PROBE_OUT=probe-out/sw PROBE_DPR=1.5 PROBE_SWITCH=disable-prefer-compositing-to-lcd-text "$E" scripts/probe/text-probe.cjs || echo failed
+          mkdir -p probe-out/after probe-out/before
+          for d in 1 1.25 1.5; do PROBE_OUT=probe-out/after PROBE_DPR=$d PROBE_SWITCH=disable-prefer-compositing-to-lcd-text "$E" scripts/probe/text-probe.cjs || echo "dpr $d failed"; done
+          git fetch -q origin main && git checkout FETCH_HEAD -- src/renderer/src/styles src/renderer/src/views/chat/chat.css && sleep 5
+          for d in 1 1.25 1.5; do PROBE_OUT=probe-out/before PROBE_DPR=$d "$E" scripts/probe/text-probe.cjs || echo "before dpr $d failed"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

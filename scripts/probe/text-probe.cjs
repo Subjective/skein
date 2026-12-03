@@ -55,9 +55,7 @@ app.whenReady().then(async () => {
   const BG = '.thread { background: var(--bg) !important; } ';
   const NOTICKS = '.ticks { overflow: visible !important; } ';
   const NOMASK = '.chat > .thread { -webkit-mask-image: none !important; mask-image: none !important; } ';
-  const B = '.chat > .thread { background-color: var(--bg) !important; } ';
-  const TWEAKS = [['none', ''], ['bg', B], ['bg+side', B + '.s-list { background-color: var(--side) !important; }'], ['bg+noticks', B + '.ticks { display: none !important; }'],
-    ['bg+noafter', B + '.chat > .thread::after { position: static !important; }'], ['bg+noticks+noafter', B + '.ticks { display: none !important; } .chat > .thread::after { display: none !important; }']];
+  const TWEAKS = [['none', '']];
   report.tweaks = {};
   for (const [n, css] of TWEAKS) {
     await js(`(()=>{let s=document.getElementById('tw'); if(!s){s=document.createElement('style'); s.id='tw'; document.head.append(s);} s.textContent=${JSON.stringify(css)};})()`);

@@ -2514,7 +2514,7 @@ await test('the transcript fades out above the composer, with a band in the pane
   assert.deepEqual(masked, []);
 });
 
-await test('Windows: bold is Semibold and code is Regular (Segoe UI Bold is heavy, Cascadia 350 is SemiLight); the Mac keeps 700 / 350', async p => {
+await test('Markdown bold is Semibold everywhere; code is Regular on Windows (Cascadia 350 is SemiLight), 350 on the Mac', async p => {
   const w = async os => {
     const q = await page({ os });
     try {
@@ -2526,7 +2526,7 @@ await test('Windows: bold is Semibold and code is Regular (Segoe UI Bold is heav
     } finally { await q.close(); }
   };
   assert.deepEqual(await w('win'), ['600', '400']);
-  assert.deepEqual(await w('mac'), ['700', '350']);
+  assert.deepEqual(await w('mac'), ['600', '350']);
 });
 
 await test('Markdown tables render as tables: alignment, formatting in cells, sideways scroll when wide', async p => {
