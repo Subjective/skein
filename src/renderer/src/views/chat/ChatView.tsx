@@ -561,8 +561,10 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     setTimeout(() => {
       const s = getSelection();
       // a double-click on blank space (beside a line, the margin, next to a bubble) does nothing: no stray VISUAL
-      // (a drag that started on text and ended past a line's or paragraph's end keeps its selection)
-      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY) && !onText(down.x, down.y)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
+      // (a drag that started on text and ended past a line's or paragraph's end keeps its selection). A triple
+      // click beside a line selects that line's paragraph, as the browser does; only one off every line does nothing
+      const beside = ev.detail >= 3;
+      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY, beside) && !onText(down.x, down.y, beside)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
       if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
       // with Vim keys off the mouse clicks and selects as in any app: no reader cursor, no NORMAL / VISUAL
       if (S.settings.vim) reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked

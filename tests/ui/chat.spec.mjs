@@ -2196,6 +2196,30 @@ await test('double-click on blank space beside a line does nothing', async p => 
   assert.notEqual(await mode(p), 'VISUAL');
 });
 
+await test('triple-click on blank space beside a line selects that paragraph and keeps it', async p => {
+  await p.setViewportSize({ width: 1000, height: 800 });
+  await openChat(p, 'Fix session-restore race');
+  await openAll(p);
+  const th = await p.locator('.pane.focus .keep.on .thread').boundingBox();
+  const triple = async (x, y, pause) => {
+    await p.mouse.move(x, y);
+    for (const n of [1, 2, 3]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); if (pause) await settle(p, pause); }
+    await settle(p, 200);
+  };
+  // beside the last line of a paragraph, and beside the first line of one that wraps; clicks at a person's pace and
+  // all at once (the second click's clean-up then runs after the third press)
+  const last = p.locator('.pane.focus .keep.on .m-asst p').last(), wrapped = p.locator('.pane.focus .keep.on .m-asst p').filter({ hasText: 'The restore path reads lastActive' }).first();
+  for (const [para, top] of [[last, false], [wrapped, true]]) for (const pause of [60, 0]) {
+    await para.scrollIntoViewIfNeeded();
+    const b = await para.boundingBox();
+    if (top) assert.ok(b.height > 30, 'the paragraph wraps');
+    await triple(th.x + th.width - 20, top ? b.y + 8 : b.y + b.height - 6, pause);
+    assert.equal(await mode(p), 'VISUAL');
+    assert.equal(await p.evaluate(() => getSelection().toString()), await para.innerText());
+    await keys(p, 'Escape');
+  }
+});
+
 await test('double-click on your own message: edit box with the word selected in INSERT; triple-click opens no menus', async p => {
   await openChat(p, 'Fix session-restore race');
   const word = async () => p.locator('.pane.focus .keep.on .m-user', { hasText: 'Add a regression test too' }).evaluate(el => {
