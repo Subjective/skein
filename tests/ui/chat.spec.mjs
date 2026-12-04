@@ -2233,6 +2233,16 @@ await test('triple-click on blank space beside a line selects that paragraph and
     assert.equal(await p.evaluate(() => getSelection().toString()), await para.innerText());
     await keys(p, 'Escape');
   }
+  // a line of an opened tool's output: that line
+  const out = p.locator('.pane.focus .keep.on pre.cx-out').filter({ hasText: 'PASS  sessions/lock.test.ts' }).first();
+  await out.scrollIntoViewIfNeeded();
+  const row = await out.evaluate(e => {
+    const t = [...e.childNodes].find(n => n.nodeType === 3 && n.data.includes('PASS  sessions/lock.test.ts')), i = t.data.indexOf('PASS  sessions/lock.test.ts');
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const b = r.getBoundingClientRect(); return b.y + b.height / 2;
+  });
+  await triple(th.x + th.width - 20, row, 60);
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await p.evaluate(() => getSelection().toString()), 'PASS  sessions/lock.test.ts');
 });
 
 await test('double-click on your own message: edit box with the word selected in INSERT; triple-click opens no menus', async p => {
