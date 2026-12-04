@@ -848,6 +848,90 @@ describe('Claude subagents', () => {
   });
 });
 
+// Shapes from Claude Code 2.1.329 (SDK 0.3.329): a "forked" skill (/code-review) runs as an agent of its own, with no
+// tool call. From the chat, the transcript keeps a caveat, your plain '/code-review' and its findings as a
+// local_command; its agent's transcript shares your message's promptId. From the terminal, it runs in the background:
+// the local_command names the agent (<forked-skill-launch>) and a <task-notification> with that task-id ends it.
+describe('Claude forked skills', () => {
+  const caveat = (uuid: string, parentUuid: string | null, entrypoint: string) => ({ type: 'user', uuid, parentUuid, isMeta: true, entrypoint, promptId: 'pr1', timestamp: '2026-12-04T17:00:00Z', message: { role: 'user', content: '<local-command-caveat>Caveat</local-command-caveat>' } });
+  const typed = (uuid: string, parentUuid: string, entrypoint: string) => ({ type: 'user', uuid, parentUuid, entrypoint, promptId: 'pr1', timestamp: '2026-12-04T17:00:00Z', message: { role: 'user', content: '/code-review' } });
+  const lc = (uuid: string, parentUuid: string, content: string, timestamp = '2026-12-04T17:01:05Z') => ({ type: 'system', subtype: 'local_command', uuid, parentUuid, content, timestamp });
+  const sideRows = [
+    { type: 'user', uuid: 's1', parentUuid: null, isSidechain: true, isMeta: true, promptId: 'pr1', agentId: 'af1', message: { role: 'user', content: [{ type: 'text', text: 'Review the diff.' }] } },
+    { type: 'assistant', uuid: 's2', parentUuid: 's1', isSidechain: true, agentId: 'af1', message: { id: 'sm1', role: 'assistant', content: [{ type: 'tool_use', id: 'tuG', name: 'Bash', input: { command: 'git diff' } }] } },
+    { type: 'user', uuid: 's3', parentUuid: 's2', isSidechain: true, agentId: 'af1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tuG', content: '+b' }] } },
+  ];
+
+  it('history from the chat: your message, the review as a subagent row with how long it ran, then its findings', () => {
+    const rows = [caveat('c1', null, 'sdk-ts'), typed('c2', 'c1', 'sdk-ts'), lc('c3', 'c2', '<local-command-stdout>No issues found.\n\nScope: f.txt</local-command-stdout>')];
+    expect(parseClaudeTranscript(rows).events.map(e => { const { at: _, ...r } = e as ThreadEvent & { at?: number }; return r; })).toEqual([
+      { t: 'user', id: 'c2', text: '/code-review' },
+      { t: 'sub', id: 'skill-c2', name: 'general-purpose', task: '/code-review', status: 'done', dur: '1m 5s', events: [] },
+      { t: 'text', id: 'lc-c3', text: 'No issues found.\n\nScope: f.txt' },
+    ]);
+  });
+
+  it('history from the terminal: the row names its agent and runs until the task notification, with no "Running in the background" line', () => {
+    const launch = '<local-command-stdout>Running in the background as @code-review</local-command-stdout>\n<forked-skill-launch>{"agentId":"af1","skillName":"code-review"}</forked-skill-launch>';
+    const note = { type: 'user', uuid: 'c4', parentUuid: 'c3', entrypoint: 'cli', timestamp: '2026-12-04T17:00:40Z', message: { role: 'user', content: '<task-notification>\n<task-id>af1</task-id>\n<status>completed</status>\n<summary>Agent "/code-review" finished</summary>\n</task-notification>' } };
+    const rows = [caveat('c1', null, 'cli'), typed('c2', 'c1', 'cli'), lc('c3', 'c2', launch, '2026-12-04T17:00:01Z')];
+    const running = parseClaudeTranscript(rows).events;
+    expect(running.map(e => e.t)).toEqual(['user', 'sub']);
+    expect(running[1]).toMatchObject({ id: 'skill-c2', status: 'running', agent: 'af1' });
+    const reply = { type: 'assistant', uuid: 'c5', parentUuid: 'c4', timestamp: '2026-12-04T17:00:45Z', message: { id: 'm5', role: 'assistant', content: [{ type: 'text', text: 'The review found nothing.' }] } };
+    const done = parseClaudeTranscript([...rows, note, reply]).events;
+    expect(done.map(e => e.t)).toEqual(['user', 'sub', 'text', 'worked']);
+    expect(done[1]).toMatchObject({ status: 'done', dur: '40s', agent: 'af1' });
+  });
+
+  it("opens the agent's transcript by the promptId it shares with your message", async () => {
+    const home = mkdtempSync(join(tmpdir(), 'skein-fork-'));
+    const proj = join(home, '.claude', 'projects', '-p'), dir = join(proj, 'sess', 'subagents');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(proj, 'sess.jsonl'), [caveat('c1', null, 'sdk-ts'), typed('c2', 'c1', 'sdk-ts')].map(o => JSON.stringify(o)).join('\n'));
+    writeFileSync(join(dir, 'agent-af1.jsonl'), sideRows.map(o => JSON.stringify(o)).join('\n'));
+    writeFileSync(join(dir, 'agent-af1.meta.json'), JSON.stringify({ agentType: 'general-purpose' }));
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CFG: process.env.CLAUDE_CONFIG_DIR };
+    process.env.HOME = process.env.USERPROFILE = home; delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const local = { id: 'local', name: 'This computer' } as Machine;
+      expect((await claudeSubHistory(local, 'sess', 'skill-c2')).events.map(e => [e.t, e.id])).toEqual([['tool', 'tuG']]);
+    } finally {
+      for (const [k, v] of [['HOME', was.HOME], ['USERPROFILE', was.USERPROFILE], ['CLAUDE_CONFIG_DIR', was.CFG]] as const) if (v == null) delete process.env[k]; else process.env[k] = v;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('live: the row shows when the agent starts, its messages (which come once it ends) fill it, and the findings follow', async () => {
+    const parent = 'forked-command-code-review';
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const sdk = fakeSdk(async function* () {
+      yield { type: 'system', subtype: 'task_started', task_id: 'af1', description: '/code-review', subagent_type: 'general-purpose', task_type: 'local_agent', skip_transcript: true, ambient: true };
+      await gate;
+      yield { type: 'system', subtype: 'task_notification', task_id: 'af1', status: 'completed', summary: '/code-review', skip_transcript: true, ambient: true };
+      yield { type: 'user', uuid: 's1', message: { role: 'user', content: [{ type: 'text', text: 'Review the diff.' }] }, parent_tool_use_id: parent, agent_id: 'af1' };
+      yield { type: 'assistant', uuid: 's2', message: { id: 'sm1', content: [{ type: 'tool_use', id: 'tuG', name: 'Bash', input: { command: 'git diff' } }] }, parent_tool_use_id: parent, agent_id: 'af1' };
+      yield { type: 'user', uuid: 's3', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tuG', content: '+b' }] }, parent_tool_use_id: parent, agent_id: 'af1' };
+      yield { type: 'assistant', uuid: 'r1', parent_tool_use_id: null, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'No issues found.\n\nScope: f.txt' }] } };
+      yield result(0);
+    } as () => AsyncGenerator<SDKMessage>);
+    const h = fakeHost([{ id: 't1', harness: 'claude', sessionId: 's', dir: process.cwd() }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: '/code-review' });
+    await until(() => h.view().some(e => e.t === 'sub'));
+    const you = h.view().find(e => e.t === 'user')!;
+    expect(h.view().find(e => e.t === 'sub')).toMatchObject({ id: 'skill-' + you.id, name: 'general-purpose', task: '/code-review', status: 'running', agent: 'af1' });
+    release();
+    await until(() => h.view().some(e => e.t === 'text'));
+    const sub = h.view().find(e => e.t === 'sub') as Extract<ThreadEvent, { t: 'sub' }>;
+    expect(sub.status).toBe('done');
+    expect(sub.events?.map(e => [e.t, e.id])).toEqual([['user', 'p-skill-' + you.id], ['tool', 'tuG']]);
+    expect(h.view().filter(e => e.t !== 'worked').map(e => e.t)).toEqual(['user', 'sub', 'text']);
+    await d.release();
+  });
+});
+
 // Shapes from Claude Code 2026-11 (SDK 0.3.329): a Bash call with run_in_background returns at once with
 // toolUseResult.backgroundTaskId; task_started / task_notification bracket the process, and the transcript keeps a
 // <task-notification> naming the tool call and how it ended.

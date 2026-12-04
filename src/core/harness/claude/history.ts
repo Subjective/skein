@@ -3,7 +3,7 @@
 // conversation is the chain from the newest entry back through parentUuid, not the file in order.
 import type { Machine, SubHistory, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import { harnessFileWith, jsonLines, readHarnessFile } from '../common';
-import { ClaudeFold, collector, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
+import { ClaudeFold, collector, forkedLaunch, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
 
 type Entry = Record<string, unknown> & { uuid?: string; parentUuid?: string | null; logicalParentUuid?: string | null; type?: string; isSidechain?: boolean; timestamp?: string };
 
@@ -71,8 +71,9 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
       // a local command (Claude Code answered it, not the model) and what it printed: see fold.said
       else if (!sub && e.subtype === 'local_command') {
         const raw = String((e as { content?: unknown }).content ?? '');
-        const out = localOutput(raw);
-        if (out != null) fold.said('lc-' + e.uuid, out); else fold.localCommand(raw, typeof e.entrypoint === 'string' ? e.entrypoint : undefined);
+        const out = localOutput(raw), launch = forkedLaunch(raw);
+        if (launch) fold.forkLaunched(launch);
+        else if (out != null) fold.said('lc-' + e.uuid, out, Number.isNaN(at) ? undefined : at); else fold.localCommand(raw, typeof e.entrypoint === 'string' ? e.entrypoint : undefined);
       }
       else if (!sub && e.subtype === 'turn_duration' && typeof e.durationMs === 'number' && turnStart != null) {
         const end = Number.isNaN(at) ? Math.max(turnEnd, timedEnd) : at;
@@ -134,14 +135,23 @@ export async function claudeSubHistory(m: Machine, sessionId: string | undefined
   if (!sessionId || !/^[\w-]+$/.test(sessionId) || !/^[\w-]+$/.test(toolId)) return { events: [] };
   const dir = [...configDir(m), 'projects', '*', sessionId, 'subagents'];
   if (!agent || !/^[\w-]+$/.test(agent)) {
-    const meta = await harnessFileWith(m, [...dir, 'agent-*.meta.json'], toolId);
-    agent = meta?.match(/^agent-([\w-]+)\.meta\.json$/)?.[1];
+    // a forked skill's agent (fold.forkId): its transcript shares the promptId of the message that ran it
+    const promptId = toolId.startsWith('skill-') ? await promptIdOf(m, sessionId, toolId.slice(6)) : undefined;
+    const hit = promptId ? await harnessFileWith(m, [...dir, 'agent-*.jsonl'], `"promptId":"${promptId}"`) : await harnessFileWith(m, [...dir, 'agent-*.meta.json'], toolId);
+    agent = hit?.match(/^agent-([\w-]+)\.(?:meta\.json|jsonl)$/)?.[1];
     if (!agent) return { events: [] };
   }
   const text = await readHarnessFile(m, [...dir, `agent-${agent}.jsonl`]);
   if (!text) return { events: [] };
   const h = parseClaudeTranscript(text, toolId);
   return { events: h.events, ...(h.model ? { model: h.model } : {}) };
+}
+
+/** The promptId Claude Code gave a message of yours (the turn it started shares it). */
+async function promptIdOf(m: Machine, sessionId: string, uuid: string): Promise<string | undefined> {
+  const text = await readClaudeTranscript(m, sessionId).catch(() => null);
+  const e = text ? jsonLines(text).find(x => x.uuid === uuid) : undefined;
+  return typeof e?.promptId === 'string' && /^[\w-]+$/.test(e.promptId) ? e.promptId : undefined;
 }
 
 export type ForkFn = (sessionId: string, o: { upToMessageId?: string }) => Promise<{ sessionId: string }>;
