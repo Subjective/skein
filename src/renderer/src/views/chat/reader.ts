@@ -555,6 +555,9 @@ export class Reader {
       const want = d < 0 ? rect.top - (ilh - rect.height) / 2 - ilh : rect.bottom + (ilh - rect.height) / 2 + ilh;
       if (more && (d < 0 ? want < top - 1 : want > bottom + 1)) { inner.scrollTop += d < 0 ? want - top : want - bottom; rect = box(); if (!rect) return false; }
     }
+    // `moved`: how far the probe has scrolled the transcript, so each step goes on from where the last one looked (the
+    // cursor's rect is from before the scroll); without it every step past the edge scrolled again and lines were skipped
+    let moved = 0;
     const probe = (y: number) => {
       // nearest the cursor's column first, so the first line found is the one to land on
       const b = sc.getBoundingClientRect(), xs = [x]; for (let px = b.left + 10; px < b.right - 4; px += 18) xs.push(px);
@@ -566,7 +569,9 @@ export class Reader {
         if (blank(c.startContainer as Text, c.startOffset)) continue;
         if (row && row.contains(c.startContainer)) continue;
         const cr = c.getClientRects()[0];
-        if (cr && ((!row && Math.abs(cr.top - rect.top) < 3) || y < cr.top - 3 || y > cr.bottom + 3)) continue;
+        // the cursor's own line is where its rect was before the probe scrolled (`moved`): a line the scroll brought
+        // to that height is the next one, not the cursor's
+        if (cr && ((!row && Math.abs(cr.top - (rect.top - moved)) < 3) || y < cr.top - 3 || y > cr.bottom + 3)) continue;
         // going up into a long message that is cut short (k from its Show more): the lines fading out at its fold
         // would open it (reveal), so the cursor goes on to the last line above the fade and the message stays shut
         const clip = d < 0 && cr ? c.startContainer.parentElement?.closest('.m-clip.shut') : null;
@@ -575,9 +580,6 @@ export class Reader {
       }
       return null;
     };
-    // `moved`: how far the probe has scrolled the transcript, so each step goes on from where the last one looked (the
-    // cursor's rect is from before the scroll); without it every step past the edge scrolled again and lines were skipped
-    let moved = 0;
     for (let i = 1; i <= 16; i++) {
       let y = (d > 0 ? rect.bottom + i * lh * 0.55 - 3 : rect.top - i * lh * 0.55 + 3) - moved;
       const b = sc.getBoundingClientRect();
