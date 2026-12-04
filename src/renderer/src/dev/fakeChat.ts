@@ -24,6 +24,18 @@ const restoreDiff = `@@ -41,6 +41,7 @@
 
 let n = 0;
 const id = () => 'e' + ++n;
+/** Every kind of Markdown a reply draws, as an agent wrote it: a sample file in a fence whose inner fence ends the
+ *  outer one early, so the rest draws as Markdown and the last fence holds a wide line under a blank one
+ *  (tests/ui chat "reader: j / k through every kind of Markdown"). */
+const SAMPLE_MD = [
+  'Here is a sample that shows every element:', '', '```markdown', '# Heading 1', '', 'Some **bold**, *italic* and `code`.', '',
+  ...Array.from({ length: 14 }, (_, i) => `- Item ${i + 1}`), '', '> This is a quote.', '> > Nested quotes work too.', '', '## Code Block', '',
+  '```js', 'function greet(name) {', '  return `Hello, ${name}!`;', '}', '```', '', '## Table', '', '| Name | Role | Status |', '| --- | --- | --- |',
+  '| Alice | Engineer | **Active** |', '| Bob | Designer | Away |', '| Charlie | **Team Lead** | Active |', '', '## Horizontal Rule', '', '---', '',
+  '## List', '', '- First item', '  - Nested item', '- Second item', '', '1. Step one', '2. Step two', '', '> A quote after the list.', '',
+  '## Footnote', '', 'Here\'s a sentence with a footnote.[^1]', '', '[^1]: This is the footnote text, with **bold** inside.', '```', '',
+  'The code block in the middle uses triple backticks inside the outer block. If you paste this into a file, use four backticks for the outer fence so the inner one stays inside it.',
+].join('\n');
 const RECAP = 'You asked why session restores sometimes read a stale `lastActive`, and the cause was a read before the store flushed. The fix takes the restore lock and waits for the flush before reading, with a regression test added. Next: run the full suite and open the PR.';
 const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id: id(), text, images });
 /** A message you send has its time, as the drivers stamp it. */
@@ -278,8 +290,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
       // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)
+      // ask for a "markdown sample" and the reply draws every kind of Markdown (tests/ui chat "reader: j / k through every kind of Markdown")
       // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
       reply(thread, /\bimages\b/i.test(m.text) ? 'Here is the screenshot:\n\n![The app](docs/screenshot.png)\n\nAnd one that is gone: ![Old logo](docs/old-logo.png)'
+        : /\bmarkdown sample\b/i.test(m.text) ? SAMPLE_MD
         : /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
         : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
     },
