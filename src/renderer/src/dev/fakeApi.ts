@@ -13,6 +13,8 @@ const listeners = new Set<(e: SkeinEvent) => void>();
 // a push is a copy, as IPC's is: the UI never shares an object the stand-in goes on changing (tests/ui queue Undo)
 const emit = (e: SkeinEvent) => { const c = structuredClone(e); setTimeout(() => listeners.forEach(f => f(c)), 0); };
 const now = Date.now(), min = 60_000;
+/** Files outside the fake project that exist, so a reply's paths to them link (a Windows one among them). */
+const ELSEWHERE = new Set(['C:/Users/you/Pictures/fun.png', '/etc/hosts']);
 const machines: Machine[] = [
   { id: 'local', name: 'This PC', os: 'Windows', link: 'up', has: ['claude', 'codex', 'agy'], home: 'C:\\Users\\you' },
   { id: 'linux', name: 'linux', os: 'Linux', link: 'up', has: ['claude', 'codex'], ssh: { host: 'linux-dev' }, home: '/home/you' },
@@ -138,6 +140,7 @@ export const fakeApi: SkeinBridge = {
   fs: {
     list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : /\.config\/skein\/?$/.test(dir) ? [{ name: 'vimrc', dir: false, hidden: false }] : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),
     read: async (_m, p) => (fakeFs.owns(p) ? fakeFs.read(p) : /\.config\/skein\/vimrc$/.test(p) ? settings.vimrc : ''), readBytes: async (_m, p) => (fakeFs.owns(p) ? fakeFs.readBytes(p) : new Uint8Array()), copyFile: async (m, p) => { (window as unknown as { __copiedFile?: string }).__copiedFile = m + ':' + p; }, write: async (_m, p, t) => { if (fakeFs.owns(p)) await fakeFs.write(p, t); }, resolve: async (_m, p) => p,
+    areFiles: async (_m, ps) => ps.map(p => (fakeFs.owns(p) ? fakeFs.isFile(p) : ELSEWHERE.has(p))),
     find: async (_m, dir) => (fakeFs.owns(dir) ? fakeFs.files() : ['README.md', 'package.json', 'src/main/index.ts', 'src/core/pty.ts', 'src/core/files.ts', 'src/renderer/src/shell/App.tsx', 'src/renderer/src/shell/overlays.tsx', 'docs/VIM-MODEL.md']),
   },
   threads: {

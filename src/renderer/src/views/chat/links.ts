@@ -46,3 +46,18 @@ export function chatLink(href: string, dir: string): ChatLink {
   const path = normalize(h);
   return path ? { kind: 'file', dir, path, ...at } : { kind: 'none' };
 }
+
+/** A bare file name worth asking about: one with a common extension (`foo.bar` is not). */
+const NAMED = /\.(md|mdx|txt|json|jsonl|ya?ml|toml|ini|cfg|conf|env|lock|log|csv|xml|html?|css|scss|tsx?|jsx?|mjs|cjs|py|rs|go|rb|php|java|kt|swift|c|h|cc|cpp|hpp|cs|lua|sql|sh|ps1|bat|png|jpe?g|gif|webp|svg|pdf)$/i;
+
+/** Inline code that may name a file: the whole span is a path (absolute, `~/…`, or relative with a folder, `/` or
+ *  `\` between) or a file name with a common extension, with a line after it as links take one (`:12`, `#L12`).
+ *  Null for anything else. Whether the file is there is asked after (markdown's FileCode): a span that names
+ *  nothing, or a folder, stays code. */
+export function codePath(c: string): string | null {
+  if (!c || c.length > 512 || /^[\s-]|\s$|[\n\t"<>|*?`$%{};=]/.test(c) || /^([a-z][a-z0-9+.-]+:\/\/|www\.)/i.test(c)) return null;
+  const p = c.replace(/(?::\d+){1,2}$|#L\d+(?:C\d+)?(?:-L?\d+)?$/i, ''), name = p.split(/[\\/]/).pop()!;
+  const abs = /^([a-z]:)?[\\/]|^~[\\/]/i.test(p);
+  if (!name || name === '.' || name === '..' || (/\s/.test(p) && !abs)) return null;   // a space: only in a whole path
+  return abs || /[\\/]/.test(p) || NAMED.test(name) ? c : null;
+}

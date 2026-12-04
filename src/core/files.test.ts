@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { find } from './files';
+import { areFiles, find } from './files';
 
 const local = { id: 'local', name: 'This PC', link: 'up', has: [] } as never;
 
@@ -18,6 +18,14 @@ describe('find', () => {
     writeFileSync(join(d, 'a', 'x.txt'), ''); writeFileSync(join(d, 'a', 'node_modules', 'y.js'), '');
     writeFileSync(join(d, '.cache', 'z.log'), ''); writeFileSync(join(d, '.bashrc'), '');
     expect((await find(local, d)).sort()).toEqual(['.bashrc', 'a/x.txt']);
+  });
+});
+
+describe('areFiles', () => {
+  it('says which paths are files, not folders or nothing', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'skein-are-'));
+    writeFileSync(join(d, 'a b.png'), '');
+    expect(await areFiles(local, [join(d, 'a b.png'), d, join(d, 'gone.md')])).toEqual([true, false, false]);
   });
 });
 
