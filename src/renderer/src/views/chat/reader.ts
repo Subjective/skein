@@ -135,7 +135,7 @@ export class Reader {
     return out;
   }
   private textAt(node: Node, off: number): Pt | null {
-    if (node.nodeType === 3) { const t = node as Text; return { n: t, o: Math.max(0, Math.min(off, t.data.length - 1)) }; }
+    if (node.nodeType === 3) { const t = node as Text; return { n: t, o: solid(t, Math.max(0, Math.min(off, t.data.length - 1))) }; }
     const kid = node.childNodes[off] || node.childNodes[node.childNodes.length - 1] || node;
     if (kid.nodeType === 3 && (kid as Text).data.trim()) return { n: kid as Text, o: 0 };
     const ns = this.texts(kid); return ns[0] ? { n: ns[0], o: 0 } : null;
@@ -525,7 +525,7 @@ export class Reader {
     const { n, q, row } = best;
     if (row) { const p = this.firstText(row); return p && { p, seen: bs }; }
     const c = bs ? caretAt(Math.min(Math.max(x, q.left + 1), q.right - 1), (Math.max(q.top, band.lo) + Math.min(q.bottom, band.hi)) / 2) : null;
-    return { p: { n, o: Math.min(c && c.startContainer === n ? c.startOffset : lineStart(n, q), n.data.length - 1) }, seen: bs };
+    return { p: { n, o: solid(n, Math.min(c && c.startContainer === n ? c.startOffset : lineStart(n, q), n.data.length - 1)) }, seen: bs };
   }
   /** Up or down a line by geometry, which works on any static text. */
   private vert(d: number): boolean {
@@ -555,6 +555,9 @@ export class Reader {
       const want = d < 0 ? rect.top - (ilh - rect.height) / 2 - ilh : rect.bottom + (ilh - rect.height) / 2 + ilh;
       if (more && (d < 0 ? want < top - 1 : want > bottom + 1)) { inner.scrollTop += d < 0 ? want - top : want - bottom; rect = box(); if (!rect) return false; }
     }
+    // `moved`: how far the probe has scrolled the transcript, so each step goes on from where the last one looked (the
+    // cursor's rect is from before the scroll); without it every step past the edge scrolled again and lines were skipped
+    let moved = 0;
     const probe = (y: number) => {
       // nearest the cursor's column first, so the first line found is the one to land on
       const b = sc.getBoundingClientRect(), xs = [x]; for (let px = b.left + 10; px < b.right - 4; px += 18) xs.push(px);
@@ -562,9 +565,13 @@ export class Reader {
       for (const px of xs) {
         const c = caretAt(px, y);
         if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim()) continue;
+        // a blank line in a code block has no character to draw the cursor on: go on to the line beyond it
+        if (blank(c.startContainer as Text, c.startOffset)) continue;
         if (row && row.contains(c.startContainer)) continue;
         const cr = c.getClientRects()[0];
-        if (cr && ((!row && Math.abs(cr.top - rect.top) < 3) || y < cr.top - 3 || y > cr.bottom + 3)) continue;
+        // the cursor's own line is where its rect was before the probe scrolled (`moved`): a line the scroll brought
+        // to that height is the next one, not the cursor's
+        if (cr && ((!row && Math.abs(cr.top - (rect.top - moved)) < 3) || y < cr.top - 3 || y > cr.bottom + 3)) continue;
         // going up into a long message that is cut short (k from its Show more): the lines fading out at its fold
         // would open it (reveal), so the cursor goes on to the last line above the fade and the message stays shut
         const clip = d < 0 && cr ? c.startContainer.parentElement?.closest('.m-clip.shut') : null;
@@ -573,9 +580,6 @@ export class Reader {
       }
       return null;
     };
-    // `moved`: how far the probe has scrolled the transcript, so each step goes on from where the last one looked (the
-    // cursor's rect is from before the scroll); without it every step past the edge scrolled again and lines were skipped
-    let moved = 0;
     for (let i = 1; i <= 16; i++) {
       let y = (d > 0 ? rect.bottom + i * lh * 0.55 - 3 : rect.top - i * lh * 0.55 + 3) - moved;
       const b = sc.getBoundingClientRect();
@@ -871,6 +875,16 @@ function sideways(at: Range) {
     else if (r.right > right - m) el.scrollLeft += r.right - right + m;
     return;
   }
+}
+/** A blank line of a code block's text: the line break there is all there is, and it draws nothing. */
+function blank(n: Text, o: number): boolean { return n.data[o] === '\n' && (o === 0 || n.data[o - 1] === '\n'); }
+/** A character the cursor shows on. A line break draws nothing (a code block's text keeps its line breaks): at the
+ *  end of a line, its last character; on a blank line, the first character after it. */
+function solid(n: Text, o: number): number {
+  if (n.data[o] !== '\n') return o;
+  if (!blank(n, o)) return o - 1;
+  const i = n.data.slice(o).search(/\S/); if (i >= 0) return o + i;
+  const j = n.data.slice(0, o).search(/\S\s*$/); return j >= 0 ? j : o;
 }
 /** The first character of a text node on the line of a box (one of its getClientRects). */
 function lineStart(n: Text, line: DOMRect): number {

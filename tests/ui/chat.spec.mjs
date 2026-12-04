@@ -340,6 +340,48 @@ await test('reader: on a row of buttons the ghost rings the button the cursor wa
   assert.equal(await p.locator('.pane.focus .keep.on .rghost').count(), 0, 'Vim keys off: no ghost, as the composer has none');
 });
 
+// ---- j / k through every kind of Markdown a reply draws: a code block's blank line or line break has no character to
+// show the cursor on, so k from the code line below a blank one left it there unseen, and stuck ----
+await test('reader: j / k through every kind of Markdown (code, blank code lines, table, rule, lists, quotes) always shows the cursor', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('Show a markdown sample'); await composer(p).press('Enter');
+  const reply = p.locator('.pane.focus .keep.on .m-asst').filter({ hasText: 'four backticks' });
+  await reply.waitFor(); await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+  const at = () => p.evaluate(() => {
+    const h = [...(CSS.highlights.get('vcur') || [])][0]; if (!h) return null;
+    const r = h.getBoundingClientRect(), b = document.querySelector('.pane.focus .keep.on .thread').getBoundingClientRect();
+    const n = h.startContainer, d = n.data, o = h.startOffset, el = n.parentElement;   // the line: of code, else its block's text
+    const line = el.closest('pre') ? d.slice(d.lastIndexOf('\n', o - 1) + 1).split('\n')[0] : el.closest('p, li, td, th, h1, h2, h3').textContent;
+    return { ch: h.toString(), line: line.trim(), w: r.width, shows: r.top >= b.top && r.bottom <= b.bottom };
+  });
+  // on the last code block's line of text, under a blank line (where Josh's cursor was)
+  const code = reply.locator('pre').last(), box = await code.boundingBox();
+  await p.mouse.click(box.x + 40, box.y + box.height - 18); await settle(p);
+  let s = await at();
+  assert.ok(s && s.w > 0 && s.line.includes('code block in the middle'), `reading the code (${JSON.stringify(s)})`);
+  // k all the way up the reply, one line at a time, the cursor drawn on a character each time
+  const up = [];
+  for (let i = 0; i < 60 && !s.line.startsWith('Here is a sample'); i++) {
+    await keys(p, 'k'); const n = await at();
+    assert.ok(n && n.w > 0 && n.ch !== '\n' && n.shows, `k ${i + 1} shows the cursor on a character (${JSON.stringify(n)}, from ${JSON.stringify(s)})`);
+    assert.notDeepEqual(n, s, `k ${i + 1} moved`); s = n; up.push(n.line);
+  }
+  for (const want of ['[^1]: This is the footnote text, with bold inside.', 'Footnote', 'A quote after the list.', 'Step two', 'Nested item', 'Horizontal Rule', 'Charlie', 'Bob', 'Alice', 'Name', 'Table', '}', '```js', '## Code Block', '- Item 1', '# Heading 1', 'Here is a sample that shows every element:'])
+    assert.ok(up.includes(want), `k stopped on ${want} (${JSON.stringify(up)})`);
+  // and j back down to the last code line (one or two lines may pair up differently going down: fonts differ)
+  const down = [];
+  for (let i = 0; i < up.length + 5 && !s.line.includes('backticks inside the outer block'); i++) {
+    await keys(p, 'j'); const n = await at();
+    assert.ok(n && n.w > 0 && n.ch !== '\n' && n.shows, `j ${i + 1} shows the cursor on a character (${JSON.stringify(n)}, after ${JSON.stringify(down)})`);
+    s = n; down.push(n.line);
+  }
+  assert.ok(s.line.includes('backticks inside the outer block'), `j went back down to the last code line (${JSON.stringify(down)})`);
+  // a click on the blank line: the cursor goes to the line below it, not onto the line break
+  await keys(p, 'Escape'); const top = await code.boundingBox(); await p.mouse.click(top.x + 40, top.y + 18); await settle(p);
+  s = await at();
+  assert.ok(s && s.w > 0 && s.line.startsWith('The code block'), `the click shows the cursor on the code below (${JSON.stringify(s)})`);
+});
+
 /** The reader's cursor: its message's text (a bubble or a reply) and whether it is on screen. */
 const cursorAt = p => p.evaluate(() => {
   const h = [...(CSS.highlights.get('vcur') || [])][0], row = document.querySelector('.pane.focus .keep.on .rowcur');
