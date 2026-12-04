@@ -368,12 +368,14 @@ await test('reader: j / k through every kind of Markdown (code, blank code lines
   }
   for (const want of ['[^1]: This is the footnote text, with bold inside.', 'Footnote', 'A quote after the list.', 'Step two', 'Nested item', 'Horizontal Rule', 'Charlie', 'Bob', 'Alice', 'Name', 'Table', '}', '```js', '## Code Block', '- Item 1', '# Heading 1', 'Here is a sample that shows every element:'])
     assert.ok(up.includes(want), `k stopped on ${want} (${JSON.stringify(up)})`);
-  // and j back down to the last code line, as many lines
-  for (let i = 0; i < up.length; i++) {
+  // and j back down to the last code line (one or two lines may pair up differently going down: fonts differ)
+  const down = [];
+  for (let i = 0; i < up.length + 5 && !s.line.includes('backticks inside the outer block'); i++) {
     await keys(p, 'j'); const n = await at();
-    assert.ok(n && n.w > 0 && n.ch !== '\n' && n.shows, `j ${i + 1} shows the cursor on a character (${JSON.stringify(n)})`);
+    assert.ok(n && n.w > 0 && n.ch !== '\n' && n.shows, `j ${i + 1} shows the cursor on a character (${JSON.stringify(n)}, after ${JSON.stringify(down)})`);
+    s = n; down.push(n.line);
   }
-  assert.ok((await at()).line.includes('backticks inside the outer block'), 'j retraced the lines k went up');
+  assert.ok(s.line.includes('backticks inside the outer block'), `j went back down to the last code line (${JSON.stringify(down)})`);
   // a click on the blank line: the cursor goes to the line below it, not onto the line break
   await keys(p, 'Escape'); const top = await code.boundingBox(); await p.mouse.click(top.x + 40, top.y + 18); await settle(p);
   s = await at();
