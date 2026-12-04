@@ -2106,6 +2106,21 @@ await test('composer: a double or triple click selects in INSERT, and typing rep
   assert.equal(await mode(p), 'VISUAL');
 });
 
+await test('composer: a triple click shows the line alone from the third press, not a piece of the next line first', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('hello brave world\nsecond line');
+  const b = await p.locator('.pane.focus .keep.on .compw .cm-line').first().boundingBox();
+  await p.mouse.move(b.x + 50, b.y + b.height / 2);
+  for (const n of [1, 2]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); }
+  await p.mouse.down({ clickCount: 3 });
+  const sel = () => composer(p).evaluate(el => { const [a, z] = window.__skein.at(el); return window.__skein.val(el).slice(a, z); });
+  assert.equal(await sel(), 'hello brave world', 'held down');
+  await p.mouse.up({ clickCount: 3 });
+  await settle(p);
+  assert.equal(await sel(), 'hello brave world');
+  assert.equal(await mode(p), 'INSERT');
+});
+
 await test('/ menu on Codex: its commands and its skills, a skill goes in as $name', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).pressSequentially('/');

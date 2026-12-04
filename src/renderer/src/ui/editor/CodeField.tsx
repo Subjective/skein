@@ -16,6 +16,7 @@ import { run } from '../../shell/commands';
 import { keymap } from '../../shell/overlays';
 import { S, toast, update } from '../../state/store';
 import { KEEPS } from '../VimField';
+import { lineClicks } from './mouse';
 import { route } from './route';
 import { inlinePreview } from './markdown';
 import { skeinTheme } from './theme';
@@ -255,7 +256,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
     setupVim();
     const ext: Extension[] = [
       comp.vim.of(S.settings.vim ? vim({ status: false }) : []),
-      drawSelection(), history(), EditorView.lineWrapping,
+      drawSelection(), history(), EditorView.lineWrapping, lineClicks,
       cmKeymap.of([...defaultKeymap.filter(b => b.key !== 'Enter' && b.key !== 'Mod-Enter'), ...historyKeymap]),
       skeinTheme, Prec.highest(fieldTheme),
       comp.ph.of(cmPlaceholder(props.current.placeholder ?? '')),
@@ -293,22 +294,9 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       if (m === 'VISUAL' || m === 'V-LINE') feed(cx, '<Esc>');
       if (modeOf(cx) === 'NORMAL') feed(cx, 'i');
     };
-    const up = (e: MouseEvent) => {
-      if (e.button !== 0 || e.detail < 3) return;
-      setTimeout(() => {
-        // CodeMirror's line selection runs on to the next line's start: keep the line break, so typing replaces the
-        // line's text and not the line under it
-        const { anchor, head } = v.state.selection.main, doc = v.state.doc;
-        const trim = (to: number, from: number) => (to > from && doc.lineAt(to).from === to ? to - 1 : to);
-        const sel = head >= anchor ? EditorSelection.single(anchor, trim(head, anchor)) : EditorSelection.single(trim(anchor, head), head);
-        if (!sel.eq(v.state.selection)) v.dispatch({ selection: sel });
-      }, 0);
-    };
     v.contentDOM.addEventListener('mousedown', down, true);
-    v.contentDOM.addEventListener('mouseup', up);
     return () => {
       v.contentDOM.removeEventListener('mousedown', down, true);
-      v.contentDOM.removeEventListener('mouseup', up);
       kept.set(props.current.id, { json: v.state.toJSON(fields), mode: modeOf(cmOf(v)) });
       v.destroy(); view.current = null;
     };

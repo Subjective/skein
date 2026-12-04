@@ -21,6 +21,7 @@ import { S, update } from '../../state/store';
 import { languageFor } from './lang';
 import { livePreview } from './markdown';
 import type { ImgBase } from '../images';
+import { lineClicks } from './mouse';
 import { route } from './route';
 import { skeinHighlight, skeinTheme } from './theme';
 import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, vimSel } from './vim';
@@ -232,7 +233,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const el = host.current!;
     const ext: Extension[] = [
       comp.vim.of(S.settings.vim ? vim({ status: false }) : []),
-      comp.gutter.of(props.current.live ? [] : gutterExt(props.current.numbers)), comp.wrap.of(props.current.wrap ? EditorView.lineWrapping : []), vline, highlightActiveLine(), drawSelection(), history(), bracketMatching(), indentOnInput(),
+      comp.gutter.of(props.current.live ? [] : gutterExt(props.current.numbers)), comp.wrap.of(props.current.wrap ? EditorView.lineWrapping : []), vline, highlightActiveLine(), drawSelection(), lineClicks, history(), bracketMatching(), indentOnInput(),
       EditorState.tabSize.of(4),
       cmKeymap.of([...defaultKeymap, ...historyKeymap]),
       skeinTheme, skeinHighlight,
@@ -262,20 +263,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         if (!view.current) return;
         const cmx = S.settings.vim && modeOf(cmOf(v)) !== 'INSERT' ? cmOf(v) : null;
         if (cmx && d >= 3) {
-          // CodeMirror's line selection ends at the next line's start: that line is not part of it
+          // the lines the triple click went over (lineClicks: each line's text, not the next line's start)
           const { anchor, head } = v.state.selection.main, doc = v.state.doc;
           const lineOf = (x: number, end: boolean) => doc.lineAt(end && x > 0 && doc.lineAt(x).from === x ? x - 1 : x);
           const a = lineOf(anchor, anchor > head), h = lineOf(head, head > anchor);
           v.dispatch({ selection: EditorSelection.cursor(a.from) });
           feed(cmx, '<Esc>', 'V');
           if (h.number !== a.number) feed(cmx, ...`${h.number}G`.split(''));
-        }
-        if (!cmx && d >= 3) {
-          // in INSERT or with Vim keys off, the line alone: CodeMirror's line selection runs on to the next line's start
-          const { anchor, head } = v.state.selection.main, doc = v.state.doc;
-          const trim = (to: number, from: number) => (to > from && doc.lineAt(to).from === to ? to - 1 : to);
-          const sel = head >= anchor ? EditorSelection.single(anchor, trim(head, anchor)) : EditorSelection.single(trim(anchor, head), head);
-          if (!sel.eq(v.state.selection)) v.dispatch({ selection: sel });
         }
         const sel = v.state.selection.main;
         props.current.onMouseSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));
