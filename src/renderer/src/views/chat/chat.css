@@ -32,10 +32,14 @@
 /* tables: the reply's width, scrolling sideways when wider; a grid of hairlines in a rounded box (Cursor) */
 .prose .tbl { --td-prose: 15em; margin: .2em 0 .9em; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
 .prose table { border-collapse: collapse; font-size: 13.5px; line-height: 1.5; min-width: 100%; }
-.prose th, .prose td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+/* a cell breaks between words only (prose breaks anywhere, which let a column with no header shrink to a letter) */
+.prose th, .prose td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .prose th { font-weight: 600; color: var(--fg); white-space: nowrap; }
-/* a cell of prose (`.w`, a sentence or more) wraps, but no narrower than a few words: a table with many columns
-   scrolls sideways rather than standing its sentences on end. Code in a cell (a name, a flag) stays on one line */
+/* a short cell (`.n`, a label or a value) stays on one line, as a header does, so a column of row labels under an
+   empty corner keeps its width. A cell of prose (`.w`, a sentence or more) wraps, but no narrower than a few words:
+   a table with many columns scrolls sideways rather than standing its sentences on end. Code in a cell (a name, a
+   flag) stays on one line */
+.prose td.n { white-space: nowrap; }
 .prose td.w { min-width: var(--td-prose); }
 .prose td code { white-space: nowrap; }
 .prose tbody tr:last-child td { border-bottom: 0; }
