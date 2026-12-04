@@ -253,13 +253,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     cm?.on('vim-mode-change', () => update(x => { x.tick++; }));
     // the mouse (VIM-MODEL rule 10): a drag or double click is VISUAL (Vim does that), a triple click the line in
     // V-LINE, and a triple click then drag every line it went over, still V-LINE; a settled selection offers Add to
-    // Chat. With Vim keys off the selection stays CodeMirror's own, and still offers Add to Chat
+    // Chat. In INSERT, or with Vim keys off, the selection stays CodeMirror's own (typing replaces it), and still
+    // offers Add to Chat
     const up = (e: MouseEvent) => {
       if (e.button !== 0) return;
       const d = e.detail;
       setTimeout(() => {
         if (!view.current) return;
-        const cmx = S.settings.vim ? cmOf(v) : null;
+        const cmx = S.settings.vim && modeOf(cmOf(v)) !== 'INSERT' ? cmOf(v) : null;
         if (cmx && d >= 3) {
           // CodeMirror's line selection ends at the next line's start: that line is not part of it
           const { anchor, head } = v.state.selection.main, doc = v.state.doc;
@@ -270,7 +271,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
           if (h.number !== a.number) feed(cmx, ...`${h.number}G`.split(''));
         }
         if (!cmx && d >= 3) {
-          // with Vim keys off, the line alone: CodeMirror's line selection runs on to the next line's start
+          // in INSERT or with Vim keys off, the line alone: CodeMirror's line selection runs on to the next line's start
           const { anchor, head } = v.state.selection.main, doc = v.state.doc;
           const trim = (to: number, from: number) => (to > from && doc.lineAt(to).from === to ? to - 1 : to);
           const sel = head >= anchor ? EditorSelection.single(anchor, trim(head, anchor)) : EditorSelection.single(trim(anchor, head), head);
