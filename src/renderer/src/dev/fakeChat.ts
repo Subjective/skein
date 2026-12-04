@@ -27,6 +27,13 @@ const id = () => 'e' + ++n;
 /** Every kind of Markdown a reply draws, as an agent wrote it: a sample file in a fence whose inner fence ends the
  *  outer one early, so the rest draws as Markdown and the last fence holds a wide line under a blank one
  *  (tests/ui chat "reader: j / k through every kind of Markdown"). */
+const DIAGRAM_MD = [
+  'How a message reaches the agent:', '',
+  '```mermaid', 'flowchart LR', '  C[Composer] -->|send| Q{Running?}', '  Q -->|yes| U[Queue]', '  Q -->|no| A[Agent]', '  U --> A', '```', '',
+  'And one with a typo:', '',
+  '```mermaid', 'flowchart LR', '  A --> ', '```', '',
+  'That is the whole path.',
+].join('\n');
 const SAMPLE_MD = [
   'Here is a sample that shows every element:', '', '```markdown', '# Heading 1', '', 'Some **bold**, *italic* and `code`.', '',
   ...Array.from({ length: 14 }, (_, i) => `- Item ${i + 1}`), '', '> This is a quote.', '> > Nested quotes work too.', '', '## Code Block', '',
@@ -290,9 +297,11 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
       // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)
+      // ask for a "diagram" and the reply draws a Mermaid flowchart, then one that can't be drawn (tests/ui chat)
       // ask for a "markdown sample" and the reply draws every kind of Markdown (tests/ui chat "reader: j / k through every kind of Markdown")
       // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
       reply(thread, /\bimages\b/i.test(m.text) ? 'Here is the screenshot:\n\n![The app](docs/screenshot.png)\n\nAnd one that is gone: ![Old logo](docs/old-logo.png)'
+        : /\bdiagram\b/i.test(m.text) ? DIAGRAM_MD
         : /\bmarkdown sample\b/i.test(m.text) ? SAMPLE_MD
         : /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
         : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);

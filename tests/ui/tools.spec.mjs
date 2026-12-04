@@ -987,6 +987,54 @@ await test('file: preview links: tab moves to the next and shows where it goes; 
   await crumbIs(p, /theme\.css/);
 });
 
+await test('file: a mermaid fence in the preview draws as a diagram; with the cursor in it its source shows, drawn live under it', async p => {
+  await openFiles(p);
+  await keys(p, '/');
+  await p.keyboard.type('FLOW.md');
+  await p.keyboard.press('Enter');
+  const drawn = F(p).locator('.md-mmdw:not(.edit)'), live = F(p).locator('.md-mmdw.edit');
+  await drawn.locator('.md-mmd-view > svg').waitFor();
+  assert.ok((await drawn.locator('.md-mmd-view > svg').textContent()).includes('Start session'), 'the sequence diagram\'s messages');
+  assert.equal(await F(p).locator('.cm-line', { hasText: 'sequenceDiagram' }).count(), 0, 'no source while the cursor is out of it');
+  assert.equal(await drawn.locator('.md-cb-head span').innerText(), 'mermaid');
+  // the cursor into it: the source, and the diagram under it
+  await keys(p, '1 0 G');
+  await F(p).locator('.cm-line', { hasText: 'Y->>S: New thread' }).waitFor();
+  await live.locator('.md-mmd-view > svg').waitFor();
+  assert.equal(await drawn.count(), 0);
+  // an edit draws again (the last drawing stays until the next is made)
+  await keys(p, 'A');
+  await p.keyboard.type(' now');
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => document.querySelector('.pane.focus .file-v .md-mmdw.edit .md-mmd-view > svg')?.textContent.includes('New thread now'));
+  // a line that can't be read: why, in place of the drawing; u brings the drawing back
+  await keys(p, 'o');
+  await p.keyboard.type('Y-->');
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => /^Couldn't draw this diagram: /.test(document.querySelector('.pane.focus .file-v .md-mmdw.edit .md-mmd-view.err')?.textContent ?? ''));
+  await keys(p, 'u');
+  await live.locator('.md-mmd-view > svg').waitFor();
+  // enter in its code opens it large; esc gives the keys back, the cursor where it was
+  const ln = await curLn(p);
+  await keys(p, 'Enter');
+  await p.locator('.lightbox img.vec').waitFor();
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+  assert.equal(await curLn(p), ln);
+  // out of it: drawn in place again; Show code puts the cursor on its first line of code; a click on it opens it large
+  await keys(p, 'G');
+  await drawn.locator('.md-mmd-view > svg').waitFor();
+  assert.equal(await live.count(), 0);
+  await drawn.getByRole('button', { name: 'Show code' }).click();
+  await F(p).locator('.cm-line', { hasText: 'sequenceDiagram' }).waitFor();
+  assert.equal(await curLn(p), 6);
+  await keys(p, 'G');
+  await drawn.locator('.md-mmd-view > svg').click();
+  await p.locator('.lightbox img.vec').waitFor();
+  await p.locator('.lightbox').click();
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+});
+
 await test('file: images in the preview draw in place of their syntax; on the cursor\'s line both show; a click or enter opens one large', async p => {
   await openFiles(p);
   await keys(p, '/');

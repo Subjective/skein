@@ -5,7 +5,7 @@ import { useDialogSurface } from './Dialog';
 
 function Lightbox({ src, close }: { src: string; close: () => void }) {
   useDialogSurface({ onEsc: close, key: k => { if (k === 'q' || k === '?' || k === 'enter' || k === 'space') { close(); return true; } return k.length === 1; } });
-  return <div className="scrim lightbox" role="dialog" aria-label="Image" onClick={close}><img src={src} alt="" /></div>;
+  return <div className="scrim lightbox" role="dialog" aria-label="Image" onClick={close}><img src={src} alt="" className={src.startsWith('data:image/svg+xml') ? 'vec' : undefined} /></div>;
 }
 
 /** Show an image full size. */
