@@ -29,7 +29,9 @@ import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
 import { rawAt } from './markdown';
 import { chatLink, OS_OPENS } from './links';
-import { openInTab, openLinkMenu, pointAt, webUrl } from '../tools/linkmenu';
+import { openInTab, openLinkMenu, webUrl } from '../tools/linkmenu';
+import { openContextMenu, pointAt } from '../../ui/contextmenu';
+import { yank } from '../../input/register';
 import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
 import { recentMouse } from '../../ui/VimField';
 import './chat.css';
@@ -608,11 +610,18 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     openFileAt({ machine: th.machine, dir: to.dir }, to.path, { line: to.line, col: to.col, split });
   };
   // a right-click (or shift-f10 / the menu key in the reader) on a web link: New tab or Default browser
+  // a right-click on a web link: its menu; elsewhere on one of your messages: Edit and resend, Copy (Josh, 2026-12-03)
   const onLinkMenu = (e: React.MouseEvent) => {
     const link = (e.target as Element).closest<HTMLElement>('.clink'), to = link && chatLink(link.dataset.href || '', th.dir);
-    if (to?.kind !== 'external' || !webUrl(to.url)) return;
+    if (to?.kind === 'external' && webUrl(to.url)) { e.preventDefault(); openLinkMenu(to.url, pointAt(e), t); return; }
+    const mine = !link ? (e.target as Element).closest<HTMLElement>('.m-user[data-ev]') : null;
+    if (!mine) return;
     e.preventDefault();
-    openLinkMenu(to.url, pointAt(e), t);
+    const id = mine.dataset.ev!, text = mine.querySelector<HTMLElement>(':scope > .m-clip > .mt')?.dataset.md ?? '';
+    openContextMenu(pointAt(e), [
+      { label: 'Edit and resend', icon: <Icon name="pencil" />, kbd: 'E', dis: !ctx.onEdit, data: () => { reader.clear(); ctx.onEdit?.(id); } },
+      { label: 'Copy', icon: <Icon name="copy" />, kbd: 'Y', dis: !text, data: () => { yank(text); toast('Copied', { icon: 'copy' }); } },
+    ], 'msg-menu');
   };
   // a field in this tab taking the focus takes the cursor too: the reader's goes (never two cursors)
   const onFocusIn = (e: React.FocusEvent) => { if ((e.target as Element).matches('textarea, input') && reader.on) reader.clear(); };

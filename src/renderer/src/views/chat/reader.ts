@@ -18,7 +18,8 @@ import { registerTab } from '../../input/surfaces';
 import { S, update } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { rawAt, rawLines } from './markdown';
-import { menuKey, menuOn } from '../tools/linkmenu';
+import { menuKey, menuOn } from '../../ui/contextmenu';
+import { canon } from '../../input/platform';
 
 /** Keys a count repeats. */
 const COUNTED = new Set(['h', 'l', 'w', 'b', 'e', 'j', 'k', '{', '}', 'left', 'right', 'up', 'down']);
@@ -704,6 +705,8 @@ export class Reader {
 
   /** A key, with a count before it (3w, 5j) and the shared search keys. */
   key(k: string): boolean {
+    // mod-c (ctrl-c on Windows, cmd-c on a Mac) copies a selection as y does, as in any app
+    if (k === canon('mod-c') && this.mode !== 'n') k = 'y';
     if (!this.br && !this.g && !this.z && this.count.feed(k)) return true;
     const n = this.count.take();
     if (this.search.key(k, n)) return true;
@@ -780,8 +783,9 @@ export class Reader {
       }
       if ('wbe0$'.includes(k) && k.length === 1) return true;
     }
-    // shift-f10 / the menu key on a link: its menu (a web link's New tab / Default browser), as a right-click opens it
-    if (this.mode === 'n' && menuKey(k)) { const l = this.linkAt(); if (l) menuOn(l); return !!l; }
+    // shift-f10 / the menu key on a link: its menu (a web link's New tab / Default browser), as a right-click opens it;
+    // on one of your messages, that message's (Edit and resend, Copy)
+    if (this.mode === 'n' && menuKey(k)) { const l = this.linkAt() ?? f.n.parentElement?.closest('.m-user[data-ev]'); menuOn(l); return !!l; }
     // enter (o, or shift-enter / O for a new split, or a Browser tab for a web link) on a link in the text follows it, as g x does
     const here = this.mode === 'n' && !this.row && ['enter', 'o', 'shift-enter', 'O'].includes(k) ? this.linkAt() : null;
     if (here) { this.follow(here, k === 'shift-enter' || k === 'O'); return true; }

@@ -5,6 +5,8 @@
 // / searches the tree, V selects lines and y copies them, gs scope, gb branch, c commit, C the commit menu, t the tree.
 // The mouse reaches the same things: a header's name opens the file, its copy button copies the path; a tree row
 // jumps to its file and, on hover, trades its counts for a revert button (a folder's reverts every file in it).
+// A right-click on a header or a tree row (shift-f10 / the menu key on the cursor's file) opens its menu: Open file,
+// Copy relative path, Stage, Revert; a folder's stages or reverts every file in it.
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Commit, DiffLine, DiffScope, FileDiff, RepoState, RevertUndo, ScopeCounts, ScopeSpec } from '@shared/api';
 import { api } from '../../api';
@@ -15,6 +17,8 @@ import { yank as yankReg } from '../../input/register';
 import type { Tab } from '../../state/layout';
 import { openLayer, S, thread, toast, update, useApp } from '../../state/store';
 import { openMenu } from '../../shell/overlays';
+import { menuKey, menuOn, openContextMenu, pointAt, type Act } from '../../ui/contextmenu';
+import { menuSep } from '../../ui/Menu';
 import { openBranches } from '../../shell/branches';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { ReaderSearch, type Searchable } from '../../ui/search';
@@ -204,6 +208,23 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
   const revertDir = (d: string) => { const fs = files.filter(f => dirOf(f.path) === d); return revertAll(fs, `${fs.length} file${fs.length === 1 ? '' : 's'} in ${d || 'the root'}`); };
   const copyPath = (f: FileDiff) => { yankReg(f.path); toast(<>Copied <b>{f.path}</b></>, { icon: 'copy' }); };
   const openF = (f: FileDiff, line = 1) => openFile({ machine: ctx.machine, dir: repo?.root || ctx.dir }, f.path, { line, from: t, newTab: true });
+  const fileMenu = (f: FileDiff, at: DOMRect) => {
+    const w = working(v.scope), on = f.staged === 'yes';
+    openContextMenu(at, [
+      { label: 'Open file', icon: <Icon name="newtab" />, kbd: 'O', dis: f.status === 'D', hint: f.status === 'D' ? 'Deleted' : undefined, data: () => { own(); openF(f); } },
+      { label: 'Copy relative path', icon: <Icon name="file" />, kbd: 'Y', data: () => copyPath(f) },
+      ...(w ? [menuSep<Act>(),
+        { label: on ? 'Unstage' : 'Stage', icon: <Icon name={on ? 'minus' : 'check'} />, kbd: 'S', data: () => void stage([f.path], !on) },
+        { label: 'Revert', icon: <Icon name="retry" />, kbd: 'X', data: () => void revert(f) }] : []),
+    ], 'changes-menu');
+  };
+  const dirMenu = (d: string, at: DOMRect) => {
+    const ps = files.filter(f => dirOf(f.path) === d).map(f => f.path), all = files.filter(f => dirOf(f.path) === d).every(f => f.staged === 'yes');
+    openContextMenu(at, [
+      { label: all ? 'Unstage all' : 'Stage all', icon: <Icon name={all ? 'minus' : 'check'} />, kbd: 'S', data: () => void stage(ps, !all) },
+      { label: 'Revert all', icon: <Icon name="retry" />, kbd: 'X', data: () => void revertDir(d) },
+    ], 'changes-menu');
+  };
   const unrevert = (undo: RevertUndo) => repo && run(async () => {
     await api.git.unrevert(ctx.machine, repo.root, undo);
     if (v.lastUndo?.undo.id === undo.id) v.lastUndo = null;
@@ -352,6 +373,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
       const explicit = v.count.explicit, n = v.count.take();
       if (v.search.key(k, n)) return true;
       if (splitKey(k)) { if (r?.k === 'line') openAt(r, true); return true; }   // shift-enter or O: the file in a new split
+      if (menuKey(k)) { if (r) menuOn(body.current?.querySelector(`.cfile[data-p="${CSS.escape(r.f.path)}"] > summary`)); return true; }
       switch (k) {
         case 'j': case 'down': go(v.cur + n); return true;
         case 'k': case 'up': go(v.cur - n); return true;
@@ -482,7 +504,7 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
               return (
                 <details key={f.path} className={cx('cfile', v.flash === f.path && 'flash')} open={open} data-p={f.path}>
                   <summary className={cx(v.cur === start && showCur && 'rowcur', sel && start >= sel[0] && start <= sel[1] && 'vsel')}
-                    onClick={e => { e.preventDefault(); v.cur = start; toggle(f); }}>
+                    onClick={e => { e.preventDefault(); v.cur = start; toggle(f); }} onContextMenu={e => { e.preventDefault(); own(); v.cur = start; update(); fileMenu(f, pointAt(e)); }}>
                     <Icon name="chev" className="ch" /><LangBadge path={f.path} />
                     <span className="f">{f.old && <>{f.old} <span className="dim">→</span> </>}
                       <button type="button" className="fo" title={`Open ${f.path} · ${kb('g f')}`} onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); own(); openF(f); }}>{f.path}</button>
@@ -527,12 +549,13 @@ export function ChangesView({ t, focused }: { t: Tab; focused: boolean }) {
             {!working(v.scope) && files.length > 0 && <div className="tf all"><span className="t">{files.length} file{files.length === 1 ? '' : 's'} changed</span></div>}
             {dirs.map(d => (
               <div key={d || '.'} role="group" aria-label={d || 'root'}>
-                {d && <div className="td"><Icon name="down" size="sm" /><span className="t">{d}</span>
+                {d && <div className="td" onContextMenu={working(v.scope) ? e => { e.preventDefault(); dirMenu(d, pointAt(e)); } : undefined}><Icon name="down" size="sm" /><span className="t">{d}</span>
                   {working(v.scope) && <IconButton icon="retry" small className="rv" label={`Revert every file in ${d}`} keys="X" onMouseDown={e => e.preventDefault()} onClick={() => void revertDir(d)} />}
                 </div>}
                 {shown.filter(f => dirOf(f.path) === d).map(f => (
                   // the whole row jumps to the file; its controls (the box, revert) do their own thing
-                  <div key={f.path} className={cx('tf', d && 'in', rowFile()?.path === f.path && 'on')} onMouseDown={e => e.preventDefault()} onClick={() => { own(); jump(f.path); }}>
+                  <div key={f.path} className={cx('tf', d && 'in', rowFile()?.path === f.path && 'on')} onMouseDown={e => e.preventDefault()} onClick={() => { own(); jump(f.path); }}
+                    onContextMenu={e => { e.preventDefault(); fileMenu(f, pointAt(e)); }}>
                     {working(v.scope) && <Checkbox on={staged(f)} label={`Stage ${f.path}`} onChange={on => void stage([f.path], on)} />}
                     <button type="button" className="tfn" title={f.path}><LangBadge path={f.path} /><span className="t">{baseName(f.path)}</span></button>
                     <span className="tend">

@@ -15,6 +15,7 @@ import { projectName } from './meta';
 import { moveMenu, startThreadDrag } from './move';
 import { openAddProject, openMachines, openMenu, openSettings } from './overlays';
 import { menuSep, type MenuItem } from '../ui/Menu';
+import { openContextMenu, pointAt, type Act } from '../ui/contextmenu';
 import { revealLabel } from '../views/tools/fileactions';
 import { showAuth } from './AuthDialog';
 import { pending, useChat } from '../views/chat/state';
@@ -159,19 +160,23 @@ function revealProject(m: string, d: string) {
   void api.app.reveal(d).catch(e => toast(`Couldn't reveal it: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
 }
 const renameRow = (key: string) => update(s => { s.sideEdit = key; });
+/** Rename a thread from outside the sidebar (its tab's menu): the sidebar opens with its row in view, editing. */
+const renameInSide = (t: ThreadMeta) => update(s => {
+  s.sideOpen = true; s.collapsed = { ...s.collapsed, ['h:' + t.machine]: false, [t.machine + ':' + t.dir]: false };
+  s.sideFocus = true; s.sideCursor = t.id; s.sideEdit = 'thread:' + t.id;
+});
 
-type Act = () => void;
-/** A thread's right-click menu (also `.`, shift-f10 or the menu key on the sidebar cursor). Its letters are the
- *  sidebar's own keys where it has them. */
-function threadItems(t: ThreadMeta): MenuItem<Act>[] {
+/** A thread's right-click menu (also `.`, shift-f10 or the menu key on the sidebar cursor), and the thread rows of
+ *  its tab's menu (`tab`: the tab, where Move… opens). Its letters are the sidebar's own keys where it has them. */
+export function threadItems(t: ThreadMeta, tab?: HTMLElement): MenuItem<Act>[] {
   if (t.archived) return [{ label: 'Restore', icon: <Icon name="retry" />, kbd: 'A', data: () => archive(t) }];
   const unread = t.status === 'unread';
   return [
-    { label: 'Rename', icon: <Icon name="pencil" />, kbd: 'R', data: () => renameRow('thread:' + t.id) },
+    { label: 'Rename', icon: <Icon name="pencil" />, kbd: 'R', data: () => (tab ? renameInSide(t) : renameRow('thread:' + t.id)) },
     { label: t.pinned ? 'Unpin' : 'Pin', icon: <Icon name="pin" />, kbd: 'P', data: () => pin(t) },
     { label: unread ? 'Mark as read' : 'Mark as unread', icon: <Icon name="eye" />, kbd: 'U', dis: !unread && t.status !== 'idle', data: () => (unread ? A.markRead(t.id, true) : A.markUnread(t.id)) },
     menuSep(),
-    { label: 'Move…', icon: <Icon name="swap" />, kbd: 'M', data: () => { const row = rowEl(t.id); if (row) moveMenu(t.id, row); } },
+    { label: 'Move…', icon: <Icon name="swap" />, kbd: 'M', data: () => { const at = tab ?? rowEl(t.id); if (at) moveMenu(t.id, at); } },
     { label: 'Archive', icon: <Icon name="archive" />, kbd: 'A', data: () => archive(t) },
   ];
 }
@@ -205,7 +210,7 @@ function sideMenu(item: string, at: DOMRect) {
   }
   if (!items) return;
   update(s => { s.sideCursor = item; });
-  openMenu<Act>({ anchor: at, place: 'bottom-start', width: 200, className: 'side-menu', letters: true, items, onPick: it => it.data?.() });
+  openContextMenu(at, items, 'side-menu');
 }
 /** The sidebar cursor's menu, from the keyboard. */
 function cursorMenu(cur: string) {
@@ -214,7 +219,6 @@ function cursorMenu(cur: string) {
   else { const key = cur.slice(5); if (key.startsWith('h:')) el = document.querySelector<HTMLElement>(`#side .s-h[data-machine="${CSS.escape(key.slice(2))}"]`); else { const m = key.split(':')[0]; el = dirEl(m, key.slice(m.length + 1)); } }
   if (el) sideMenu(cur, under(el));
 }
-const pointAt = (e: React.MouseEvent) => new DOMRect(e.clientX, e.clientY, 0, 0);
 function newIn(machine: string, dir: string) {
   const p = A.focusedPane();
   update(s => { A.addTab(p, mkTab('new', { machine, dir })); s.sideFocus = false; s.tick++; });

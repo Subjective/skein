@@ -29,7 +29,7 @@ import { LangBadge } from './code';
 import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
 import { registerHooks } from './hooks';
-import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, wrapOn } from './fileactions';
+import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, treeItems, wrapOn } from './fileactions';
 import { bufText, docs, dropBuf, fileKey, isDirty, saveKey, setBuf, tell, type Doc } from './buffers';
 import { diffLines, toHunks } from './linediff';
 import { linkTarget, slugger, type LinkTarget } from './mdlinks';
@@ -39,7 +39,8 @@ import { ctxOf, join, useRepo, viewState } from './repo';
 import { nativeTarget, useSideTree, useSurface } from './surface';
 import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
-import { menuKey, openInTab, openLinkMenu, pointAt, webUrl } from './linkmenu';
+import { openInTab, openLinkMenu, webUrl } from './linkmenu';
+import { editItems, menuKey, openContextMenu, pointAt } from '../../ui/contextmenu';
 
 const resizeTree = dragEdge(TREE_EDGE);
 
@@ -214,7 +215,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (k === 'ctrl-s' || k === 'cmd-s') { void save(); return true; }
     if (c.held === 'g' && k === 'p' && isMd) { v.md = preview ? 'source' : 'preview'; update(); return true; }
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
-    if (preview && c.mode === 'NORMAL' && c.idle && menuKey(k)) return linkMenuHere();
+    if (c.idle && menuKey(k)) return (preview && c.mode === 'NORMAL' && linkMenuHere()) || editMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
       const im = imageHere(); if (im) { imageUrl(im.src, imgBase).then(openLightbox, () => toast(`Couldn't load ${im.src}`)); return true; }
@@ -288,18 +289,24 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   };
   // a right-click on a web link (or shift-f10 / the menu key on the one under the cursor): New tab or Default browser
   const webLink = (l: { href: string } | null | undefined) => { const to = l && linkTarget(l.href, path); return to?.kind === 'external' && webUrl(to.url) ? to.url : null; };
+  // a right-click in the text: a web link's menu in a Markdown preview, else Cut / Copy / Paste
   const linkMenu = (e: React.MouseEvent) => {
-    if (!preview) return;
-    const vw = ed.current?.view(), pos = vw?.posAtCoords({ x: e.clientX, y: e.clientY });
-    const url = webLink(vw && pos != null ? mdLinks(vw.state).find(x => pos >= x.from && pos <= x.to) : null);
-    if (!url) return;
+    const vw = ed.current?.view();
+    if (!vw || !vw.dom.contains(e.target as Node)) return;
+    const pos = preview ? vw.posAtCoords({ x: e.clientX, y: e.clientY }) : null;
+    const url = webLink(pos != null ? mdLinks(vw.state).find(x => pos >= x.from && pos <= x.to) : null);
     e.preventDefault(); e.stopPropagation();
-    openLinkMenu(url, pointAt(e), t);
+    if (url) openLinkMenu(url, pointAt(e), t); else openContextMenu(pointAt(e), editItems(vw));
   };
   const linkMenuHere = () => {
     const l = linkHere(), url = webLink(l), r = url && ed.current?.view()?.coordsAtPos(l!.from);
     if (url && r) openLinkMenu(url, new DOMRect(r.left, r.bottom, 0, 0), t);
     return !!url;
+  };
+  const editMenuHere = () => {
+    const vw = ed.current?.view(), r = vw?.coordsAtPos(vw.state.selection.main.head);
+    if (vw && r) openContextMenu(new DOMRect(r.left, r.bottom, 0, 0), editItems(vw));
+    return !!vw;
   };
   // where the link under the cursor goes, as a browser shows a hovered one
   const onCursor = () => { const l = preview ? linkHere() : null, x = l ? tipOf(l.href) : undefined; if (x !== v.tip) { v.tip = x; update(); } };
@@ -352,7 +359,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
         {side.show && (<>
           <ResizeHandle axis="x" label="Resize file tree" onPointerDown={resizeTree} onDoubleClick={() => resetEdge(TREE_EDGE)} />
           <aside className="ctree" aria-label="Project files">
-            <ProjectTree l={lister} st={v.ts} active={path} label="Project files" onOpen={(n, split) => { if (n.dir) toggleDir(lister, v.ts, n.rel); else openFile(ctx, n.rel, { from: t, split }); }} />
+            <ProjectTree l={lister} st={v.ts} active={path} label="Project files" onOpen={(n, split) => { if (n.dir) toggleDir(lister, v.ts, n.rel); else openFile(ctx, n.rel, { from: t, split }); }}
+              onMenu={(n, at) => openContextMenu(at, treeItems(ctx, n.rel, n.dir, re.repo))} />
           </aside>
         </>)}
       </div>

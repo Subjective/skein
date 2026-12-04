@@ -17,6 +17,8 @@ import { tabMeta } from './meta';
 import { ThreadStatus } from './Sidebar';
 import { run } from './commands';
 import { startTabDrag } from './tabdrag';
+import { openBarMenu, openTabMenu } from './tabmenu';
+import { pointAt } from '../ui/contextmenu';
 
 export function TabBody({ t, focused }: { t: Tab; focused: boolean }) {
   switch (t.kind) {
@@ -57,7 +59,7 @@ function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
   return (
     <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty')} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
       onMouseDown={e => { if (e.button === 1) { e.preventDefault(); A.closeTab(t.id); } else if (!(e.target as HTMLElement).closest('.tx')) startTabDrag(e, t, pane.id); }}
-      onClick={() => A.activate(pane.id, t.id)}>
+      onClick={() => A.activate(pane.id, t.id)} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openTabMenu(t, pointAt(e)); }}>
       <TabIcon t={t} icon={m.icon} />{m.ssh && <Icon name="host" />}
       <span className="t">{m.title}{m.hint && <span className="th">{m.hint}</span>}</span>
       <TabState t={t} />
@@ -82,7 +84,8 @@ function TabBar({ g }: { g: Pane }) {
   useEffect(() => { const b = tabs.current; if (!b) return; const ro = new ResizeObserver(mark); ro.observe(b); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(mark);
   return (
-    <header className={cx('tb', corner && 'corner', corner && s.info.platform === 'mac' && 'lights-pad')}>
+    <header className={cx('tb', corner && 'corner', corner && s.info.platform === 'mac' && 'lights-pad')}
+      onContextMenu={e => { if ((e.target as HTMLElement).closest('button, .tab, .seg')) return; e.preventDefault(); openBarMenu(g, pointAt(e)); }}>
       {corner && <><IconButton icon="sidebar" label="Show sidebar" keys="ldr b" onClick={() => run('sidebar')} /><IconButton icon="search" label="Search" keys="mod-k" onClick={() => run('palette')} /></>}
       <div className="tabs" ref={tabs} role="tablist" onScroll={mark} onWheel={e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}>
         {g.tabs.map(t => <TabEl key={t.id} t={t} on={t.id === a.id} pane={g} />)}

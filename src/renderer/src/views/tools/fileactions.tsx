@@ -15,7 +15,11 @@ import { baseName } from './highlight';
 import { tabHook } from './hooks';
 import { kb } from '../../input/platform';
 import { copyImage, type MediaKind } from './MediaView';
-import { ctxOf, join } from './repo';
+import { ctxOf, join, type Ctx } from './repo';
+import { readText } from './open';
+import type { RepoState } from '@shared/api';
+import { Icon } from '../../ui/primitives';
+import type { Act } from '../../ui/contextmenu';
 
 export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copypdf' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
 export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copypdf', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
@@ -88,10 +92,7 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
       f.discard(); toast(<>Discarded changes to <b>{baseName(path)}</b></>, { icon: 'retry' });
       break;
     }
-    case 'reveal':
-      if (machine(ctx.machine)?.ssh) { toast(`${baseName(path)} is on ${machine(ctx.machine)?.name}, not this computer`, { icon: 'host' }); break; }
-      void api.app.reveal(join(ctx.dir, path)).catch(e => toast(`Couldn't reveal it: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
-      break;
+    case 'reveal': revealPath(ctx, path); break;
     case 'copyfile': {
       const k = f.kind();
       if (k !== 'text' && k !== 'svg') { toast(k === 'binary' ? 'A binary file has no text to copy' : k ? 'This file has no text contents' : 'The file is still opening'); break; }
@@ -113,20 +114,45 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
         e => toast(`Couldn't copy the image: ${err(e)}`, { icon: 'alert' }));
       break;
     }
-    case 'copypath': yank(path); toast(<>Copied <b>{path}</b></>, { icon: 'copy' }); break;
-    case 'copyurl': {
-      const r = f.repo();
-      if (!r) { toast('This file is not in a repository'); break; }
-      void api.git.webUrl(ctx.machine, r.root, r.rel).then(
-        u => { if (!u) { toast('No web address for this repository\'s remote'); return; } yank(u); toast('Copied the remote URL', { icon: 'copy' }); },
-        e => toast(`Couldn't read the remote: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
-      break;
-    }
+    case 'copypath': copyRelPath(path); break;
+    case 'copyurl': copyUrl(ctx, f.repo()); break;
     case 'diffview': if (!f.canDiff()) toast('No changes since the last commit'); else f.setDiff(!f.diff()); break;
     case 'numbers': void setSetting({ fileNumbers: !numbersOn() }); break;
     case 'wrap': void setSetting({ fileWrap: !wrapOn() }); break;
   }
   return true;
+}
+
+// ---- a path's actions, for an open file and for a row of the project tree ----
+
+export function revealPath(ctx: Ctx, rel: string) {
+  const m = machine(ctx.machine);
+  if (m?.ssh) { toast(`${baseName(rel) || ctx.dir} is on ${m.name}, not this computer`, { icon: 'host' }); return; }
+  void api.app.reveal(join(ctx.dir, rel)).catch(e => toast(`Couldn't reveal it: ${err(e)}`, { icon: 'alert' }));
+}
+export function copyRelPath(rel: string) { yank(rel); toast(<>Copied <b>{rel}</b></>, { icon: 'copy' }); }
+function copyUrl(ctx: Ctx, r: { root: string; rel: string } | null) {
+  if (!r) { toast('This file is not in a repository'); return; }
+  void api.git.webUrl(ctx.machine, r.root, r.rel).then(
+    u => { if (!u) { toast('No web address for this repository\'s remote'); return; } yank(u); toast('Copied the remote URL', { icon: 'copy' }); },
+    e => toast(`Couldn't read the remote: ${err(e)}`, { icon: 'alert' }));
+}
+async function copyContents(ctx: Ctx, rel: string) {
+  const r = await readText(ctx, rel);
+  if ('error' in r) toast(`Couldn't read ${baseName(rel)}: ${r.error}`, { icon: 'alert' });
+  else if ('binary' in r) toast('A binary file has no text to copy');
+  else { yank(r.text); toast(<>Copied the contents of <b>{baseName(rel)}</b></>, { icon: 'copy' }); }
+}
+
+/** A project tree row's right-click menu: the ⋯ menu's path rows (Josh, 2026-12-03). A folder has no contents to copy. */
+export function treeItems(ctx: Ctx, rel: string, dir: boolean, repo: RepoState | null | undefined): MenuItem<Act>[] {
+  const remote = !!machine(ctx.machine)?.ssh, inRepo = repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + rel : rel } : null;
+  return [
+    { label: revealLabel(), icon: <Icon name="folderOpen" />, kbd: 'O', dis: remote, hint: remote ? 'Not on this computer' : undefined, data: () => revealPath(ctx, rel) },
+    ...(dir ? [] : [{ label: 'Copy contents', icon: <Icon name="copy" />, kbd: 'C', data: () => void copyContents(ctx, rel) }]),
+    { label: 'Copy relative path', icon: <Icon name="file" />, kbd: 'Y', data: () => copyRelPath(rel) },
+    { label: 'Copy remote URL', icon: <Icon name="globe" />, kbd: 'U', dis: !inRepo, hint: inRepo ? undefined : 'Not in a repository', data: () => copyUrl(ctx, inRepo) },
+  ];
 }
 
 /** The menu a right-click on an image opens, at the pointer: its copy rows. */

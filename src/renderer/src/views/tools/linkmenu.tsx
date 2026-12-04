@@ -31,15 +31,3 @@ export function openLinkMenu(url: string, at: DOMRect, from?: Tab) {
 
 /** A web page's address (the only kind a Browser tab opens). */
 export const webUrl = (u: string) => /^https?:\/\//i.test(u);
-
-/** A right-click's spot, as a menu anchor. */
-export const pointAt = (e: { clientX: number; clientY: number }) => new DOMRect(e.clientX, e.clientY, 0, 0);
-
-/** Open an element's context menu from the keyboard: a right-click just under its first line. */
-export function menuOn(el: Element) {
-  const r = el.getClientRects()[0] ?? el.getBoundingClientRect();
-  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom }));
-}
-
-/** The keys that open a context menu where the keyboard is: shift-f10 and the menu key. */
-export const menuKey = (k: string) => k === 'shift-f10' || k === 'ContextMenu';
