@@ -109,6 +109,23 @@ await test('Stop ends a running one (the row says Stopped); Dismiss clears an en
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow').length === 3);
 });
 
+await test('the right-hand action takes a real click once the hover fade has settled (the spinner or tick under it does not)', async p => {
+  await openChat(p);
+  await tray(p).locator('.bghead').click();
+  // what a pointer at each action's centre lands on, after the fade: the status it replaced stays painted over it
+  const hits = () => p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .bgrow:hover .bgact button')].map(b => {
+    const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return b.contains(at);
+  }));
+  for (const i of [0, 3]) { await rows(p).nth(i).hover(); await settle(p, 300); assert.deepEqual(await hits(), [true, true], `row ${i}`); }
+  // a plain mouse press, no retries: a running one stops, an ended one goes
+  const press = async (row, name) => { await row.hover(); await settle(p, 300); const b = await row.getByRole('button', { name }).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  await press(rows(p).nth(1), /^Stop/);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow')[1]?.classList.contains('stopped'));
+  await press(rows(p).nth(3), /^Dismiss/);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow').length === 3);
+});
+
 await test('Output opens the end of what it printed over the composer; esc closes it', async p => {
   await openChat(p);
   await tray(p).locator('.bghead').click();

@@ -98,6 +98,9 @@ test('sidebar menu: a project pins to the top of its machine, saved with the UI 
   await keys(p, 'p'); await settle(p, 300);
   assert.equal((await order())[0], '~/projects/dotfiles', 'pinned first');
   assert.equal(await dir(p, 'dotfiles').locator('.dpin').count(), 1, 'with a pin mark');
+  // on hover the pin fades for the compose button in its place, which takes the click
+  await dir(p, 'dotfiles').hover(); await settle(p, 300);
+  assert.ok(await dir(p, 'dotfiles').locator('.add').evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), 'compose button under the pointer');
   await settle(p, 500);   // the UI state saves after 400 ms
   assert.deepEqual((await S(p, () => window.__skein.api.app.load('ui'))).pinnedDirs, { local: ['~/projects/dotfiles'] }, 'saved with the UI state');
   await cursorTo(p, 'fold:local:~/projects/dotfiles');
