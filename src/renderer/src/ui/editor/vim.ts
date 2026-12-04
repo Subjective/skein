@@ -79,6 +79,15 @@ watchReg(r => {
 
 /** Set up the shared Vim once, before the first editor: the register bridge, and Vim's own : commands that Skein
  *  already has (its : line runs :w, :q and the rest, ui/editor/CodeEditor routes : there). */
+/** A click in NORMAL types where it lands (VIM-MODEL rule 10). Call it once the editor has taken the click, so the
+ *  cursor is already there: Vim's i then neither scrolls back to the old cursor nor stops short of a line's end. */
+export function typeHere(v: EditorView, cm: CM) {
+  if (modeOf(cm) !== 'NORMAL') return;
+  const sel = v.state.selection;
+  feed(cm, 'i');
+  if (!v.state.selection.eq(sel)) v.dispatch({ selection: sel });
+}
+
 export function setupVim() {
   bridge();
   if (!linesDefined) { linesDefined = true; Vim.defineMotion('moveByLines', moveByLines as never); }

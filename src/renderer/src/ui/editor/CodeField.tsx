@@ -19,7 +19,7 @@ import { KEEPS } from '../VimField';
 import { route } from './route';
 import { inlinePreview } from './markdown';
 import { skeinTheme } from './theme';
-import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey } from './vim';
+import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, typeHere } from './vim';
 
 /** What the owner reads and sets: the text, the cursor and the mode (VimField's shape, so callers need not care). */
 export interface FieldState { text: string; pos: number; anchor: number; mode: Mode }
@@ -291,7 +291,12 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       const cx = cmOf(v); if (e.button !== 0 || !cx || !S.settings.vim) return;
       const m = modeOf(cx);
       if (m === 'VISUAL' || m === 'V-LINE') feed(cx, '<Esc>');
-      if (modeOf(cx) === 'NORMAL') feed(cx, 'i');
+    };
+    // after the editor has put the cursor where the click landed
+    const typed = (e: MouseEvent) => {
+      const cx = cmOf(v), t = e.target as Element | null;
+      if (e.button !== 0 || !cx || !S.settings.vim || !v.contentDOM.contains(t)) return;
+      typeHere(v, cx);
     };
     const up = (e: MouseEvent) => {
       if (e.button !== 0 || e.detail < 3) return;
@@ -305,9 +310,11 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       }, 0);
     };
     v.contentDOM.addEventListener('mousedown', down, true);
+    v.dom.addEventListener('mousedown', typed);
     v.contentDOM.addEventListener('mouseup', up);
     return () => {
       v.contentDOM.removeEventListener('mousedown', down, true);
+      v.dom.removeEventListener('mousedown', typed);
       v.contentDOM.removeEventListener('mouseup', up);
       kept.set(props.current.id, { json: v.state.toJSON(fields), mode: modeOf(cmOf(v)) });
       v.destroy(); view.current = null;
