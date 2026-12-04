@@ -27,7 +27,9 @@ import { Button, cx, Icon } from '../../ui/primitives';
 import { isReading, leave, readerKey, scrollback } from './scrollback';
 import { mouseGate, type MouseGate } from './mouse';
 import { closesOnExit } from './exit';
-import { openLinkMenu, pointAt, webUrl } from '../tools/linkmenu';
+import { openLinkMenu, webUrl } from '../tools/linkmenu';
+import { openContextMenu, pointAt } from '../../ui/contextmenu';
+import { menuSep } from '../../ui/Menu';
 
 export interface TermEntry {
   term: Terminal;
@@ -97,10 +99,17 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
   // a link opens the default browser; a right-click on one offers a Browser tab too (the link under the pointer)
   let hovered: string | null = null;
   term.loadAddon(new WebLinksAddon((_e, url) => void api.app.openExternal(url), { hover: (_e, url) => { hovered = url; }, leave: () => { hovered = null; } }));
+  // elsewhere a right-click offers Copy, Paste and Select all, as Windows Terminal's menu does (Josh, 2026-12-03)
   el.addEventListener('contextmenu', ev => {
-    if (!hovered || !webUrl(hovered)) return;
     ev.preventDefault(); ev.stopPropagation();
-    openLinkMenu(hovered, pointAt(ev), allTabs(ws()).find(x => x.tab.id === tabId)?.tab);
+    if (hovered && webUrl(hovered)) { openLinkMenu(hovered, pointAt(ev), allTabs(ws()).find(x => x.tab.id === tabId)?.tab); return; }
+    const sel = term.getSelection();
+    openContextMenu(pointAt(ev), [
+      { label: 'Copy', kbd: 'C', dis: !sel, data: () => { void navigator.clipboard.writeText(sel); term.clearSelection(); term.focus(); } },
+      { label: 'Paste', kbd: 'V', data: () => { void pasteClipboard(tabId, entry); term.focus(); } },
+      menuSep(),
+      { label: 'Select all', kbd: 'A', data: () => term.selectAll() },
+    ], 'term-menu');
   }, true);
   term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: true }));
   const mouse = mouseGate(d => { if (entry.ptyId) api.pty.write(entry.ptyId, d); });

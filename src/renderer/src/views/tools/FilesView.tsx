@@ -1,6 +1,7 @@
 // Files: the folder's project tree. j k move, l / enter open a folder or the file, h closes a folder or goes to
 // its parent, / searches every file, gg G ends, ctrl-d ctrl-u half pages. A file opens as a tab in this pane;
 // shift-enter or O (or a click with a modifier) opens it in a new split, as the sidebar does for a thread.
+// A right-click (or shift-f10 / the menu key on the cursor row) opens the row's menu: the ⋯ menu's path rows.
 import { useRef } from 'react';
 import type { Tab } from '../../state/layout';
 import { machine as machineOf, update, useApp } from '../../state/store';
@@ -10,6 +11,8 @@ import { openFile, splitKey } from './open';
 import { ProjectTree, toggleDir, useLister, visible, type Node, type TreeState } from './ProjectTree';
 import { ctxOf, refreshNow, useRepo, viewState } from './repo';
 import { halfPage, nativeTarget, useSurface } from './surface';
+import { treeItems } from './fileactions';
+import { menuKey, menuOn, openContextMenu } from '../../ui/contextmenu';
 
 export function FilesView({ t, focused }: { t: Tab; focused: boolean }) {
   useApp();
@@ -37,6 +40,7 @@ export function FilesView({ t, focused }: { t: Tab; focused: boolean }) {
       const r = rows[at];
       if (st.g) { st.g = false; if (k === 'g') go(0); return true; }
       if (splitKey(k)) { if (r && !r.dir) open(r, true); return true; }   // shift-enter or O: the file in a new split
+      if (menuKey(k)) { menuOn(body.current?.querySelector('.rowcur')); return true; }
       switch (k) {
         case 'j': case 'down': go(at + 1); return true;
         case 'k': case 'up': go(at - 1); return true;
@@ -76,7 +80,8 @@ export function FilesView({ t, focused }: { t: Tab; focused: boolean }) {
             onEnter={() => { const first = visible(l, st)[0]; own(); (document.activeElement as HTMLElement | null)?.blur(); if (first && !first.dir) openFile(ctx, first.rel, { from: t }); }}
             onLeave={() => { own(); (document.activeElement as HTMLElement | null)?.blur(); }} />
         </label>
-        <ProjectTree l={l} st={st} cursor={focused} onOpen={(n, split) => { own(); open(n, split); }} label="Files" />
+        <ProjectTree l={l} st={st} cursor={focused} onOpen={(n, split) => { own(); open(n, split); }} label="Files"
+          onMenu={(n, at) => { own(); openContextMenu(at, treeItems(ctx, n.rel, n.dir, re.repo)); }} />
       </div>
     </div>
   );

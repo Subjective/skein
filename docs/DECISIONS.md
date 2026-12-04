@@ -252,6 +252,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   machine's projects (UI state `pinnedDirs`; its pin shows where the compose button does). Archive chats keeps the
   project, empty; Remove project archives its threads too (Skein only) and drops it; one Undo each. A thread you
   mark unread while it is on screen stays unread until you leave it or open it again.
+- **More right-click menus** (owner, 2026-12-03): one shared menu (`ui/contextmenu`), letters pick rows, no ⌘ keys.
+  Files tree: the ⋯ menu's path rows (a folder has no Copy contents). File editor: Cut, Copy, Paste only (a
+  right-click keeps the selection). Tab: Close, Close others, Split right / down (the tab moves to a new split),
+  Pop out, then the sidebar's thread rows or a file's Reveal and Copy path. Empty tab bar: New tab, splits, Zoom,
+  Close pane. Your message: Edit and resend, Copy (replies: none). Changes: Open file, Copy path, Stage, Revert (a
+  folder: all). Terminal: Copy, Paste, Select all. `shift-f10` / the menu key open the cursor row's; `:tabmenu` a tab's.
 - **Reordering pins** (owner, 2026-12-04): Pinned threads keep their own order (UI state `pinOrder`; a new pin goes
   last). Drag a pinned row among the others (they slide apart and the dimmed row stands where it will go) or press `J` / `K`. Projects reorder within their
   group: pinned ones among pinned (`pinnedDirs`), the rest among the rest (`dirOrder`).

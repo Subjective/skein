@@ -21,6 +21,8 @@ export function useToolSel(t: Tab, onClear: () => void): ToolSel {
     if (!sel) return;
     const away = (e: MouseEvent) => {
       if ((e.target as Element).closest?.('.seltb')) return;
+      // a right-click keeps the selection for its menu (Cut, Copy); only the bar goes
+      if (e.button === 2) { setSel(null); return; }
       setSel(null); getSelection()?.removeAllRanges(); clear.current();
     };
     const gone = () => { const g = getSelection(); if (!g || g.isCollapsed) { setSel(null); clear.current(); } };

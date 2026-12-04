@@ -119,6 +119,27 @@ function closeTabNow(tabId?: string) {
   if (closing.tab?.kind === 'shell') disposeTerm(closing.tab.id);   // its shell ends with it
 }
 
+/** Close every other tab in a tab's pane (its menu's Close others), asking first about unsaved files. */
+export function closeOtherTabs(tabId: string) {
+  const p = leaves(ws().tree).find(x => x.tabs.some(t => t.id === tabId));
+  const others = p?.tabs.filter(t => t.id !== tabId) ?? [];
+  if (others.length) guardClose(others, () => { for (const t of others) closeTabNow(t.id); });
+}
+
+/** Move a tab out of its pane into a new split beside it (its menu's Split right / Split down), as dropping it on
+ *  the pane's edge does. A pane's only tab stays: moving it would leave the layout as it was. */
+export function splitTab(tabId: string, dir: 'row' | 'col') {
+  update(s => {
+    const w = ws(), from = leaves(w.tree).find(x => x.tabs.some(t => t.id === tabId));
+    if (!from || from.tabs.length < 2) return;
+    const i = from.tabs.findIndex(t => t.id === tabId), [tab] = from.tabs.splice(i, 1);
+    if (from.active === tab.id) from.active = from.tabs[Math.max(0, i - 1)].id;
+    const n = mkPane(tab);
+    w.tree = splitAt(w.tree, from.id, dir, n); w.focus = n.id; w.zoom = false; w.pf = null; s.sideFocus = false; s.tick++;
+  });
+  save();
+}
+
 /** A shell tab whose shell ended closes (as in tmux), in whichever workspace or popup holds it; a pane goes with
  *  its last tab, and a workspace's last pane becomes a launcher. The keys stay where they are unless they were
  *  on that tab: then they go to the tab before it, or the pane's neighbour. A shell that turned into a thread's

@@ -49,6 +49,7 @@ export const COMMANDS: Record<string, string> = {
   moveto: 'Move this thread to another folder or machine',
   w: 'Save this file',
   filemenu: 'The open file\'s ⋯ menu',
+  tabmenu: 'This tab\'s menu (close, split, pop out, …)',
   discard: 'Discard unsaved changes to this file',
   reveal: 'Reveal this file in Finder / File Explorer',
   copyfile: 'Copy this file\'s contents',
