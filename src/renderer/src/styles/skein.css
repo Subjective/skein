@@ -155,6 +155,9 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 :is(.s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads)::after {
   left: 6px; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--fg-2); background: var(--side);
 }
+/* dragging a pinned thread: the other Pinned rows slide apart to open its place (move.tsx) */
+#side [data-k="h:pinned"] .row { transition: transform 150ms ease; }
+@media (prefers-reduced-motion: reduce) { #side [data-k="h:pinned"] .row { transition: none; } }
 .s-d.drag-preview { position: fixed; top: 0; left: 0; max-width: 240px; padding: 0 10px; gap: 7px; background: var(--pop); border: 1px solid var(--line-2); pointer-events: none; }
 .s-d.drag-source, .s-d.drag-source + .project-threads { opacity: .4; }
 .s-d:hover { background: var(--hover); }

@@ -11,7 +11,7 @@ const row = (p, title) => p.locator('#side .row', { hasText: title }).first();
 const dir = (p, name) => p.locator('#side .s-d', { hasText: name }).first();
 /** Focus the sidebar and walk its cursor to `item` (a thread id or 'fold:<key>'). */
 async function cursorTo(p, item) {
-  await ldr(p, 'h');
+  await ldr(p, 'h'); await keys(p, 'g g');
   for (let i = 0; i < 40; i++) {
     if (await S(p, () => window.__skein.S.sideCursor) === item) return;
     await keys(p, 'j');
@@ -151,4 +151,71 @@ test('sidebar menu: an archived thread offers Restore; a machine heading opens i
   assert.equal((await th(p, 't4')).archived, false);
   await p.locator('#side .s-h[data-machine="linux"]').click({ button: 'right' }); await settle(p, 200);
   assert.deepEqual(await p.locator('.menu .mi .ml').allInnerTexts(), ['Collapse section', 'Machine settings']);
+});
+
+// Josh, 2026-12-04: pinned threads and projects reorder by drag (a line shows where) and by J / K on the cursor.
+const pinnedIds = p => p.$$eval('#side [data-k="h:pinned"] .row[data-thread]', rs => rs.map(r => r.dataset.thread));
+async function dragTo(p, from, to, half) {
+  const a = await from.boundingBox(), b = await to.boundingBox();
+  await p.mouse.move(a.x + 60, a.y + a.height / 2); await p.mouse.down();
+  const y = half === 'top' ? b.y + 4 : b.y + b.height - 4;
+  for (let i = 1; i <= 8; i++) await p.mouse.move(a.x + 60, a.y + a.height / 2 + (y - a.y - a.height / 2) * i / 8);
+  await settle(p, 60);
+}
+
+test('pinned threads: drag one above another to reorder, the rows part to show where; kept with the UI state', async p => {
+  await p.evaluate(() => { for (const id of ['t3', 't4']) window.__skein.api.threads.update(id, { pinned: true }); });
+  await p.waitForFunction(() => window.__skein.S.threads.filter(t => t.pinned).length === 3); await settle(p, 200);
+  assert.deepEqual(await pinnedIds(p), ['t2', 't3', 't4']);
+  const pinRow = id => p.locator(`#side [data-k="h:pinned"] .row[data-thread="${id}"]`);
+  const ys = () => p.$$eval('#side [data-k="h:pinned"] .row[data-thread]', rs => Object.fromEntries(rs.map(r => [r.dataset.thread, Math.round(r.getBoundingClientRect().top)])));
+  const y0 = await ys();
+  await dragTo(p, pinRow('t4'), pinRow('t2'), 'top'); await settle(p, 400);
+  const y1 = await ys();
+  assert.equal(y1.t4, y0.t2, 'the dimmed row previews its place at the top');
+  assert.ok(y1.t2 === y0.t3 && y1.t3 === y0.t4, `the others slide down a row (${JSON.stringify(y1)})`);
+  assert.equal(await p.locator('.drop-into').count(), 0, 'no project lights up');
+  await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await pinnedIds(p), ['t4', 't2', 't3']);
+  assert.deepEqual(await ys(), { t4: y0.t2, t2: y0.t3, t3: y0.t4 }, 'each row in its new place, none left shifted');
+  assert.deepEqual(await p.$$eval('#side .row', rs => rs.filter(r => r.style.transform).length), 0);
+  assert.equal(await S(p, () => window.__skein.S.threads.find(t => t.id === 't4').dir), '~/projects/dotfiles', 'not moved to another project');
+  await dragTo(p, pinRow('t4'), pinRow('t3'), 'bottom'); await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await pinnedIds(p), ['t2', 't3', 't4'], 'below the last row');
+  await settle(p, 500);
+  assert.deepEqual((await S(p, () => window.__skein.api.app.load('ui'))).pinOrder, ['t2', 't3', 't4']);
+});
+
+test('pinned threads: J / K move the cursor row down and up; a new pin goes last', async p => {
+  await cursorTo(p, 't3');
+  await keys(p, 'p'); await settle(p, 300);   // pinned: after t2
+  assert.deepEqual(await pinnedIds(p), ['t2', 't3']);
+  await keys(p, 'K'); await settle(p, 200);
+  assert.deepEqual(await pinnedIds(p), ['t3', 't2']);
+  assert.equal(await S(p, () => window.__skein.S.sideCursor), 't3', 'the cursor stays on it');
+  await keys(p, 'K'); await settle(p, 200);
+  assert.deepEqual(await pinnedIds(p), ['t3', 't2'], 'K at the top stays');
+  await keys(p, 'J'); await settle(p, 200);
+  assert.deepEqual(await pinnedIds(p), ['t2', 't3']);
+});
+
+test('pinned projects: J / K and drag reorder them among the pinned; the rest keep to their own group', async p => {
+  const order = m => p.$$eval(`#side .s-d[data-machine="${m}"]`, ds => ds.map(d => d.dataset.dir.split('/').pop()));
+  const [a, b] = await order('local');
+  for (const d of [a, b, 'etl-config']) { await dir(p, d).click({ button: 'right' }); await settle(p, 150); await keys(p, 'p'); await settle(p, 200); }
+  assert.deepEqual(await order('local'), [a, b]);
+  assert.deepEqual(await order('linux'), ['etl-config', 'trade-ticker']);
+  await cursorTo(p, `fold:local:${await dir(p, b).getAttribute('data-dir')}`);
+  await keys(p, 'K'); await settle(p, 200);
+  assert.deepEqual(await order('local'), [b, a]);
+  assert.equal(await S(p, () => window.__skein.S.sideCursor), `fold:local:${await dir(p, b).getAttribute('data-dir')}`, 'the cursor stays on it');
+  await keys(p, 'J'); await keys(p, 'J'); await settle(p, 200);
+  assert.deepEqual(await order('local'), [a, b], 'J stops at the last pinned project');
+  await dragTo(p, dir(p, b), dir(p, a), 'top'); await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await order('local'), [b, a]);
+  assert.deepEqual((await S(p, () => window.__skein.S.pinnedDirs)).local.map(d => d.split('/').pop()), [b, a], 'kept as the pinned order');
+  await dragTo(p, dir(p, 'trade-ticker'), dir(p, 'etl-config'), 'top');
+  assert.equal(await p.locator('#side [data-drop-edge]').count(), 0, 'no line among the pinned for an unpinned project');
+  await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await order('linux'), ['etl-config', 'trade-ticker']);
 });

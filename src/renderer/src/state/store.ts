@@ -31,6 +31,8 @@ export interface AppState {
   dirOrder: Record<string, string[]>;
   /** Pinned projects, by machine, in the order they were pinned: drawn first among the machine's projects. */
   pinnedDirs: Record<string, string[]>;
+  /** The order of the Pinned threads, by id, as dragged or moved with J / K (new pins go last). */
+  pinOrder: string[];
   /** The sidebar row being renamed in place: 'thread:<id>' or 'dir:<machine>:<dir>'. */
   sideEdit: string | null;
   leader: boolean;
@@ -52,7 +54,7 @@ export const S: AppState = {
   info: { platform: 'win', version: '', home: '', pty: true },
   settings: { theme: 'system', vim: true, leader: 'ctrl-space', sideView: 'grouped', defaultView: 'term', notify: 'waiting', vimrc: '' },
   machines: [], threads: [], workspaces: [blankWs()], wid: '',
-  sideOpen: true, sideFocus: false, sideCursor: null, collapsed: {}, projects: {}, names: {}, dirOrder: {}, pinnedDirs: {}, sideEdit: null,
+  sideOpen: true, sideFocus: false, sideCursor: null, collapsed: {}, projects: {}, names: {}, dirOrder: {}, pinnedDirs: {}, pinOrder: [], sideEdit: null,
   leader: false, seq: '', toasts: [], auth: [], layers: [], tick: 0,
 };
 S.wid = S.workspaces[0].id;

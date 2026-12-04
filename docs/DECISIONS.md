@@ -252,6 +252,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   machine's projects (UI state `pinnedDirs`; its pin shows where the compose button does). Archive chats keeps the
   project, empty; Remove project archives its threads too (Skein only) and drops it; one Undo each. A thread you
   mark unread while it is on screen stays unread until you leave it or open it again.
+- **Reordering pins** (owner, 2026-12-04): Pinned threads keep their own order (UI state `pinOrder`; a new pin goes
+  last). Drag a pinned row among the others (they slide apart and the dimmed row stands where it will go) or press `J` / `K`. Projects reorder within their
+  group: pinned ones among pinned (`pinnedDirs`), the rest among the rest (`dirOrder`).
 - **Pane menu** (the chevron at a tab bar's right): only the active tab's thread, within this workspace: its
   side chats and subagents, then its open tabs (plus Changes / Files / Browser / Shell when not open), then pane
   actions. Other threads' tabs are left to ctrl-k.
