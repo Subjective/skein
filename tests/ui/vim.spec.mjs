@@ -439,6 +439,17 @@ test('fields: y and p share one register across fields; p takes the clipboard wh
   // whole lines, from yy: P puts them above
   await keys(p, 'y y P');
   assert.equal(await box.inputValue(), 'hello worldhello \nhello worldhello ');
+  await keys(p, 'g g V j y');
+  assert.equal(await p.locator('.cm-vim-message').count(), 0, 'no "lines yanked" notice');
+});
+
+test('file: yanking lines shows no "lines yanked" notice', async p => {
+  await openReadme(p);
+  await keys(p, 'y y');
+  await keys(p, '3 y y');
+  await keys(p, 'V 2 j y');
+  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await p.locator('.cm-vim-message').count(), 0);
 });
 
 test('fields: an operator waiting for its motion shows a half-block cursor, in a composer and a menu search', async p => {
