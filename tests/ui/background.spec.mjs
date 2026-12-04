@@ -93,6 +93,11 @@ await test('open: a row each with its last line and time; an ended one says so; 
   assert.ok(await rows(p).nth(0).getByRole('button', { name: /^Output/ }).isVisible());
   assert.ok(await rows(p).nth(3).getByRole('button', { name: /^Dismiss/ }).count());
   assert.ok(await rows(p).nth(2).getByRole('button', { name: /^Open/ }).count());
+  assert.equal(await rows(p).nth(2).locator('.bgact svg.i-popout').count(), 1, "a subagent's Open shows the popup icon");
+  // the time sits right beside the spinner or tick, and goes with it on hover
+  const gap = await rows(p).nth(3).evaluate(r => r.querySelector('.bgst svg').getBoundingClientRect().left - r.querySelector('.bgmeta').getBoundingClientRect().right);
+  assert.ok(gap >= 4 && gap <= 10, `time ${gap}px from the tick`);
+  assert.ok(await end.locator('.bgmeta').count(), 'the time is part of what hover swaps out');
   // closes again
   await tray(p).locator('.bghead').click();
   assert.equal(await rows(p).count(), 0);

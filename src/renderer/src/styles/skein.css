@@ -1411,12 +1411,14 @@ svg.fi { width: 14px; height: 14px; flex: none; display: block; overflow: visibl
 code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 .bgrow:not(.running) .bglabel { color: var(--fg-3); }
 .bgline { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--mono-w) 12px var(--mono); color: var(--fg-4); }
-.bgmeta { flex: none; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .bgslot { display: grid; flex: none; align-items: center; justify-items: end; }
 .bgslot > * { grid-area: 1 / 1; }
-.bgend { display: grid; place-items: center; width: 24px; height: 24px; color: var(--green); transition: opacity var(--ease); pointer-events: none; }   /* only a status: faded out under the actions it still paints over (opacity makes it a layer) */
-.bgend svg.i { width: 14px; height: 14px; }
-.bgend .spin { width: 12px; height: 12px; }
+/* the time sits right beside the spinner or tick, both under the actions they make room for on hover */
+.bgend { display: flex; align-items: center; gap: 6px; padding-right: 4px; transition: opacity var(--ease); pointer-events: none; }   /* only a status: faded out under the actions it still paints over (opacity makes it a layer) */
+.bgmeta { font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bgst { display: grid; place-items: center; width: 16px; height: 24px; color: var(--green); }   /* centred where the last action's icon is */
+.bgst svg.i { width: 14px; height: 14px; }
+.bgst .spin { width: 12px; height: 12px; }
 .bgrow:hover .bgend, .bgrow.cur .bgend { opacity: 0; }
 .bgact { display: inline-flex; gap: 2px; flex: none; opacity: 0; transition: opacity var(--ease); }
 .bgrow:hover .bgact, .bgact.on { opacity: 1; }
