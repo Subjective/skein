@@ -39,6 +39,9 @@ const SAMPLE_MD = [
 const RECAP = 'You asked why session restores sometimes read a stale `lastActive`, and the cause was a read before the store flushed. The fix takes the restore lock and waits for the flush before reading, with a regression test added. Next: run the full suite and open the PR.';
 const user = (text: string, images?: string[]): ThreadEvent => ({ t: 'user', id: id(), text, images });
 /** A message you send has its time, as the drivers stamp it. */
+/** Whether a forked skill (/code-review) shows its agent's row (off: the chat before it did). */
+const FORKED_ROW = true;
+const REVIEW = '**1 finding**\n\n1. `sessions/restore.ts:42`: `restore()` reads `lastActive` before the flush wait finishes, so a thread restored during a save can come back with the previous time.';
 const sent = (m: { text: string; images?: string[] }): ThreadEvent => ({ ...user(m.text, m.images), at: Date.now() } as ThreadEvent);
 const text = (s: string): ThreadEvent => ({ t: 'text', id: id(), text: s });
 type ToolX = Partial<Pick<Extract<ThreadEvent, { t: 'tool' }>, 'out' | 'meta' | 'status' | 'desc' | 'at' | 'ms' | 'exit' | 'params'>>;
@@ -279,6 +282,19 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
         const n = id();
         status(thread, 'running'); push(thread, { t: 'notice', id: n, text: 'Compacting context', live: true });
         later(thread, 1500, () => { push(thread, { t: 'notice', id: n, text: 'Context compacted' }, true); push(thread, { t: 'worked', id: id(), ms: 1500 }); status(thread, 'idle'); });
+        return;
+      }
+      // /code-review: Claude Code runs it as an agent of its own (a forked skill), whose row shows until its findings come
+      if (/^\/code-review\b/.test(m.text.trim())) {
+        push(thread, sent(m)); status(thread, 'running');
+        const g = id(), row = (status: 'running' | 'done', events: ThreadEvent[]) => ({ t: 'sub', id: g, name: 'general-purpose', task: '/code-review', status, events, ...(status === 'done' ? { dur: '2m 41s' } : {}) } as ThreadEvent);
+        if (FORKED_ROW) push(thread, row('running', []));
+        later(thread, 2500, () => {
+          if (FORKED_ROW) push(thread, row('done', [tool('Bash', 'git diff origin/HEAD...HEAD', { meta: '84 lines' }), tool('Read', 'sessions/restore.ts', { meta: '140 lines' }),
+            text('One finding: `restore()` reads `lastActive` before the flush wait.')]), true);
+          push(thread, { t: 'text', id: id(), text: REVIEW });
+          push(thread, { t: 'worked', id: id(), ms: 161_000 }); status(thread, 'idle');
+        });
         return;
       }
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
