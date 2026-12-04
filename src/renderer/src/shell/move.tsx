@@ -153,12 +153,29 @@ function MoveDialog({ id, to, dir, close }: { id: string; to: string; dir: strin
 const TARGETS = '#side .s-d[data-machine], #side .s-h[data-machine]';
 
 /** Start following a press on a thread row. Below 5px of travel it stays a click. */
-export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta) {
+/** `reorder`: a pinned thread also moves among the other Pinned rows: over the group they slide apart to open its
+ *  place (the source row's slot travels with the pointer), and the drop puts it there. */
+export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta, reorder?: (id: string, target: string, edge: 'before' | 'after') => void) {
   if (e.button !== 0 || t.archived || (e.target as HTMLElement).closest('button')) return;
   const x0 = e.clientX, y0 = e.clientY;
   const src = e.currentTarget as HTMLElement;
   let lift: HTMLElement | null = null, over: HTMLElement | null = null, pane: PaneDrag | null = null, inPanes = false;
-  const mark = (el: HTMLElement | null) => { if (over === el) return; over?.classList.remove('drop-into'); over = el; over?.classList.add('drop-into'); };
+  // the Pinned rows as they stood when the drag began, and the slot the row would take among the others (-1: none)
+  const group = reorder ? src.closest<HTMLElement>('[data-k="h:pinned"]') : null;
+  const rows = group ? [...group.querySelectorAll<HTMLElement>('.row[data-thread]')] : [];
+  const tops = rows.map(x => x.getBoundingClientRect()), me = rows.indexOf(src), h = tops[me]?.height ?? 0;
+  let slot = -1;
+  const setSlot = (n: number) => {
+    if (n === slot) return; slot = n;
+    rows.forEach((x, j) => {
+      // the dimmed row stands where it will go (its final place), and the rows between shift by a row
+      if (j === me) { x.style.transform = n >= 0 && n !== me ? `translateY(${(n - me) * h}px)` : ''; return; }
+      const dy = n < 0 ? 0 : me < n && j > me && j <= n ? -h : me > n && j >= n && j < me ? h : 0;
+      x.style.transform = dy ? `translateY(${dy}px)` : '';
+    });
+  };
+  const unGap = () => setSlot(-1);
+  const mark = (el: HTMLElement | null) => { if (el) unGap(); if (over === el) return; over?.classList.remove('drop-into'); over = el; over?.classList.add('drop-into'); };
   const mv = (ev: MouseEvent) => {
     if (!lift && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
     if (!lift) {
@@ -175,9 +192,19 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta) {
     lift.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
     // into the panes: the row becomes a tab there
     const work = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('#work');
-    if (work) { pane ||= threadDrag(t.id); pane.show(true); inPanes = pane.track(ev.clientX, ev.clientY); lift.style.visibility = 'hidden'; mark(null); return; }
+    if (work) { pane ||= threadDrag(t.id); pane.show(true); inPanes = pane.track(ev.clientX, ev.clientY); lift.style.visibility = 'hidden'; mark(null); unGap(); return; }
     if (pane) { pane.show(false); inPanes = false; }
     lift.style.visibility = '';
+    // over the Pinned rows: they part where it would go
+    const g = group?.getBoundingClientRect();
+    if (g && me >= 0 && ev.clientX >= g.left && ev.clientX <= g.right && ev.clientY >= g.top - h / 2 && ev.clientY <= g.bottom + h / 2) {
+      mark(null);
+      let n = tops.findIndex(r => ev.clientY < r.top + r.height / 2);   // the first row whose middle is below the pointer
+      if (n < 0) n = rows.length;
+      setSlot(n > me ? n - 1 : n);
+      return;
+    }
+    unGap();
     const hit = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>(TARGETS) ?? null;
     // its own project is not a place to move to
     mark(hit && hit.matches('.s-d') && hit.dataset.machine === t.machine && hit.dataset.dir === t.dir ? null : hit);
@@ -191,6 +218,17 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta) {
     // the click that ends a drag does not open the thread
     const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
+    const at = slot;
+    // the rows go back without sliding: the list redraws in the new order underneath
+    rows.forEach(x => { x.style.transition = 'none'; x.style.transform = ''; });
+    requestAnimationFrame(() => rows.forEach(x => { x.style.transition = ''; }));
+    slot = -1;
+    if (at >= 0 && reorder) {
+      mark(null);
+      const others = rows.filter(x => x !== src).map(x => x.dataset.thread!);
+      if (at !== me && others.length) reorder(t.id, at < others.length ? others[at] : others[others.length - 1], at < others.length ? 'before' : 'after');
+      return;
+    }
     const target = over; mark(null);
     if (!target) return;
     const mid = target.dataset.machine!;

@@ -46,7 +46,7 @@ function WaitIcon({ id }: { id: string }) {
 function navOrder(): string[] {
   const out: string[] = ['new'];   // New thread first, so k from the top heading reaches it
   const live = S.threads.filter(t => !t.archived && !t.side);
-  const pinned = live.filter(t => t.pinned), rest = live.filter(t => !t.pinned);
+  const pinned = pinnedOf(live), rest = live.filter(t => !t.pinned);
   if (pinned.length) { out.push('fold:h:pinned'); if (!shut('h:pinned')) out.push(...pinned.map(t => t.id)); }
   if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
   else for (const m of S.machines) {
@@ -66,6 +66,50 @@ function dirsOf(m: string, ts: ThreadMeta[]): string[] {
   const pins = (S.pinnedDirs[m] || []).filter(d => all.includes(d));
   return pins.concat(all.filter(d => !pins.includes(d)));
 }
+/** The Pinned threads in their order (S.pinOrder); one pinned before the order was kept goes last. */
+function pinnedOf(live: ThreadMeta[]): ThreadMeta[] {
+  const at = (t: ThreadMeta) => { const i = S.pinOrder.indexOf(t.id); return i < 0 ? Infinity : i; };
+  return live.filter(t => t.pinned).map((t, i) => ({ t, i })).sort((a, b) => at(a.t) - at(b.t) || a.i - b.i).map(x => x.t);
+}
+/** Put `id` before or after `target` in a list (a drop on a row's top or bottom half). */
+function placeIn(list: string[], id: string, target: string, edge: 'before' | 'after'): string[] {
+  const out = list.filter(x => x !== id), at = out.indexOf(target);
+  if (at < 0) return list;
+  out.splice(at + (edge === 'after' ? 1 : 0), 0, id);
+  return out;
+}
+/** Reorder the Pinned threads: `id` dropped before or after `target`. */
+export function placePinned(id: string, target: string, edge: 'before' | 'after') {
+  const ids = pinnedOf(S.threads.filter(t => !t.archived && !t.side)).map(t => t.id);
+  update(s => { s.pinOrder = placeIn(ids, id, target, edge); }); A.save();
+}
+/** A project's group: the machine's pinned projects, or its other ones. */
+function dirGroup(m: string, d: string): string[] {
+  const all = dirsOf(m, S.threads.filter(t => t.machine === m && !t.archived && !t.side && !t.pinned)), pinned = dirPinned(m, d);
+  return all.filter(x => dirPinned(m, x) === pinned);
+}
+/** Move a project before or after another in its group: pinned ones keep their order in pinnedDirs, the rest in dirOrder. */
+function placeDir(m: string, d: string, target: string, edge: 'before' | 'after') {
+  const order = placeIn(dirGroup(m, d), d, target, edge);
+  update(s => {
+    if (dirPinned(m, d)) s.pinnedDirs = { ...s.pinnedDirs, [m]: order };
+    else s.dirOrder = { ...s.dirOrder, [m]: [...(s.pinnedDirs[m] || []), ...order] };
+  });
+  A.save();
+}
+/** J / K: the cursor's pinned thread or project one place down or up its group. */
+function shiftItem(cur: string, step: 1 | -1) {
+  const edge = step > 0 ? 'after' : 'before';
+  if (!cur.startsWith('fold:')) {
+    const t = S.threads.find(x => x.id === cur); if (!t?.pinned || t.archived) return;
+    const ids = pinnedOf(S.threads.filter(x => !x.archived && !x.side)).map(x => x.id), n = ids[ids.indexOf(cur) + step];
+    if (n) placePinned(cur, n, edge);
+    return;
+  }
+  const key = cur.slice(5); if (key.startsWith('h:')) return;
+  const m = key.split(':')[0], d = key.slice(m.length + 1), g = dirGroup(m, d), n = g[g.indexOf(d) + step];
+  if (n) placeDir(m, d, n, edge);
+}
 const dirPinned = (m: string, d: string) => (S.pinnedDirs[m] || []).includes(d);
 const hasProjects = (m: string, ts: ThreadMeta[]) => ts.length > 0 || (S.projects[m] || []).length > 0;
 
@@ -74,7 +118,11 @@ const shut = (k: string, c = S.collapsed) => c[k] ?? k === 'h:archived';
 const archivedThreads = (ts: ThreadMeta[]) => ts.filter(t => t.archived && !t.side);
 const fold = (k: string) => update(s => { s.collapsed = { ...s.collapsed, [k]: !shut(k, s.collapsed) }; });
 const archive = (t: ThreadMeta) => A.archiveThread(t.id, !t.archived);
-const pin = (t: ThreadMeta) => { void api.threads.update(t.id, { pinned: !t.pinned }); };
+const pin = (t: ThreadMeta) => {
+  void api.threads.update(t.id, { pinned: !t.pinned });
+  const ids = pinnedOf(S.threads.filter(x => !x.archived && !x.side)).map(x => x.id).filter(x => x !== t.id);
+  update(s => { s.pinOrder = t.pinned ? ids : [...ids, t.id]; }); A.save();
+};
 function pinDir(m: string, d: string) {
   update(s => { const was = s.pinnedDirs[m] || []; s.pinnedDirs = { ...s.pinnedDirs, [m]: was.includes(d) ? was.filter(x => x !== d) : [...was, d] }; });
   A.save();
@@ -234,7 +282,7 @@ function startProjectDrag(e: React.MouseEvent, m: string, d: string) {
     if (preview) preview.style.transform = `translate(${ev.clientX - 12}px, ${ev.clientY - 15}px)`;
     unmark();
     const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('#side .s-d');
-    if (!row || row === src || row.dataset.machine !== m) return;
+    if (!row || row === src || row.dataset.machine !== m || dirPinned(m, row.dataset.dir!) !== dirPinned(m, d)) return;   // within its group
     const r = row.getBoundingClientRect(); edge = ev.clientY < r.top + r.height / 2 ? 'before' : 'after';
     row.dataset.dropEdge = edge; over = row;
   };
@@ -247,9 +295,7 @@ function startProjectDrag(e: React.MouseEvent, m: string, d: string) {
     addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
     const target = over?.dataset.dir; unmark();
     if (!target) return;
-    const order = dirsOf(m, S.threads.filter(t => t.machine === m && !t.archived && !t.side && !t.pinned)).filter(x => x !== d);
-    order.splice(order.indexOf(target) + (edge === 'after' ? 1 : 0), 0, d);
-    update(s => { s.dirOrder = { ...s.dirOrder, [m]: order }; }); A.save();
+    placeDir(m, d, target, edge);
   };
   addEventListener('mousemove', mv); addEventListener('mouseup', up, true);
 }
@@ -297,6 +343,7 @@ const sideSurface: Surface = {
         return true;
       case '/': searchSidebar(); return true;
       case 'x': if (t) { go(i + 1); archive(t); } return true;
+      case 'J': case 'K': if (cur) { shiftItem(cur, k === 'J' ? 1 : -1); reveal(cur); } return true;
       case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
       case 'r':
         if (t && !t.archived) renameRow('thread:' + t.id);
@@ -422,7 +469,7 @@ const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: 
         A.openThread(t.id, { split: mod });
       }}
       onDoubleClick={() => { if (!t.archived) update(x => { x.sideEdit = 'thread:' + t.id; }); }}
-      onMouseDown={e => { if (!editing) startThreadDrag(e, t); }}
+      onMouseDown={e => { if (!editing) startThreadDrag(e, t, t.pinned && !t.archived ? placePinned : undefined); }}
       onContextMenu={e => { e.preventDefault(); if (!editing) sideMenu(t.id, pointAt(e)); }}>
       <Icon name={t.harness} size="hm" />
       <span className="t">{editing ? <NameEdit value={t.title} label="Thread name" onDone={v => renameThread(t, v)} /> : t.title}</span>
@@ -460,7 +507,7 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
 
 function Group({ k, children }: { k: string; children: React.ReactNode }) {
   const s = useApp();
-  return <div className="sidebar-group" inert={shut(k, s.collapsed)}><div>{children}</div></div>;
+  return <div className="sidebar-group" data-k={k} inert={shut(k, s.collapsed)}><div>{children}</div></div>;
 }
 
 /** The sidebar's width: drag its right edge (200 px to 60% of the window). Kept on this computer. */
@@ -474,7 +521,7 @@ export function Sidebar() {
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(i); }, []);
   useEffect(() => restoreEdge(SIDEBAR_EDGE), []);
   const live = s.threads.filter(t => !t.archived && !t.side);
-  const pinned = live.filter(t => t.pinned), rest = live.filter(t => !t.pinned), archived = archivedThreads(s.threads);
+  const pinned = pinnedOf(live), rest = live.filter(t => !t.pinned), archived = archivedThreads(s.threads);
   return (
     <aside id="side" className={cx(s.sideFocus && 'focus')} onMouseDown={e => { if (!(e.target as HTMLElement).closest('input, .s-top, .s-nav, .s-foot, .rsz')) takeKeys(); }}>
       <div className="s-top">
