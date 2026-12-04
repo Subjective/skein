@@ -829,7 +829,7 @@ await test('file: lists in the preview sit indented, as in a chat reply; a task\
   assert.equal(await F(p).locator('.md-bullet').count(), 0);
 });
 
-await test('file: in the preview, a triple click in a code block selects that line, Vim keys on or off', async p => {
+await test('file: in the preview, a triple click in a code block selects that line, Vim keys on or off, and stays in INSERT', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
   await F(p).locator('.md-live').waitFor();
@@ -840,6 +840,15 @@ await test('file: in the preview, a triple click in a code block selects that li
   await settle(p, 200);
   assert.equal(await mode(p), 'V-LINE');
   assert.equal((await ed(p)).sel.replace(/\n$/, '').trim(), 'n = 0');
+  await keys(p, 'Escape');
+  // in INSERT: the line's text as a plain selection, without its line break, and INSERT stays
+  await keys(p, 'i');
+  assert.equal(await mode(p), 'INSERT');
+  await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
+  await settle(p, 200);
+  assert.equal(await mode(p), 'INSERT');
+  assert.ok(!(await ed(p)).sel.endsWith('\n'), 'no line break');
+  assert.equal((await ed(p)).sel.trim(), 'n = 0');
   await keys(p, 'Escape');
   await p.evaluate(() => { window.__skein.S.settings.vim = false; });
   await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
