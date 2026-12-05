@@ -1,7 +1,7 @@
 // Background processes (ThreadMeta.tasks): Claude Code's background shells, subagents and monitors, Codex's
 // background terminals. Tucked under the composer's top edge like the queue: one line says how many run (as Codex's
 // "2 background terminals running"), and opens to a row per process with the last line it printed (as Codex's /ps),
-// how long it has run or how it ended, and on hover Output and Stop (Dismiss once it ended).
+// how long it has run or how it ended, and on hover Output (Open for a subagent's popup) and Stop (Dismiss once it ended).
 // Keys (a List, VIM-MODEL): k from the composer (past the queue) lands on the tray; j / k move, gg / G the ends; on
 // the heading enter / space / l open or shut it; on a row enter / o shows its output (a subagent opens its popup),
 // x / dd stop it (dismiss an ended one), h goes back to the heading. j past the last row and esc return.
@@ -141,13 +141,15 @@ export function BgTray(p: BgTrayProps) {
               {/* a task or a command's summary reads as words; a bare command as code */}
               {t.kind === 'agent' || t.cmd ? <span className="bglabel" title={t.cmd}>{t.label}</span> : <code className="bglabel">{t.label}</code>}
               <span className="bgline">{hasOutput(t) ? lines[t.id] ?? '' : ''}</span>
-              <span className={cx('bgmeta', t.status === 'failed' && 'c-del')}>{taskMeta(t)}</span>
-              {/* how it is doing (a spinner, then a tick once it ended well), swapped for its actions on hover or the cursor */}
+              {/* how long and how it is doing (a spinner, then a tick once it ended well), swapped for its actions on hover or the cursor */}
               <span className="bgslot">
-              <span className="bgend">{t.status === 'running' ? <Spinner label="Running" /> : t.status === 'done' ? <Icon name="check" /> : null}</span>
+              <span className="bgend">
+                <span className={cx('bgmeta', t.status === 'failed' && 'c-del')}>{taskMeta(t)}</span>
+                <span className="bgst">{t.status === 'running' ? <Spinner label="Running" /> : t.status === 'done' ? <Icon name="check" /> : null}</span>
+              </span>
               <span className={cx('bgact', p.cursor === i + 1 && 'on')}>
                 {t.kind === 'agent'
-                  ? <IconButton icon="chat" label="Open" keys="enter" onClick={() => show(t)} />
+                  ? <IconButton icon="popout" label="Open" keys="enter" onClick={() => show(t)} />
                   : <IconButton icon="terminal" label="Output" keys="o" onClick={() => show(t)} />}
                 {t.status === 'running'
                   ? <IconButton icon="stop" label="Stop" keys="x" onClick={() => stop(t)} />

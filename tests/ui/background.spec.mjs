@@ -93,6 +93,11 @@ await test('open: a row each with its last line and time; an ended one says so; 
   assert.ok(await rows(p).nth(0).getByRole('button', { name: /^Output/ }).isVisible());
   assert.ok(await rows(p).nth(3).getByRole('button', { name: /^Dismiss/ }).count());
   assert.ok(await rows(p).nth(2).getByRole('button', { name: /^Open/ }).count());
+  assert.equal(await rows(p).nth(2).locator('.bgact svg.i-popout').count(), 1, "a subagent's Open shows the popup icon");
+  // the time sits right beside the spinner or tick, and goes with it on hover
+  const gap = await rows(p).nth(3).evaluate(r => r.querySelector('.bgst svg').getBoundingClientRect().left - r.querySelector('.bgmeta').getBoundingClientRect().right);
+  assert.ok(gap >= 4 && gap <= 10, `time ${gap}px from the tick`);
+  assert.ok(await end.locator('.bgmeta').count(), 'the time is part of what hover swaps out');
   // closes again
   await tray(p).locator('.bghead').click();
   assert.equal(await rows(p).count(), 0);
@@ -106,6 +111,23 @@ await test('Stop ends a running one (the row says Stopped); Dismiss clears an en
   assert.match(await rows(p).nth(1).locator('.bgmeta').innerText(), /^Stopped · /);
   assert.equal(await tray(p).locator('.bgn').innerText(), '2 background processes running');
   await rows(p).nth(3).hover(); await rows(p).nth(3).getByRole('button', { name: /^Dismiss/ }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow').length === 3);
+});
+
+await test('the right-hand action takes a real click once the hover fade has settled (the spinner or tick under it does not)', async p => {
+  await openChat(p);
+  await tray(p).locator('.bghead').click();
+  // what a pointer at each action's centre lands on, after the fade: the status it replaced stays painted over it
+  const hits = () => p.evaluate(() => [...document.querySelectorAll('.pane.focus .keep.on .bgrow:hover .bgact button')].map(b => {
+    const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return b.contains(at);
+  }));
+  for (const i of [0, 3]) { await rows(p).nth(i).hover(); await settle(p, 300); assert.deepEqual(await hits(), [true, true], `row ${i}`); }
+  // a plain mouse press, no retries: a running one stops, an ended one goes
+  const press = async (row, name) => { await row.hover(); await settle(p, 300); const b = await row.getByRole('button', { name }).boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  await press(rows(p).nth(1), /^Stop/);
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow')[1]?.classList.contains('stopped'));
+  await press(rows(p).nth(3), /^Dismiss/);
   await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .bgrow').length === 3);
 });
 
