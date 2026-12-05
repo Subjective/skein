@@ -3,7 +3,7 @@
 // that state to Skein's: the unnamed register is input/register.ts (so a yank in a file pastes in a composer or a
 // reader, and back), a yank also goes to the system clipboard, and the mode an editor is in is the mode the status
 // bar shows.
-import { Vim, getCM, type CodeMirror } from '@replit/codemirror-vim';
+import { Vim, getCM, CodeMirror } from '@replit/codemirror-vim';
 import { EditorView } from '@codemirror/view';
 import type { Mode } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
@@ -90,7 +90,22 @@ export function typeHere(v: EditorView, cm: CM) {
 
 export function setupVim() {
   bridge();
+  quietYanks();
   if (!linesDefined) { linesDefined = true; Vim.defineMotion('moveByLines', moveByLines as never); }
+}
+
+// ---------- yank reports ----------
+// Vim reports every yank ("3 lines yanked") in a red notice under the editor. A yank already shows in the clipboard
+// and the register, so the notice is noise; Vim's other notices (a bad regex, an unknown : command) still show.
+let quieted = false;
+function quietYanks() {
+  if (quieted) return;
+  quieted = true;
+  const open = CodeMirror.prototype.openNotification;
+  CodeMirror.prototype.openNotification = function (template, options) {
+    if (/^\d+ lines yanked/.test(template.textContent ?? '')) return () => {};
+    return open.call(this, template, options);
+  };
 }
 
 // ---------- j and k ----------
