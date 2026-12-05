@@ -763,14 +763,15 @@ await test('file: editing in the preview stays rendered; the cursor\'s line show
   assert.equal(await line('Now'), 'Now bold and slanted');
   assert.equal(await F(p).locator('.md-strong', { hasText: 'bold' }).count(), 1);
   assert.ok((await ed(p)).text.includes('\nNow **bold** and *slanted*'));
-  // a click on a cell puts the cursor there and shows the table's source; leaving it draws the table again
+  // a click on a cell puts the cursor there, typing (INSERT), and shows the table's source; leaving it draws the table again
   await tbl.locator('td', { hasText: 'UI' }).click();
+  assert.equal(await mode(p), 'INSERT');
   await F(p).locator('.cm-line.md-table').first().waitFor();
   assert.equal(await F(p).locator('.cm-line.md-table').count(), 4);
   assert.ok((await line('Suite')).includes('|'));
   assert.equal((await ed(p)).line, 18, 'on the UI row');
   assert.equal((await ed(p)).text.split('\n')[17].slice((await ed(p)).col, (await ed(p)).col + 2), 'UI');
-  await keys(p, 'j j');
+  await keys(p, 'Escape j j');
   await F(p).locator('.md-tbl').waitFor();
   // V-LINE shades the text column, not the margin left of it
   await keys(p, 'g g V');
@@ -829,21 +830,15 @@ await test('file: lists in the preview sit indented, as in a chat reply; a task\
   assert.equal(await F(p).locator('.md-bullet').count(), 0);
 });
 
-await test('file: in the preview, a triple click in a code block selects that line, Vim keys on or off, and stays in INSERT', async p => {
+await test('file: in the preview, a triple click in a code block selects that line, Vim keys on or off, in INSERT', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
   await F(p).locator('.md-live').waitFor();
   const l = F(p).locator('.cm-line', { hasText: 'n = 0' }).first();
   await l.scrollIntoViewIfNeeded();
   const w = await wordAt(l, 'n');
-  await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
-  await settle(p, 200);
-  assert.equal(await mode(p), 'V-LINE');
-  assert.equal((await ed(p)).sel.replace(/\n$/, '').trim(), 'n = 0');
-  await keys(p, 'Escape');
-  // in INSERT: the line's text as a plain selection, without its line break, and INSERT stays
-  await keys(p, 'i');
-  assert.equal(await mode(p), 'INSERT');
+  // from NORMAL too: a click types, so the line's text is a plain selection, without its line break, in INSERT
+  assert.equal(await mode(p), 'NORMAL');
   await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
   await settle(p, 200);
   assert.equal(await mode(p), 'INSERT');
@@ -878,7 +873,7 @@ await test('file: in the preview, a selection inside a code block is highlighted
   }
 });
 
-await test('file: a click anywhere in the preview puts the cursor on that line, below a drawn table too', async p => {
+await test('file: a click anywhere in the preview puts the cursor on that line, typing, below a drawn table too', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
   await F(p).locator('.md-live').waitFor();
@@ -888,7 +883,7 @@ await test('file: a click anywhere in the preview puts the cursor on that line, 
   const n = await F(p).locator('.cm-content > .md-tblw ~ .cm-line').count();
   for (let i = 0; i < n; i++) {
     for (const at of ['middle', 'bottom']) {
-      await keys(p, 'g g');
+      await keys(p, 'Escape g g');
       const l = F(p).locator('.cm-content > .md-tblw ~ .cm-line').nth(i);
       await l.scrollIntoViewIfNeeded();
       const box = await l.boundingBox();
@@ -899,14 +894,14 @@ await test('file: a click anywhere in the preview puts the cursor on that line, 
     }
   }
   // a heading, a list item and a code line, each where it is clicked
-  await keys(p, 'G');
+  await keys(p, 'Escape G');
   await F(p).locator('.md-h2', { hasText: 'Checklist' }).click();
   assert.equal((await ed(p)).line, 5);
   await F(p).locator('.cm-line', { hasText: 'Try it on Windows' }).click();
   assert.equal((await ed(p)).line, 8);
   await F(p).locator('.cm-line', { hasText: 'return n' }).click();
   assert.equal((await ed(p)).line, (await ed(p)).text.split('\n').indexOf('    return n') + 1);
-  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await mode(p), 'INSERT');
 });
 
 await test('file: j and k in the preview move a line at a time through tables, code blocks and blank lines', async p => {
@@ -1394,29 +1389,59 @@ async function wordAt(loc, word) {
   }, word);
 }
 
-await test('file: double click selects a word in VISUAL with Add to Chat, triple the line in V-LINE', async p => {
+await test('file: a click types where it lands (INSERT); a double click selects a word, a triple click the line, still in INSERT, with Add to Chat', async p => {
   await openFile(p, 'package.json');
+  assert.equal(await mode(p), 'NORMAL');
   const line = F(p).locator('.cm-line').nth(1);
   const w = await wordAt(line, 'name');
+  // a plain click: INSERT at that spot, as in the composer
+  await p.mouse.click(w.l, w.y);
+  await settle(p, 150);
+  assert.equal(await mode(p), 'INSERT');
+  assert.deepEqual([(await ed(p)).line, (await ed(p)).col], [2, 3], 'before the n of name');
+  await keys(p, 'Escape');
+  assert.equal(await mode(p), 'NORMAL');
+  // past a line's end: typing goes after its last character, not before it (NORMAL's cursor stops short)
+  const lb = await line.boundingBox();
+  await p.mouse.click(lb.x + lb.width - 10, lb.y + lb.height / 2);
+  await settle(p, 150);
+  assert.equal(await mode(p), 'INSERT');
+  assert.deepEqual([(await ed(p)).line, (await ed(p)).col], [2, '  "name": "skein",'.length], 'at the line end');
+  await keys(p, 'Escape');
+  await settle(p, 500);
+  // double: the word, a plain selection that typing replaces
   await p.mouse.dblclick(w.x, w.y);
   await settle(p, 200);
-  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await mode(p), 'INSERT');
   assert.equal(await selText(p), 'name');
   assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
-  // a click elsewhere lets it go
+  // a click elsewhere lets it go, still typing
   await F(p).locator('.cm-line').nth(3).click();
   await settle(p, 150);
-  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await mode(p), 'INSERT');
   assert.equal(await bar(p).count(), 0);
-  // triple: the line in V-LINE
+  await settle(p, 500);
+  // triple: the line's text, without its line break
   await p.mouse.click(w.x, w.y, { clickCount: 1 }); await p.mouse.click(w.x, w.y, { clickCount: 2 }); await p.mouse.click(w.x, w.y, { clickCount: 3 });
   await settle(p, 200);
-  assert.equal(await mode(p), 'V-LINE');
-  assert.match((await ed(p)).sel, /"name"/);
+  assert.equal(await mode(p), 'INSERT');
+  assert.equal(await selText(p), '  "name": "skein",');
   assert.ok(await bar(p).isVisible());
+  await p.keyboard.type('x');
+  assert.equal((await ed(p)).text.split('\n')[1], 'x', 'typing replaced the line');
   await keys(p, 'Escape');
   assert.equal(await mode(p), 'NORMAL');
   assert.equal(await bar(p).count(), 0);
+  // v and V still select in VISUAL from the keys
+  await keys(p, 'v');
+  assert.equal(await mode(p), 'VISUAL');
+  await keys(p, 'Escape');
+  // a click outside the editor while typing drops it to NORMAL, so the pill and the editor agree
+  await p.mouse.click(w.x, w.y);
+  assert.equal(await mode(p), 'INSERT');
+  await FV(p).locator('header .crumb.now').click();
+  await settle(p, 150);
+  assert.equal((await ed(p)).mode, 'NORMAL');
 });
 
 await test('file: with Vim keys off a double click selects the word, a triple click the line, a drag what it covers, each with Add to Chat', async p => {
@@ -1465,18 +1490,20 @@ await test('file: a triple click shows the line alone from the third press, not 
   }
 });
 
-await test('file: a drag selects in VISUAL with Add to Chat; the line number puts the cursor at the line start', async p => {
+await test('file: a drag selects in INSERT with Add to Chat; a line number puts the cursor at the line start, typing', async p => {
   await openFile(p, 'package.json');
   const line = F(p).locator('.cm-line').nth(1);
   const a = await wordAt(line, 'name'), b = await wordAt(line, 'skein');
   await p.mouse.move(a.l, a.y); await p.mouse.down(); await p.mouse.move(b.r, b.y, { steps: 6 }); await p.mouse.up();
   await settle(p, 200);
-  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await mode(p), 'INSERT');
   assert.match(await selText(p), /^name.*skein$/);
   assert.ok(await bar(p).isVisible());
+  await keys(p, 'Escape');
+  assert.equal(await mode(p), 'NORMAL');
   await F(p).locator('.cm-lineNumbers .cm-gutterElement', { hasText: /^3$/ }).click();
   await settle(p, 150);
-  assert.equal(await mode(p), 'NORMAL');
+  assert.equal(await mode(p), 'INSERT');
   const s = await ed(p);
   assert.deepEqual([s.line, s.col], [3, 0], 'line 3, column 0');
 });
@@ -1883,30 +1910,30 @@ async function clickDrag(p, from, to, n) {
   await settle(p, 200);
 }
 
-await test('file: in the preview, a double click then drag selects word by word over lines; a triple click then drag line by line, either way', async p => {
+await test('file: in the preview, a double click then drag selects word by word over lines; a triple click then drag line by line, either way, in INSERT', async p => {
   await openFile(p, 'README.md', { source: false });
   await F(p).locator('.md-live').waitFor();
   const L = t => [F(p).locator('.cm-line', { hasText: t }).first(), t];
-  // double: VISUAL, from the first word to the word dragged to
+  const lines = 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm';
+  // double: from the first word to the word dragged to, a plain selection in INSERT (a click types)
   await clickDrag(p, L('Threads'), L('Install'), 2);
-  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await mode(p), 'INSERT');
   assert.equal((await ed(p)).sel, 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install');
   assert.ok(await bar(p).isVisible(), 'Add to Chat bar');
   await keys(p, 'Escape');
-  // triple: V-LINE, every line from the first to the one dragged to, not just the first
+  // triple: every line from the first to the one dragged to, not just the first, without the last line break
   await clickDrag(p, L('Threads'), L('Install'), 3);
-  assert.equal(await mode(p), 'V-LINE');
-  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.equal(await mode(p), 'INSERT');
+  assert.equal((await ed(p)).sel, lines);
   assert.ok(await bar(p).isVisible());
-  // y yanks those lines, as Vim's V-LINE does
-  await keys(p, 'y');
-  assert.equal(await mode(p), 'NORMAL');
-  const r = await p.evaluate(() => window.__skein.reg());
-  assert.deepEqual([r.text, r.line], ['Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm', true]);
+  await keys(p, 'Escape');
   // dragged upward: the same lines, the cursor ending on the top one
   await clickDrag(p, L('Install'), L('Threads'), 3);
-  assert.equal(await mode(p), 'V-LINE');
-  assert.equal((await ed(p)).sel.replace(/\n$/, ''), 'Threads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm');
+  assert.equal(await mode(p), 'INSERT');
+  assert.equal((await ed(p)).sel, lines);
   assert.equal((await ed(p)).line, 3);
-  await keys(p, 'Escape');
+  // typing replaces them, as in the composer
+  await p.keyboard.type('Gone');
+  assert.ok((await ed(p)).text.includes('\nGone\n'), 'the lines are replaced');
+  assert.ok(!(await ed(p)).text.includes('Install pnpm'));
 });

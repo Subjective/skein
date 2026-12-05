@@ -18,13 +18,14 @@ import { registerTab } from '../../input/surfaces';
 import { run } from '../../shell/commands';
 import { keymap } from '../../shell/overlays';
 import { S, update } from '../../state/store';
+import { KEEPS } from '../VimField';
 import { languageFor } from './lang';
 import { livePreview } from './markdown';
 import type { ImgBase } from '../images';
 import { lineClicks } from './mouse';
 import { route } from './route';
 import { skeinHighlight, skeinTheme } from './theme';
-import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, vimSel } from './vim';
+import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, vimSel, typeHere } from './vim';
 
 export interface CodeEditorHandle {
   view(): EditorView | null;
@@ -150,13 +151,14 @@ const vline = ViewPlugin.fromClass(class {
   provide: p => EditorView.editorAttributes.of(v => (v.plugin(p)?.on ? { class: 'vline' } : null)),
 });
 
-/** A click on a line number: the cursor to the line's start, in NORMAL (a selection goes). */
+/** A click on a line number: the cursor to the line's start, in INSERT as any click in the editor (a selection goes). */
 const numbers: Extension = lineNumbers({
   domEventHandlers: {
     mousedown: (v, line) => {
       const cm = cmOf(v);
-      if (cm && (modeOf(cm) === 'VISUAL' || modeOf(cm) === 'V-LINE')) feed(cm, '<Esc>');
+      if (cm && S.settings.vim && (modeOf(cm) === 'VISUAL' || modeOf(cm) === 'V-LINE')) feed(cm, '<Esc>');
       v.dispatch({ selection: EditorSelection.cursor(line.from) });
+      if (cm && S.settings.vim) typeHere(v, cm);
       v.focus();
       return true;
     },
@@ -252,36 +254,55 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     view.current = v;
     const cm = cmOf(v);
     cm?.on('vim-mode-change', () => update(x => { x.tick++; }));
-    // the mouse (VIM-MODEL rule 10): a drag or double click is VISUAL (Vim does that), a triple click the line in
-    // V-LINE, and a triple click then drag every line it went over, still V-LINE; a settled selection offers Add to
-    // Chat. In INSERT, or with Vim keys off, the selection stays CodeMirror's own (typing replaces it), and still
-    // offers Add to Chat
+    // the mouse (VIM-MODEL rule 10): a click types where it lands, as in the composer, so a mouse selection (drag,
+    // double or triple click) is a plain INSERT selection that typing replaces, and offers Add to Chat; v / V still
+    // select in VISUAL. A click on a preview's own controls (Copy code, a checkbox, an image) leaves the mode be.
+    const plain = (e: MouseEvent) => !(e.target as Element | null)?.closest?.('button, .md-check, img');
+    let hit = false;   // the text was clicked (read here: a drawn table's cell gives way to its source as it is clicked)
+    const down = (e: MouseEvent) => {
+      hit = plain(e);
+      const cx = cmOf(v); if (e.button !== 0 || !cx || !S.settings.vim || !hit) return;
+      const m = modeOf(cx);
+      if (m === 'VISUAL' || m === 'V-LINE') feed(cx, '<Esc>');
+    };
+    // after the editor has put the cursor where the click landed
+    const typed = (e: MouseEvent) => {
+      const cx = cmOf(v);
+      const was = hit; hit = false;
+      if (e.button !== 0 || !cx || !S.settings.vim || !was) return;
+      typeHere(v, cx);
+    };
     const up = (e: MouseEvent) => {
       if (e.button !== 0) return;
-      const d = e.detail;
       setTimeout(() => {
         if (!view.current) return;
-        const cmx = S.settings.vim && modeOf(cmOf(v)) !== 'INSERT' ? cmOf(v) : null;
-        if (cmx && d >= 3) {
-          // the lines the triple click went over (lineClicks: each line's text, not the next line's start)
-          const { anchor, head } = v.state.selection.main, doc = v.state.doc;
-          const lineOf = (x: number, end: boolean) => doc.lineAt(end && x > 0 && doc.lineAt(x).from === x ? x - 1 : x);
-          const a = lineOf(anchor, anchor > head), h = lineOf(head, head > anchor);
-          v.dispatch({ selection: EditorSelection.cursor(a.from) });
-          feed(cmx, '<Esc>', 'V');
-          if (h.number !== a.number) feed(cmx, ...`${h.number}G`.split(''));
-        }
         const sel = v.state.selection.main;
         props.current.onMouseSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));
       }, 0);
     };
+    v.contentDOM.addEventListener('mousedown', down, true);
+    v.dom.addEventListener('mousedown', typed);
     v.contentDOM.addEventListener('mouseup', up);
     return () => {
+      v.contentDOM.removeEventListener('mousedown', down, true);
+      v.dom.removeEventListener('mousedown', typed);
       v.contentDOM.removeEventListener('mouseup', up);
       kept.set(props.current.id, v.state.toJSON(fields));
       v.destroy(); view.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a click anywhere else while typing drops to NORMAL, so the pill and the editor agree (VIM-MODEL rule 10)
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const v = view.current, t = e.target as Element | null; const c = v && cmOf(v);
+      if (!v || !c || !S.settings.vim || modeOf(c) !== 'INSERT' || !v.hasFocus || !t?.closest) return;
+      if (v.dom.contains(t) || t.closest(KEEPS)) return;
+      feed(c, '<Esc>');
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, []);
 
   // ---------- follow the props ----------
   useEffect(() => {
