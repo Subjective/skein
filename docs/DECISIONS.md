@@ -45,6 +45,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   links) or the thread's folder; web addresses load as they are. In the Preview the image replaces its syntax; on the
   cursor's line the syntax shows and the image stays after it. In a reply it is a picture row (`.m-pic`). A click or
   enter opens the Lightbox; one that can't be read is its alt text (Preview) or a link (reply).
+- Mermaid fences (```` ```mermaid ````) draw as diagrams in replies and the Preview (owner, 2026-12-04). `ui/mermaid`
+  loads the library on the first diagram, draws in the theme's tokens (redrawn when the theme changes) and keeps each
+  drawing for the session. In a reply the diagram sits in a code block's box with Show code and Copy code; to the
+  reader it is a row (`enter` opens it large, `g p` shows its code and back, `y` copies it). A fence still streaming,
+  or one that can't be drawn, is code (the latter with the parser's reason). In the Preview it replaces its fence as
+  a table does; with the cursor in it the source shows and the diagram draws live under it.
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.

@@ -4,7 +4,8 @@
 // (Josh, 2026-11-23), so they can be changed or deleted in place. An image (`![alt](src)`) draws in place of its
 // syntax; on the cursor's line the syntax shows and the image stays, after it. A table draws as a table until the cursor is in it,
 // then shows its source in the code font, where it can be edited. Fenced code is the file's text, coloured in its
-// language, under a header like a chat reply's code block. Every key is still
+// language, under a header like a chat reply's code block. A Mermaid diagram draws in its place, as a table does: with
+// the cursor in it its source shows, the diagram drawn live under it. Every key is still
 // Vim's; nothing here takes one.
 import { syntaxTree } from '@codemirror/language';
 import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
@@ -13,6 +14,7 @@ import { fenceLabel } from '../../views/tools/highlight';
 import { copyCode } from '../copy';
 import { imageUrl, type ImgBase } from '../images';
 import { openLightbox } from '../Lightbox';
+import { drawMermaid, drawnMermaid, isMermaid, onRetheme, ownIds, svgUrl, type Drawn } from '../mermaid';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownLang } from './lang';
 
@@ -179,7 +181,79 @@ class Table extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-/** The tables the cursor is not in, drawn as tables (a block widget, so it comes from state, not a view plugin). */
+/** A mermaid fence's code, and where its first line of code starts (null for a fence of another language). */
+function mermaidOf(st: EditorState, n: { from: number; to: number; node: { getChild(name: string): { from: number; to: number } | null; getChildren(name: string): { from: number }[] } }) {
+  const info = n.node.getChild('CodeInfo');
+  if (!info || !isMermaid(st.sliceDoc(info.from, info.to))) return null;
+  const doc = st.doc, a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number, marks = n.node.getChildren('CodeMark');
+  const shut = marks.length > 1 && b > a && doc.lineAt(marks[marks.length - 1].from).number === b, last = shut ? b - 1 : b;
+  return { code: last > a ? st.sliceDoc(doc.line(a + 1).from, doc.line(last).to) : '', at: a < doc.lines ? doc.line(a + 1).from : doc.line(a).to };
+}
+
+/** Draw a diagram into `el`, and again when the theme changes. While its source is edited (`live`), the last
+ *  drawing stays until the next is made. */
+const drawings = new WeakMap<HTMLElement, { code: string; off: () => void; t?: ReturnType<typeof setTimeout> }>();
+function paint(el: HTMLElement, code: string, view: EditorView, live: boolean) {
+  let w = drawings.get(el);
+  if (!w) { w = { code, off: onRetheme(() => paint(el, w!.code, view, false)) }; drawings.set(el, w); }
+  w.code = code; clearTimeout(w.t);
+  const put = (d: Drawn) => {
+    if (w!.code !== code) return;
+    if ('svg' in d) { el.innerHTML = ownIds(d); el.className = 'md-mmd-view'; el.dataset.zoom = ''; }
+    else { el.textContent = `Couldn't draw this diagram: ${d.error}`; el.className = 'md-mmd-view err'; delete el.dataset.zoom; }
+    view.requestMeasure();
+  };
+  const now = drawnMermaid(code);
+  if (now) put(now);
+  else if (live) w.t = setTimeout(() => void drawMermaid(code).then(put), 150);
+  else void drawMermaid(code).then(put);
+}
+
+/** A Mermaid diagram, drawn (`live` false: in place of its fence, under a header with Show code and Copy code; a click
+ *  on the header puts the cursor in its code) or under its source while the cursor is in it (`live`). A click on the
+ *  drawing opens it large. */
+class Diagram extends WidgetType {
+  constructor(readonly code: string, readonly at: number, readonly live: boolean) { super(); }
+  eq(o: Diagram) { return o.code === this.code && o.at === this.at && o.live === this.live; }
+  get estimatedHeight() { return 240; }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement('div'), box = document.createElement('div'), pic = document.createElement('div');
+    wrap.className = 'md-mmdw' + (this.live ? ' edit' : ''); box.className = 'md-mmd'; pic.className = 'md-mmd-view wait';
+    if (!this.live) {
+      const h = document.createElement('div'); h.className = 'md-cb-head';
+      const t = document.createElement('span'); t.textContent = 'mermaid'; h.append(t);
+      const btn = (icon: string, label: string, cls: string) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'ib sm ' + cls; b.title = label; b.setAttribute('aria-label', label);
+        b.innerHTML = `<svg class="i i-${icon}" aria-hidden="true"><use href="#i-${icon}"/></svg>`;
+        h.append(b);
+      };
+      btn('code', 'Show code', 'md-mmd-tg'); btn('copy', 'Copy code', 'md-mmd-copy');
+      box.append(h);
+    }
+    box.append(pic); wrap.append(box);
+    wrap.onmousedown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const t = e.target as Element;
+      if (t.closest('.md-mmd-copy')) { copyCode(this.code); return; }
+      if (t.closest('[data-zoom]')) { openLightbox(svgUrl(t.closest('[data-zoom]')!.innerHTML)); return; }
+      if (!this.live) { view.dispatch({ selection: { anchor: this.at } }); view.focus(); }
+    };
+    paint(pic, this.code, view, false);
+    return wrap;
+  }
+  updateDOM(dom: HTMLElement, view: EditorView) {
+    if (!this.live || !dom.classList.contains('edit')) return false;
+    paint(dom.querySelector<HTMLElement>('.md-mmd-view')!, this.code, view, true);
+    return true;
+  }
+  destroy(dom: HTMLElement) { const pic = dom.querySelector<HTMLElement>('.md-mmd-view'), w = pic && drawings.get(pic); if (w) { w.off(); clearTimeout(w.t); } }
+  ignoreEvent() { return true; }
+}
+
+/** The tables the cursor is not in, drawn as tables, and the Mermaid diagrams (block widgets, so they come from
+ *  state, not a view plugin). */
 function tables(st: EditorState): DecorationSet {
   const out: Range<Decoration>[] = [];
   syntaxTree(st).iterate({
@@ -187,6 +261,12 @@ function tables(st: EditorState): DecorationSet {
       if (n.name === 'Table') {
         const sp = tableSpan(st, n.from, n.to);
         if (!sp.raw) out.push(Decoration.replace({ widget: new Table(st.sliceDoc(sp.from, sp.to), sp.from), block: true }).range(sp.from, sp.to));
+        return false;
+      }
+      if (n.name === 'FencedCode') {
+        const m = mermaidOf(st, n), sp = m && tableSpan(st, n.from, n.to);
+        if (m && sp) out.push(sp.raw ? Decoration.widget({ widget: new Diagram(m.code, m.at, true), block: true, side: 1 }).range(sp.to)
+          : Decoration.replace({ widget: new Diagram(m.code, m.at, false), block: true }).range(sp.from, sp.to));
         return false;
       }
       // only block containers can hold a table
@@ -300,6 +380,7 @@ function build(view: EditorView, base?: ImgBase): DecorationSet {
           if (sp.raw) { for (let l = sp.a; l <= sp.b; l++) out.push(line('md-table' + (l === sp.a ? ' md-first' : '') + (l === sp.b ? ' md-last' : '')).range(doc.line(l).from)); selIn(sp.a, sp.b); }
           return false;
         }
+        if (name === 'FencedCode' && !tableSpan(st, n.from, n.to).raw && mermaidOf(st, n)) return false;   // drawn by the state field
         if (name === 'FencedCode' || name === 'CodeBlock') {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number, c = 'md-fence';
           // a fenced block as a chat reply draws it: its opening fence is a header (the language and Copy code), its
@@ -365,6 +446,13 @@ export function mdLinks(state: EditorState): { from: number; to: number; href: s
     },
   });
   return out;
+}
+
+/** The Mermaid diagram the cursor is in: its code. */
+export function mdDiagramAt(state: EditorState, pos: number): string | null {
+  for (let x: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(pos, 1); x; x = x.parent)
+    if (x.name === 'FencedCode') return mermaidOf(state, x)?.code ?? null;
+  return null;
 }
 
 /** The file's images, in order: their range and source. */

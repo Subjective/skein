@@ -1203,6 +1203,75 @@ await test('images: j and k cross a tall image to the text on its other side', a
   assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'still reading');
 });
 
+await test('diagrams: a reply\'s mermaid fence draws as a diagram in the theme\'s colours; one that can\'t be drawn shows its code and why', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('Draw a diagram');
+  await composer(p).press('Enter');
+  const reply = p.locator('.pane.focus .keep.on .m-asst').last();
+  await reply.locator('.mmd .mmd-view svg').waitFor();
+  assert.ok((await reply.locator('.mmd .mmd-view svg').textContent()).includes('Composer'), 'the flowchart\'s labels');
+  assert.equal(await reply.locator('.mmd').getAttribute('data-ml'), '2-8', 'the whole fence is its source');
+  assert.equal(await reply.locator('.mmd .cb-head').getAttribute('data-lang'), 'mermaid');
+  // the broken one: its code, as a code block, and the parser's reason under it
+  const bad = reply.locator('.cblk', { hasText: 'A -->' });
+  assert.equal(await bad.locator('pre.code').count(), 1);
+  assert.match(await bad.locator('.mmd-err').innerText(), /^Couldn't draw this diagram: Parse error on line 3$/);
+  assert.equal(await bad.locator('.mmd-tg').count(), 0, 'nothing to switch to');
+  // the boxes are the theme's: --bg on the code block's --bg-2, redrawn when the theme changes
+  const fill = () => p.evaluate(() => { const r = [...document.querySelectorAll('.pane.focus .keep.on .mmd-view svg .node rect')][0]; return r && getComputedStyle(r).fill; });
+  const bg = () => p.evaluate(() => { const d = document.createElement('div'); d.style.color = 'var(--bg)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  for (const theme of ['light', 'dark']) {
+    await p.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+    const want = await bg();
+    for (let i = 0; i < 40 && (await fill()) !== want; i++) await settle(p, 50);
+    assert.equal(await fill(), want, `${theme}: node boxes are --bg`);
+  }
+});
+
+await test('diagrams: the reader takes a diagram as one row; enter opens it large, g p shows its code and back, y copies it; the mouse does the same', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('Draw a diagram');
+  await composer(p).press('Enter');
+  const reply = p.locator('.pane.focus .keep.on .m-asst').last(), dg = reply.locator('.mmd').first();
+  await dg.locator('.mmd-view svg').waitFor();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+  await reply.getByText('How a message reaches the agent').click();
+  await settle(p);
+  await keys(p, 'j');
+  assert.equal(await reply.locator('.mmd.rowcur').count(), 1, 'the cursor is on the diagram, as a row');
+  await keys(p, 'Enter');
+  await p.locator('.lightbox img.vec').waitFor();
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+  assert.equal(await reply.locator('.mmd.rowcur').count(), 1, 'back on the diagram');
+  await keys(p, 'y');
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'flowchart LR\n  C[Composer] -->|send| Q{Running?}\n  Q -->|yes| U[Queue]\n  Q -->|no| A[Agent]\n  U --> A');
+  // g p: its code, with the cursor on the code's first line; j moves through the code as through any code block
+  await keys(p, 'g p');
+  await dg.locator('pre.code').waitFor();
+  assert.equal(await dg.locator('.mmd-tg').getAttribute('aria-label'), 'Show diagram');
+  const at = () => p.evaluate(() => { const r = [...(CSS.highlights.get('vcur') ?? [])][0]; return r?.startContainer.parentElement?.closest('pre')?.textContent.split('\n')[0] ?? null; });
+  assert.equal(await at(), 'flowchart LR', 'the cursor is in the code');
+  await keys(p, 'j');
+  assert.equal(await p.evaluate(() => { const r = [...CSS.highlights.get('vcur')][0]; return r.startContainer.textContent.trim().length > 0 && !!r.startContainer.parentElement.closest('.mmd pre'); }), true, 'on the next line of code');
+  // and back: the diagram, the cursor on it
+  await keys(p, 'g p');
+  await dg.locator('.mmd-view svg').waitFor();
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .mmd.rowcur').length === 1);
+  await keys(p, 'j');
+  assert.equal(await reply.locator('.mmd.rowcur').count(), 0, 'j goes on past it');
+  // the mouse: Show code and Show diagram, and a click on the drawing opens it large
+  await dg.hover();
+  await dg.getByRole('button', { name: 'Show code' }).click();
+  await dg.locator('pre.code').waitFor();
+  await dg.getByRole('button', { name: 'Show diagram' }).click();
+  await dg.locator('.mmd-view svg').click();
+  await p.locator('.lightbox img.vec').waitFor();
+  await p.locator('.lightbox').click();
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+});
+
 await test('images: a reply\'s Markdown images draw from the thread\'s folder; the reader lands on one and enter opens it; a missing one is a link', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).fill('Show me the images');

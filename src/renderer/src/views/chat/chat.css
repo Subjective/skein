@@ -58,6 +58,14 @@
 .prose > :last-child { margin-bottom: 0; }
 .prose .cblk.bare pre.code { padding-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .cblk .cb-head .ib { transition: none; } }
+/* a Mermaid diagram (markdown.tsx Diagram): drawn in the code block's box, its header's buttons side by side; the
+   reader's cursor rings the box, as it rings a picture */
+.cblk .cb-head .ib + .ib { margin-left: 2px; }
+.cblk.mmd .mmd-view { padding: 4px 16px 16px; overflow-x: auto; cursor: zoom-in; }
+.cblk.mmd .mmd-view.wait { min-height: 96px; cursor: default; }
+.cblk.mmd .mmd-view svg { display: block; margin: 0 auto; height: auto; }
+.cblk.mmd.rowcur { background: var(--bg-2); box-shadow: none; outline: 2px solid var(--fg-2); outline-offset: -2px; border-radius: 10px; }
+.cblk .mmd-err { padding: 8px 12px 10px; border-top: 1px solid var(--line); color: var(--fg-3); font-size: 12px; white-space: pre-wrap; }
 /* your message: the bubble's own size and spacing; the last block sits on the bubble's padding */
 .m-user .prose { font-size: inherit; line-height: inherit; }
 .m-user .prose .cblk { background: color-mix(in srgb, var(--bg) 35%, transparent); }
