@@ -2173,6 +2173,15 @@ await test('composer: a double or triple click selects in INSERT, and typing rep
   assert.ok(await composer(p).evaluate(el => { const [a, z] = window.__skein.at(el); return z > a; }), 'the drag selected');
   await keys(p, 'Escape v');
   assert.equal(await mode(p), 'VISUAL');
+  // from NORMAL a plain click types where it lands, past a line's end too (after its last character)
+  await keys(p, 'Escape');
+  assert.equal(await mode(p), 'NORMAL');
+  const l2 = await p.locator('.pane.focus .keep.on .compw .cm-line').nth(1).boundingBox();
+  await p.mouse.click(l2.x + l2.width - 6, l2.y + l2.height / 2);
+  await settle(p);
+  assert.equal(await mode(p), 'INSERT');
+  await p.keyboard.type('!');
+  assert.match(await composer(p).evaluate(el => window.__skein.val(el)), /\nsecond line!$/);
 });
 
 await test('/ menu on Codex: its commands and its skills, a skill goes in as $name', async p => {
