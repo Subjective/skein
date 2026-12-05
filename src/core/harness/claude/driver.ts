@@ -16,7 +16,7 @@ import { log } from '../../log';
 import { sqPath, which } from '../../shell';
 import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
 import { COMMAND_KIND, commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
-import { ClaudeFold, toolArg, toolName } from './fold';
+import { ClaudeFold, forkId, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
 import { exitOf, TaskList } from '../tasks';
 
@@ -179,6 +179,8 @@ export class ClaudeDriver implements ChatDriver {
   private lastSend: { id: string; text: string; images?: string[] } | null = null;
   /** This turn was a / command (its name): what Claude Code answers itself (a `<synthetic>` reply) is a notice. */
   private command: string | undefined;
+  /** The task of the forked skill (/code-review) the last command runs as an agent, while it runs. */
+  private forkTask: string | undefined;
   /** The "Compacting context" notice of a compaction under way (Claude Code's status 'compacting'), until it ends. */
   private compacting: string | undefined;
   /** An info command in flight (info()): its answer, which the transcript doesn't show, and its result. */
@@ -239,6 +241,7 @@ export class ClaudeDriver implements ChatDriver {
     // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
     // (/compact) shows no message of yours, only that notice
     this.command = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
+    this.fold.newPrompt();
     if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
     this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
@@ -359,6 +362,13 @@ export class ClaudeDriver implements ChatDriver {
     const x = m as unknown as { subtype: string; task_id: string; tool_use_id?: string; task_type?: string; description?: string; subagent_type?: string; is_backgrounded?: boolean;
       skip_transcript?: boolean; ambient?: boolean; status?: string; summary?: string; patch?: { status?: string; is_backgrounded?: boolean; description?: string }; usage?: { duration_ms?: number } };
     if (x.subtype === 'task_started') {
+      // a skill Claude Code runs as an agent of its own (/code-review): a subagent's row after your message, that its
+      // messages fill (they come when it ends)
+      if (x.task_type === 'local_agent' && !x.tool_use_id && this.command && this.lastSend && x.description?.startsWith('/' + this.command)) {
+        this.forkTask = x.task_id;
+        this.fold.forkStarted(forkId(this.lastSend.id), x.subagent_type ?? 'general-purpose', x.description, x.task_id);
+        return;
+      }
       if (x.skip_transcript || x.ambient) return;
       const kind: BgTask['kind'] = x.task_type === 'local_agent' ? 'agent' : x.task_type === 'local_bash' ? 'shell' : 'monitor';
       const label = kind === 'agent' && x.subagent_type ? `${x.subagent_type}: ${x.description ?? ''}` : x.description ?? '';
@@ -372,6 +382,7 @@ export class ClaudeDriver implements ChatDriver {
       const st = x.patch?.status;
       if (st === 'completed' || st === 'failed' || st === 'killed') this.tasks.end(x.task_id, st === 'completed' ? 'done' : st === 'killed' ? 'stopped' : 'failed');
     } else if (x.subtype === 'task_notification') {
+      if (x.task_id === this.forkTask) { this.forkTask = undefined; this.fold.forkEnded(x.status, x.usage?.duration_ms); return; }
       const exit = exitOf(x.summary);
       this.tasks.end(x.task_id, x.status === 'completed' && !exit ? 'done' : x.status === 'stopped' ? 'stopped' : 'failed', exit);
       if (x.tool_use_id) this.fold.taskEnded(x.tool_use_id, x.status ?? 'completed', x.summary, x.usage?.duration_ms);

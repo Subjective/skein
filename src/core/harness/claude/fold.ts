@@ -68,6 +68,19 @@ function typedCommand(raw: string): string | null {
 }
 
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+/** A skill Claude Code runs as an agent of its own (/code-review), from what the terminal printed when it started it in
+ *  the background: its agentId. */
+export function forkedLaunch(raw: string): string | null {
+  const j = /<forked-skill-launch>([\s\S]*?)<\/forked-skill-launch>/.exec(raw)?.[1];
+  if (!j) return null;
+  try { const a = (JSON.parse(j) as { agentId?: unknown }).agentId; return typeof a === 'string' ? a : null; } catch { return null; }
+}
+
+/** The parent_tool_use_id of a forked skill's messages ('forked-command-code-review'): no tool call started it. */
+const FORKED = 'forked-command-';
+/** The id of a forked skill's subagent row: after the message that ran it. */
+export const forkId = (userId: string) => `skill-${userId}`;
+
 /** What a local command printed, from its `<local-command-stdout>` (the terminal's colours taken out). */
 export function localOutput(raw: string): string | null {
   const out = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(raw)?.[1];
@@ -158,13 +171,13 @@ const isTerminal = (entrypoint?: string) => !!entrypoint && !entrypoint.startsWi
 export const subPromptId = (toolId: string) => `p-${toolId}`;
 
 /** What a <task-notification> message (a background subagent or command ended) says. */
-function taskNotification(blocks: Block[]): { toolId: string; status: string; ms?: number; summary?: string } | null {
+function taskNotification(blocks: Block[]): { toolId?: string; taskId?: string; status: string; ms?: number; summary?: string } | null {
   const raw = blocks.filter(b => b.type === 'text').map(b => String(b.text)).join('\n');
   if (!raw.trimStart().startsWith('<task-notification>')) return null;
   const tag = (n: string) => raw.match(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`))?.[1]?.trim();
-  const toolId = tag('tool-use-id'), status = tag('status'), ms = Number(tag('duration_ms'));
+  const toolId = tag('tool-use-id'), taskId = tag('task-id'), status = tag('status'), ms = Number(tag('duration_ms'));
   const summary = tag('summary');
-  return toolId && status ? { toolId, status, ...(Number.isFinite(ms) ? { ms } : {}), ...(summary ? { summary } : {}) } : null;
+  return (toolId || taskId) && status ? { ...(toolId ? { toolId } : {}), ...(taskId ? { taskId } : {}), status, ...(Number.isFinite(ms) ? { ms } : {}), ...(summary ? { summary } : {}) } : null;
 }
 
 
@@ -188,6 +201,8 @@ export class ClaudeFold {
   private caveat = false;
   /** The settings notice the terminal's commands last wrote, while nothing has followed it. */
   private setting: { id: string; parts: Map<string, string> } | null = null;
+  /** The forked skill (/code-review) of the last command, while its agent's row may still change. */
+  private fork: { id: string; at: number; agent?: string; ended?: boolean } | null = null;
   private lastPut: string | null = null;
 
   /** promptId: this fold reads a subagent's transcript, whose first prompt is the task it was given: that event
@@ -195,6 +210,7 @@ export class ClaudeFold {
   constructor(private emit: Emit, private now: () => number = Date.now, private promptId?: string) {}
 
   assistant(m: AssistantIn, parentTool?: string | null) {
+    if (parentTool?.startsWith(FORKED)) parentTool = this.forkFor(parentTool);
     if (parentTool) {
       const s = this.subs.get(parentTool), model = m.message.model;
       if (s && model && model !== '<synthetic>' && s.ev.model !== model) this.update(parentTool, { model } as Partial<SubEvent>);
@@ -224,6 +240,7 @@ export class ClaudeFold {
   }
 
   user(m: UserIn, parentTool?: string | null) {
+    if (parentTool?.startsWith(FORKED)) parentTool = this.forkFor(parentTool);
     if (parentTool) return this.toSub(parentTool, f => f.user(m));
     const content = m.message.content;
     const blocks: Block[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as Block[]) : [];
@@ -238,14 +255,21 @@ export class ClaudeFold {
     const out = localOutput(raw);
     if (out != null) { this.said('lc-' + (m.uuid ?? this.now()), out); if (m.uuid) this.last = m.uuid; return; }
     const note = taskNotification(blocks);
-    if (note) { this.taskEnded(note.toolId, note.status, note.summary, note.ms); if (m.uuid) this.last = m.uuid; return; }
+    if (note) {
+      if (note.toolId) this.taskEnded(note.toolId, note.status, note.summary, note.ms);
+      else if (note.taskId && this.fork?.agent === note.taskId) this.forkEnded(note.status, note.ms, this.at(m));
+      if (m.uuid) this.last = m.uuid; return;
+    }
     const p = promptOf(m);
     if (p === 'interrupted') { this.put({ t: 'interrupted', id: m.uuid ?? 'i' + this.now() }, m.uuid); return; }
     if (!p) { if (m.uuid) this.last = m.uuid; return; }
     // an info command (/context) shows nothing; one that changes the thread (/compact) only its notice; a local
     // command typed in the terminal stays there
     const local = this.caveat && !!typedCommand(raw);
+    // a skill Claude Code ran as a local command (no <command-name>): one it runs as an agent of its own (/code-review)
+    const forked = this.caveat && !local && !p.images.length && /^\/[\w:-]+(\s|$)/.test(p.text);
     this.caveat = false;
+    this.fork = null;
     this.command = p.images.length ? undefined : commandKind('claude', p.text);
     this.named = typedCommand(raw)?.slice(1).split(' ')[0];
     this.term = local && isTerminal(m.entrypoint);
@@ -254,6 +278,36 @@ export class ClaudeFold {
     this.promptId = undefined;
     this.before.set(id, m.parentUuid ?? this.last);
     this.put({ t: 'user', id, text: p.text, ...(p.images.length ? { images: p.images } : {}) }, m.uuid);
+    if (forked) this.forkStarted(forkId(id), 'general-purpose', p.text, undefined, this.at(m));
+  }
+
+  /** A skill Claude Code runs as an agent of its own (/code-review: a "forked" skill): its row, as a subagent's, that
+   *  its turns fill. No tool call starts it; its messages name `forked-command-<name>` as their parent. */
+  forkStarted(id: string, name: string, task: string, agent?: string, at = this.now()) {
+    if (this.fork?.id === id) { if (agent && !this.fork.agent) { this.fork.agent = agent; this.update(id, { agent } as Partial<SubEvent>); } return; }
+    this.fork = { id, at, ...(agent ? { agent } : {}) };
+    const ev: SubEvent = { t: 'sub', id, name, task, status: 'running', events: [], ...(agent ? { agent } : {}) };
+    this.subs.set(id, { ev, started: at, fold: new ClaudeFold((se, rep) => this.subEvent(id, se, rep), this.now, subPromptId(id)) });
+    this.tools.set(id, ev);
+    this.put(ev);
+  }
+  /** The terminal sent the forked skill's agent to the background ("Running in the background as @code-review"): its
+   *  row stays running until the task notification with this agentId. */
+  forkLaunched(agent: string) { if (this.fork && !this.fork.ended) this.forkStarted(this.fork.id, '', '', agent); }
+  /** A new message of yours: a forked skill's messages after it belong to its own row. */
+  newPrompt() { this.fork = null; }
+  /** The forked skill's agent ended: how, and how long it ran. */
+  forkEnded(status = 'completed', ms?: number, at = this.now()) {
+    const f = this.fork;
+    if (!f || f.ended) return;
+    f.ended = true;
+    const run = ms && ms > 0 ? ms : at - f.at;
+    this.update(f.id, { status: status === 'completed' ? 'done' : 'failed', ...(run >= 1000 ? { dur: fmtDur(run) } : {}) } as Partial<SubEvent>);
+  }
+  /** The row a forked skill's message belongs to: the one started for it, else one started now. */
+  private forkFor(parent: string): string {
+    if (!this.fork) this.forkStarted(forkId(parent), 'general-purpose', '/' + parent.slice(FORKED.length));
+    return this.fork!.id;
   }
 
   /** /recap's answer: the whole of it, as a titled block (not a reply, and not cut to a line). */
@@ -271,8 +325,10 @@ export class ClaudeFold {
    *  answer was its popup, or a notice command (/compact), which leaves its own line; otherwise a line is a notice
    *  and more than a line reads as a reply. One typed in the terminal was answered there: only a model or effort
    *  change shows, as the line the chat's own pickers leave. */
-  said(id: string, text: string) {
+  said(id: string, text: string, at?: number) {
     text = text.replace(ANSI, '').trim();
+    // what a forked skill's agent found ends its row; when the terminal sent it to the background, its row says so
+    if (this.fork && !this.fork.ended && !this.fork.agent) this.forkEnded('completed', undefined, at);
     // a recap is part of the conversation, wherever it was asked for
     if (this.named === 'recap') { if (text) this.recap(id, text); return; }
     if (this.term) { const s = settingOf(text); if (s) this.changed(id, s); return; }
