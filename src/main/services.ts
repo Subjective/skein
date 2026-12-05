@@ -256,6 +256,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       read: (m, p) => files.read(M(m), p),
       readBytes: (m, p, cap) => files.readBytes(M(m), p, cap),
       write: (m, p, text) => files.write(M(m), p, text),
+      areFiles: (m, ps) => files.areFiles(M(m), ps),
       resolve: (m, p) => files.resolve(M(m), p),
       find: (m, d) => files.find(M(m), d),
       copyFile: async (m, p) => {

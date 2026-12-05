@@ -179,6 +179,7 @@ export const fakeGit: SkeinApi['git'] = {
 export const fakeFs = {
   owns: (p: string) => inRepo(p),
   files: async () => [...work.keys()].sort(),
+  isFile: (p: string) => work.has(rel(p)) || !!fakeMedia[rel(p)],
   list: async (dir: string): Promise<DirEntry[]> => {
     dir = dir.replace(/[\/]+$/, '');
     const r = dir === ROOT ? '' : rel(dir) + '/';

@@ -3448,6 +3448,43 @@ await test('links in a reply: enter and g x follow the link under the cursor', a
   assert.equal(await p.evaluate(() => window.__external.length), 2, 'g x follows it too');
 });
 
+// ---- inline code that is a whole path to a file that is there links to it (a Windows path too); other code stays code ----
+async function pathsReply(p) {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('Show me the paths');
+  await composer(p).press('Enter');
+  await p.waitForFunction(() => [...document.querySelectorAll('.pane.focus .keep.on .m-asst code')].some(c => c.textContent === 'foo.bar'));
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+  await p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .m-asst code.flink').length === 3);
+  await p.evaluate(() => { window.__opened = []; });
+}
+const codeIn = (p, text) => p.locator('.pane.focus .keep.on .m-asst code', { hasText: text }).last();
+
+await test('paths in inline code: a path to a file that is there is a link; one to nothing, a folder or code is not', async p => {
+  await pathsReply(p);
+  const linked = await p.locator('.pane.focus .keep.on .m-asst code.flink').allInnerTexts();
+  assert.deepEqual(linked, ['C:\\Users\\you\\Pictures\\fun.png', 'sessions/types.ts:2', '/etc/hosts']);
+  for (const t of ['sessions/missing.ts', 'sessions', 'foo.bar']) assert.equal(await codeIn(p, t).getAttribute('class'), null, `${t} stays code`);
+});
+
+await test('paths in inline code: a click opens it (a picture in its app, a file in Skein at its line)', async p => {
+  await pathsReply(p);
+  await codeIn(p, 'fun.png').click();
+  await settle(p);
+  assert.deepEqual(await p.evaluate(() => window.__opened), ['C:/Users/you/Pictures/fun.png']);
+  await codeIn(p, 'sessions/types.ts:2').click();
+  await p.waitForFunction(() => /interface Session/.test(window.__skein.cm('.file-v .src')?.text || '') && window.__skein.cm('.file-v .src').line === 2);
+});
+
+await test('paths in inline code: enter on one in the reader opens it', async p => {
+  await pathsReply(p);
+  await composer(p).press('Escape');
+  await keys(p, 'k');
+  await keys(p, '/'); await p.keyboard.type('Pictures'); await keys(p, 'Enter');
+  await keys(p, 'Enter');
+  assert.deepEqual(await p.evaluate(() => window.__opened), ['C:/Users/you/Pictures/fun.png']);
+});
+
 // ---- a web link's right-click menu: New tab (a Skein browser) or Default browser ----
 const linkMenu = p => p.locator('.layer .menu.link-menu');
 const browserSrc = p => p.locator('.pane.focus .browser-v iframe').getAttribute('src');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatLink } from './links';
+import { chatLink, codePath } from './links';
 
 const D = '/Users/me/proj';
 describe('chatLink', () => {
@@ -33,5 +33,19 @@ describe('chatLink', () => {
     expect(chatLink('javascript:alert(1)', D)).toEqual({ kind: 'none' });
     expect(chatLink('vscode://file/x', D)).toEqual({ kind: 'none' });
     expect(chatLink('', D)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('codePath', () => {
+  it('takes inline code that is a whole path, Windows ones too, with a line', () => {
+    for (const c of ['C:\\Users\\joshyin\\foo\\fun.png', 'C:/Program Files (x86)/app/config.json', '/etc/hosts', '~/notes/todo.md',
+      'src/views/chat/links.ts:12:3', 'docs\\GUIDE.md', '../a/b', 'README.md#L3', 'package.json']) expect(codePath(c)).toBe(c);
+  });
+  it('leaves code, commands and URLs alone', () => {
+    for (const c of ['foo.bar', 'npm test', 'git log -3', '--out-dir=dist/x', 'my file/a.ts', 'src/*.ts', 'https://a.b/c.md', 'www.a.com/b.md',
+      '$HOME/x.md', 'a.b(c)', 'std::vector', '<a/b.ts>', '']) expect(codePath(c)).toBeNull();
+  });
+  it('resolves through chatLink to where it is asked about', () => {
+    expect(chatLink('C:\\Users\\joshyin\\foo\\fun.png', 'C:\\work')).toEqual({ kind: 'file', dir: 'C:/Users/joshyin/foo', path: 'fun.png' });
   });
 });

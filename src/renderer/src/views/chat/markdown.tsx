@@ -3,6 +3,7 @@
 // in a paragraph stays a line break, as you wrote it.
 import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { api } from '../../api';
 import { copyCode } from '../../ui/copy';
 import { imageTarget, imageUrl, type ImgBase } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
@@ -10,9 +11,7 @@ import { isMermaid, ownIds, svgUrl, useMermaid } from '../../ui/mermaid';
 import { FileIcon } from '../../ui/FileIcon';
 import { cx, Icon, IconButton } from '../../ui/primitives';
 import { fenceLabel, langOfFence, tokenizeAll } from '../tools/highlight';
-
-/** Inline code that names a file (a path with an extension, or a well-known file name) links to it (`.flink`). */
-export const isFile = (c: string) => /^[\w.~/-]+\.[a-z][a-z0-9]{0,4}$/i.test(c) && (c.includes('/') || /\.(md|tsx?|jsx?|json|py|rs|go|css|html|toml|ya?ml|sh|txt)$/i.test(c));
+import { chatLink, codePath } from './links';
 
 /** A bare URL in prose, cut where GFM's autolinks end it: trailing punctuation (`.`, `,`, `:`, quotes…) and a
  *  closing `)` or `]` with no opening one in the URL are the sentence's, not the link's. */
@@ -108,7 +107,7 @@ class Draw {
           let t = this.src.slice(m0?.name === 'CodeMark' ? m0.to : c.from, mN?.name === 'CodeMark' && mN !== m0 ? mN.from : c.to).replace(/\n/g, ' ');
           if (this.cell) t = t.replace(/\\\|/g, '|');
           if (/^ .*[^ ].* $/.test(t)) t = t.slice(1, -1);
-          out.push(isFile(t) ? <code key={this.k++} className="flink" data-p={t} title={`Open ${t} · g f`}>{t}</code> : <code key={this.k++}>{t}</code>);
+          out.push(codePath(t) ? <FileCode key={this.k++} t={t} /> : <code key={this.k++}>{t}</code>);
           break;
         }
         case 'Link': case 'Image': {
@@ -229,6 +228,48 @@ class Draw {
       </div>
     );
   }
+}
+
+/** Whether a path on a machine is a file, asked once: the paths a reply names are asked together (one call per
+ *  machine), and one that isn't there is asked again after AGAIN (an agent may write it next). */
+const known = new Map<string, boolean>(), asked = new Map<string, Promise<boolean>>();
+const queue = new Map<string, { path: string; res: (ok: boolean) => void }[]>();
+const AGAIN = 30_000;
+function isFileAt(machine: string, path: string): Promise<boolean> {
+  const key = machine + '\0' + path;
+  let p = asked.get(key);
+  if (!p) {
+    p = new Promise<boolean>(res => {
+      if (!queue.size) setTimeout(() => {
+        for (const [m, qs] of queue) api.fs.areFiles(m, qs.map(q => q.path)).then(ok => qs.forEach((q, i) => q.res(!!ok[i])), () => qs.forEach(q => q.res(false)));
+        queue.clear();
+      }, 0);
+      queue.set(machine, [...(queue.get(machine) ?? []), { path, res }]);
+    }).then(ok => {
+      known.set(key, ok);
+      if (!ok) setTimeout(() => { asked.delete(key); known.delete(key); }, AGAIN);
+      return ok;
+    });
+    asked.set(key, p);
+  }
+  return p;
+}
+
+/** Inline code that is a whole path (links.codePath): a link to the file (`.flink`, opened as a reply's file links
+ *  are) once the thread's machine says the file is there; till then, and when it isn't, code. */
+function FileCode({ t }: { t: string }) {
+  const base = useContext(ImageBase), to = base ? chatLink(t, base.dir) : null;
+  const key = base && to?.kind === 'file' ? base.machine + '\0' + to.dir.replace(/[\\/]+$/, '') + '/' + to.path : '';
+  const [ok, setOk] = useState(() => known.get(key) ?? false);
+  useEffect(() => {
+    if (!key) return;
+    let on = true;
+    setOk(known.get(key) ?? false);
+    const cut = key.indexOf('\0');
+    void isFileAt(key.slice(0, cut), key.slice(cut + 1)).then(v => on && setOk(v));
+    return () => { on = false; };
+  }, [key]);
+  return ok ? <code className="flink" data-p={t} title={`Open ${t} · g f`}>{t}</code> : <code>{t}</code>;
 }
 
 /** A code block: its language and a copy button over the code (Codex), coloured as diffs and files are. The label is

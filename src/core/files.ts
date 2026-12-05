@@ -80,6 +80,15 @@ export async function write(m: Machine, path: string, text: string | Uint8Array,
   if (r.code !== 0) throw new Error(r.stderr.trim());
 }
 
+/** Which of `paths` are files on the machine (a folder is not): a stat each here, one shell call over SSH. */
+export async function areFiles(m: Machine, paths: string[]): Promise<boolean[]> {
+  if (!m.ssh) return Promise.all(paths.map(p => stat(expandLocal(p)).then(s => s.isFile(), () => false)));
+  if (!paths.length) return [];
+  const r = await run(m, paths.map(p => `[ -f ${sqPath(p)} ] && echo 1 || echo 0`).join('; '));
+  const out = r.stdout.split('\n');
+  return paths.map((_, i) => out[i] === '1');
+}
+
 export async function resolve(m: Machine, path: string): Promise<string> {
   if (!m.ssh) return expandLocal(path);
   if (!path.startsWith('~')) return path;

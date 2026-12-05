@@ -162,6 +162,8 @@ export interface SkeinApi {
     /** A file's bytes as they are (images, PDFs). Over SSH they come as base64. Refuses files over `cap` bytes. */
     readBytes(machine: string, path: string, cap?: number): Promise<Uint8Array>;
     write(machine: string, path: string, text: string): Promise<void>;
+    /** Which of `paths` are files on that machine (not folders), in order. */
+    areFiles(machine: string, paths: string[]): Promise<boolean[]>;
     /** Expand ~ and return an absolute path on that machine. */
     resolve(machine: string, path: string): Promise<string>;
     /** Every file under dir, relative to it (git's list when it is a repo; capped). For file search. */
@@ -303,7 +305,7 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'readBytes', 'write', 'resolve', 'find', 'copyFile'],
+  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'mcp', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],
