@@ -2,11 +2,12 @@
 // @lezer/markdown (the editor's parser) and drawn as React. No HTML passes through: tags show as text. A line break
 // in a paragraph stays a line break, as you wrote it.
 import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown';
-import { createContext, Fragment, memo, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../../api';
 import { copyCode } from '../../ui/copy';
 import { imageTarget, imageUrl, type ImgBase } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
+import { isMermaid, ownIds, svgUrl, useMermaid } from '../../ui/mermaid';
 import { FileIcon } from '../../ui/FileIcon';
 import { cx, Icon, IconButton } from '../../ui/primitives';
 import { fenceLabel, langOfFence, tokenizeAll } from '../tools/highlight';
@@ -158,7 +159,10 @@ class Draw {
         // a fence inside a list or a quote: its lines lose the container's indent (and `>`), as far as the fence's own
         const pre = this.src.slice(this.starts[this.line(n.from)], n.from), cut = new RegExp(`^[ \\t>]{0,${pre.length}}`);
         const code = body.length ? this.src.slice(this.starts[this.line(body[0].from)], body[body.length - 1].to).split('\n').map(l => l.replace(cut, '')).join('\n') : '';
-        return <CodeBlock key={k} ml={ml} lang={info ? this.src.slice(info.from, info.to) : ''} code={code} fence />;
+        const lang = info ? this.src.slice(info.from, info.to) : '';
+        // a diagram draws once its fence is closed: while a reply streams it, it is code
+        if (isMermaid(lang) && kids(n).filter(c => c.name === 'CodeMark').length > 1) return <Diagram key={k} ml={ml} code={code} />;
+        return <CodeBlock key={k} ml={ml} lang={lang} code={code} fence />;
       }
       case 'CodeBlock': {   // indented four spaces
         const lines = this.src.slice(this.starts[this.line(n.from)], n.to).split('\n').map(l => l.replace(/^(\t| {1,4})/, ''));
@@ -295,15 +299,36 @@ function MdImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence }: { ml: string; lang: string; code: string; fence?: boolean }) {
+const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence, tool, note }: { ml: string; lang: string; code: string; fence?: boolean; tool?: ReactNode; note?: string }) {
   const l = lang ? langOfFence(lang) : null, name = fenceLabel(lang);
   const lines = code.split('\n');
   return (
-    <div className={cx('cblk', !name && 'bare')}>
-      <div className="cb-head" data-lang={name || undefined}><IconButton small icon="copy" label="Copy code" onClick={() => copyCode(code)} /></div>
+    <div className={cx('cblk', !name && 'bare', tool != null && 'mmd src')}>
+      <div className="cb-head" data-lang={name || undefined}>{tool}<IconButton small icon="copy" label="Copy code" onClick={() => copyCode(code)} /></div>
       <pre className="out code" data-ml={ml} data-fence={fence ? '' : undefined}>
         {l ? tokenizeAll(lines, l).map((toks, i) => <Fragment key={i}>{i > 0 && '\n'}{toks.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}</Fragment>) : code}
       </pre>
+      {note && <div className="mmd-err">{note}</div>}
+    </div>
+  );
+});
+
+/** A Mermaid diagram (ui/mermaid.ts), in a code block's box: its header has Show code (the source, as a code block,
+ *  and back) and Copy code. To the reader the drawing is one row: enter (or a click) opens it large, g p shows its
+ *  code, y copies it. One that can't be drawn shows its code and why. */
+const Diagram = memo(function Diagram({ ml, code }: { ml: string; code: string }) {
+  const [src, setSrc] = useState(false);
+  const d = useMermaid(code, !src);
+  const svg = useMemo(() => d && 'svg' in d ? ownIds(d) : null, [d]);
+  const toggle = <IconButton small icon="code" label={src ? 'Show diagram' : 'Show code'} className="mmd-tg" on={src} onClick={() => setSrc(!src)} />;
+  if (src) return <CodeBlock ml={ml} lang="mermaid" code={code} fence tool={toggle} />;
+  if (d && 'error' in d) return <CodeBlock ml={ml} lang="mermaid" code={code} fence tool={null} note={`Couldn't draw this diagram: ${d.error}`} />;
+  return (
+    <div className="cblk mmd" data-ml={ml}>
+      <div className="cb-head" data-lang="mermaid">{toggle}<IconButton small icon="copy" label="Copy code" onClick={() => copyCode(code)} /></div>
+      <div className={cx('mmd-view', !svg && 'wait')} data-zoom={svg ? '' : undefined} onClick={svg ? ev => { ev.stopPropagation(); openLightbox(svgUrl(svg)); } : undefined}
+        dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
+      <span className="m-pic-n">Mermaid diagram</span>
     </div>
   );
 });

@@ -91,6 +91,18 @@ export const skeinTheme = EditorView.theme({
   '.md-tbl th': { fontWeight: '600', whiteSpace: 'nowrap' },
   '.md-tbl tbody tr:last-child td': { borderBottom: '0' },
   '.md-tbl td + td, .md-tbl th + th': { borderLeft: '1px solid var(--line)' },
+  // a Mermaid diagram (markdown.ts Diagram): drawn in a code block's box, as a chat reply draws it; under its source
+  // while the cursor is in it
+  '.md-mmdw': { padding: '2px 22px 6px' },
+  '.md-mmdw.edit': { padding: '6px 22px' },
+  '.md-mmd': { backgroundColor: 'var(--bg-2)', borderRadius: '10px', cursor: 'text' },
+  '.md-mmd .md-cb-head': { display: 'flex', padding: '0 4px 0 12px', font: '12px/32px var(--sans)', color: 'var(--fg-3)', userSelect: 'none' },
+  '.md-mmd .md-cb-head .ib + .ib': { marginLeft: '2px' },
+  '.md-mmd-view': { display: 'block', padding: '4px 16px 16px', overflowX: 'auto', cursor: 'zoom-in' },
+  '.md-mmdw.edit .md-mmd-view': { paddingTop: '16px' },
+  '.md-mmd-view.wait': { minHeight: '96px', cursor: 'text' },
+  '.md-mmd-view.err': { display: 'block', padding: '10px 12px', font: '12px/1.5 var(--sans)', color: 'var(--fg-3)', whiteSpace: 'pre-wrap', cursor: 'text' },
+  '.md-mmd-view svg': { display: 'block', margin: '0 auto', height: 'auto' },
   // V-LINE in the preview: the text column only, the same left edge as the text, quotes and code
   '&.md-live .cm-line.vsel, &.md-live.has-sel .cm-line.vsel': { backgroundColor: 'transparent', backgroundImage: 'linear-gradient(var(--sel), var(--sel))', backgroundClip: 'content-box' },
   '.md-sel': { backgroundColor: 'var(--sel)' },

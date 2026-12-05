@@ -45,7 +45,7 @@ const HL = typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown a
 declare const Highlight: { new (...r: Range[]): unknown };
 
 /** Lines that are a single thing rather than prose. */
-export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .m-more, .ec-head, .ec-file, .ec-more';
+export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .mmd:not(.src), .m-more, .ec-head, .ec-file, .ec-more';
 /** Rows of buttons: h / l move between the buttons, enter / space press one. */
 const KROWS = '.af, .m-acts, .ec-head';
 const BLOCKS = '[data-src], .ag, .sc-link, .sc-anchor';
@@ -58,7 +58,7 @@ const FOLD = 32;
 export const SEL_BLOCK = '[data-read] > *';
 /** Text a selection may cover: not a reply's action row (copy, fork, side chat and its age), nor its "Worked for"
  *  header. */
-export const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .m-more, .ec-view, .ec-more');
+export const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .mmd:not(.src), .m-more, .ec-view, .ec-more');
 /** A reply's work (under "Worked for") and its answer are selected apart: a selection stays on the side it began. */
 const part = (n: Node) => n.parentElement?.closest('.turn') ?? null;
 
@@ -110,7 +110,7 @@ export class Reader {
   inside(n: Node | null): n is Text {
     const root = this.root; if (!n || !root || !root.contains(n)) return false;
     const e = n.parentElement; if (!e) return false;
-    if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop')) return false;
+    if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop, .mmd-view')) return false;   // a diagram's words are a drawing's
     if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more')) return false;
     return true;
   }
@@ -735,6 +735,13 @@ export class Reader {
       // g x / g f: follow the link under the cursor (a link in a reply, a path in a reply or a tool row)
       const link = k === 'x' || k === 'f' ? this.linkAt() || this.row?.querySelector<HTMLElement>('.flink') : null;
       if (link) this.follow(link);
+      // g p: a diagram's code, or the diagram again (as g p switches a Markdown file's Preview and source)
+      const dg = k === 'p' ? f.n.parentElement?.closest<HTMLElement>('.mmd') : null;
+      if (dg) {
+        const par = dg.parentElement!, i = [...par.children].indexOf(dg);   // the block is drawn anew: find it by its place
+        dg.querySelector<HTMLButtonElement>('.mmd-tg')?.click();
+        requestAnimationFrame(() => { const el = par.children[i], p = el && this.on && this.firstText(el); if (p) { this.f = this.a = p; this.x = null; this.draw(); } });
+      }
       return true;
     }
     if (this.row && this.mode === 'n') {
@@ -753,6 +760,7 @@ export class Reader {
           const bd = row.closest(SEL_BLOCK), p = bd && this.edge(bd, true, null); if (!p) return true; this.f = p;
         }
       }
+      if (row.matches('.mmd') && k === 'y') { row.querySelector<HTMLButtonElement>('.mmd-tg + .ib')?.click(); return true; }   // a diagram's code
       if (row.matches('.turn > summary') && (k === 'v' || k === 'V')) {   // nor on "Worked for": start at the answer below it
         const bd = row.closest(SEL_BLOCK), ns = bd ? this.texts(bd).filter(n => selectable(n) && !part(n)) : [];
         if (!ns[0]) return true; this.f = { n: ns[0], o: ns[0].data.length - ns[0].data.trimStart().length };
@@ -773,12 +781,12 @@ export class Reader {
       if (k === 'enter' || k === 'o') {
         if (det) { det.open = !det.open; this.draw(); return true; }
         // nothing to unfold: a row that names a file (Read) opens it; a button row is pressed
-        const link = row.querySelector<HTMLElement>('.flink'), b = row.matches('button') ? row as HTMLButtonElement : row.querySelector('button');
+        const link = row.querySelector<HTMLElement>('.flink'), zoom = row.querySelector<HTMLElement>('[data-zoom]'), b = row.matches('button') ? row as HTMLButtonElement : row.querySelector('button');
         if (link) { this.clear(); getSelection()?.removeAllRanges(); link.click(); }
+        else if (zoom) zoom.click();   // an image, a diagram, opens large
         // Show more / less stays on its row. Otherwise the reader lets go after the press, not before: a popup the press
         // opens (a subagent, a side chat) notes the reading cursor as the place to come back to (rule 15)
         else if (b) { const keep = row.matches('.m-more, .ec-more'); b.click(); if (keep && this.on && this.alive()) this.draw(); else if (!keep && this.on) this.clear(); }
-        else row.querySelector<HTMLElement>('[data-zoom]')?.click();   // an image opens large
         return true;
       }
       if ('wbe0$'.includes(k) && k.length === 1) return true;

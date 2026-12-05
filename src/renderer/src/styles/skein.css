@@ -754,6 +754,8 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .keys p { grid-column: 1 / -1; margin: 0; font-size: 12.500px; }
 .lightbox { place-items: center; padding: 0; background: rgba(0, 0, 0, .82); cursor: zoom-out; }
 .lightbox img { max-width: 90vw; max-height: 88vh; border-radius: 10px; }
+/* a drawing (a Mermaid diagram) has no size of its own worth keeping: it fills the viewer, on the code block's surface */
+.lightbox img.vec { width: 90vw; height: 88vh; padding: 24px; object-fit: contain; background: var(--bg-2); }
 .toast { position: fixed; left: 50%; top: 52px; z-index: 70; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 8px 15px; background: var(--pop); border: 1px solid var(--line-2); border-radius: 999px; box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; animation: rise .18s ease; }
 .toast svg.i { width: 14px; height: 14px; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, -6px); } }

@@ -100,3 +100,15 @@ describe('spaces', () => {
     expect(html('> **Paid:** One\n> **Due:** Two')).toBe('<blockquote data-ml="0-1"><p data-ml="0-1"><b>Paid:</b> One<br/><b>Due:</b> Two</p></blockquote>');
   });
 });
+
+describe('mermaid fences', () => {
+  const html = (md: string) => renderToStaticMarkup(createElement(Markdown, { text: md }));
+  it('draw as a diagram once the fence is closed, marked with the whole fence as its source', () => {
+    expect(html('Look:\n\n```mermaid\nflowchart LR\n  A --> B\n```')).toMatch(/<div class="cblk mmd" data-ml="2-5">/);
+  });
+  it('stay code while a reply is still writing the fence', () => {
+    const h = html('```mermaid\nflowchart LR\n  A -->');
+    expect(h).not.toContain('mmd');
+    expect(h).toContain('<pre class="out code"');
+  });
+});

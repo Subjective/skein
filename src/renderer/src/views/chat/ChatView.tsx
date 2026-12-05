@@ -554,7 +554,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const ev = e.nativeEvent, target = ev.target as Element;
     // a press on a control is the control's; a drag that only ends on one (from text above it) is still a selection.
     // A link in the text is text too: a click puts the cursor on it (and onLinkClick then follows it)
-    const ctl = target.closest('.m-edit, .menu, .seltb, button, input, textarea, a:not(.clink), [role=dialog], img[data-zoom], summary .flink');
+    const ctl = target.closest('.m-edit, .menu, .seltb, button, input, textarea, a:not(.clink), [role=dialog], [data-zoom], summary .flink');
     if (ctl && (ctl.contains(document.elementFromPoint(down.x, down.y)) || !getSelection()?.toString())) return;
     if (target.closest('summary') && ev.detail < 2) return;   // a click folds; a double-click selects its words (VISUAL)
     if (target.closest('.m-user.can-edit') && !target.closest('.clink, .flink') && !getSelection()?.toString()) return;   // that click opens the edit box

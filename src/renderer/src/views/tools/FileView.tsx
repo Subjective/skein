@@ -22,7 +22,8 @@ import { openCmdline, openMenu } from '../../shell/overlays';
 import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
-import { mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
+import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
+import { drawMermaid, svgUrl } from '../../ui/mermaid';
 import { imageUrl } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
 import { LangBadge } from './code';
@@ -220,6 +221,9 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
       const im = imageHere(); if (im) { imageUrl(im.src, imgBase).then(openLightbox, () => toast(`Couldn't load ${im.src}`)); return true; }
       const l = linkHere(); if (l) { void follow(l.href, splitKey(k)); return true; }
+      // in a diagram's code: the diagram, large
+      const s = st(), dg = s && mdDiagramAt(s, s.selection.main.head);
+      if (dg != null) { void drawMermaid(dg).then(d => 'svg' in d ? openLightbox(svgUrl(d.svg)) : toast(`Couldn't draw this diagram: ${d.error}`)); return true; }
     }
     if (!c.idle) return false;
     if (k === '/' || k === '?' || ((k === 'n' || k === 'N') && v.search.active)) return v.search.key(k, 1);
