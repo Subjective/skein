@@ -2184,6 +2184,21 @@ await test('composer: a double or triple click selects in INSERT, and typing rep
   assert.match(await composer(p).evaluate(el => window.__skein.val(el)), /\nsecond line!$/);
 });
 
+await test('composer: a triple click shows the line alone from the third press, not a piece of the next line first', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('hello brave world\nsecond line');
+  const b = await p.locator('.pane.focus .keep.on .compw .cm-line').first().boundingBox();
+  await p.mouse.move(b.x + 50, b.y + b.height / 2);
+  for (const n of [1, 2]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); }
+  await p.mouse.down({ clickCount: 3 });
+  const sel = () => composer(p).evaluate(el => { const [a, z] = window.__skein.at(el); return window.__skein.val(el).slice(a, z); });
+  assert.equal(await sel(), 'hello brave world', 'held down');
+  await p.mouse.up({ clickCount: 3 });
+  await settle(p);
+  assert.equal(await sel(), 'hello brave world');
+  assert.equal(await mode(p), 'INSERT');
+});
+
 await test('/ menu on Codex: its commands and its skills, a skill goes in as $name', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).pressSequentially('/');
@@ -2272,6 +2287,40 @@ await test('double-click on blank space beside a line does nothing', async p => 
   await settle(p);
   assert.equal(await p.locator('.seltb').count(), 0, 'no quote bar');
   assert.notEqual(await mode(p), 'VISUAL');
+});
+
+await test('triple-click on blank space beside a line selects that paragraph and keeps it', async p => {
+  await p.setViewportSize({ width: 1000, height: 800 });
+  await openChat(p, 'Fix session-restore race');
+  await openAll(p);
+  const th = await p.locator('.pane.focus .keep.on .thread').boundingBox();
+  const triple = async (x, y, pause) => {
+    await p.mouse.move(x, y);
+    for (const n of [1, 2, 3]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); if (pause) await settle(p, pause); }
+    await settle(p, 200);
+  };
+  // beside the last line of a paragraph, and beside the first line of one that wraps; clicks at a person's pace and
+  // all at once (the second click's clean-up then runs after the third press)
+  const last = p.locator('.pane.focus .keep.on .m-asst p').last(), wrapped = p.locator('.pane.focus .keep.on .m-asst p').filter({ hasText: 'The restore path reads lastActive' }).first();
+  for (const [para, top] of [[last, false], [wrapped, true]]) for (const pause of [60, 0]) {
+    await para.scrollIntoViewIfNeeded();
+    const b = await para.boundingBox();
+    if (top) assert.ok(b.height > 30, 'the paragraph wraps');
+    await triple(th.x + th.width - 20, top ? b.y + 8 : b.y + b.height - 6, pause);
+    assert.equal(await mode(p), 'VISUAL');
+    assert.equal(await p.evaluate(() => getSelection().toString()), await para.innerText());
+    await keys(p, 'Escape');
+  }
+  // a line of an opened tool's output: that line
+  const out = p.locator('.pane.focus .keep.on pre.cx-out').filter({ hasText: 'PASS  sessions/lock.test.ts' }).first();
+  await out.scrollIntoViewIfNeeded();
+  const row = await out.evaluate(e => {
+    const t = [...e.childNodes].find(n => n.nodeType === 3 && n.data.includes('PASS  sessions/lock.test.ts')), i = t.data.indexOf('PASS  sessions/lock.test.ts');
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const b = r.getBoundingClientRect(); return b.y + b.height / 2;
+  });
+  await triple(th.x + th.width - 20, row, 60);
+  assert.equal(await mode(p), 'VISUAL');
+  assert.equal(await p.evaluate(() => getSelection().toString()), 'PASS  sessions/lock.test.ts');
 });
 
 await test('double-click on your own message: edit box with the word selected in INSERT; triple-click opens no menus', async p => {

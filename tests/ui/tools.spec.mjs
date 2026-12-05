@@ -1521,6 +1521,23 @@ await test('file: with Vim keys off a double click selects the word, a triple cl
   assert.ok(await bar(p).isVisible());
 });
 
+await test('file: a triple click shows the line alone from the third press, not a piece of the next line first, Vim keys on or off', async p => {
+  await openFile(p, 'package.json');
+  for (const vimOn of [true, false]) {
+    await p.evaluate(v => { window.__skein.S.settings.vim = v; }, vimOn);
+    await F(p).locator('.cm-line').nth(4).click();
+    await settle(p, 500);   // past that click, so the next clicks count from one
+    const w = await wordAt(F(p).locator('.cm-line').nth(1), 'name');
+    await p.mouse.move(w.x, w.y);
+    for (const n of [1, 2]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); }
+    await p.mouse.down({ clickCount: 3 });
+    assert.equal((await ed(p)).sel, '  "name": "skein",', `held down (Vim ${vimOn ? 'on' : 'off'})`);
+    await p.mouse.up({ clickCount: 3 });
+    await settle(p, 200);
+    assert.match((await ed(p)).sel, /^ {2}"name": "skein",\n?$/);
+  }
+});
+
 await test('file: a drag selects in INSERT with Add to Chat; a line number puts the cursor at the line start, typing', async p => {
   await openFile(p, 'package.json');
   const line = F(p).locator('.cm-line').nth(1);

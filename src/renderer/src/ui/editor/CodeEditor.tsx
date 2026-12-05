@@ -22,6 +22,7 @@ import { KEEPS } from '../VimField';
 import { languageFor } from './lang';
 import { livePreview } from './markdown';
 import type { ImgBase } from '../images';
+import { lineClicks } from './mouse';
 import { route } from './route';
 import { skeinHighlight, skeinTheme } from './theme';
 import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, vimSel, typeHere } from './vim';
@@ -234,7 +235,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const el = host.current!;
     const ext: Extension[] = [
       comp.vim.of(S.settings.vim ? vim({ status: false }) : []),
-      comp.gutter.of(props.current.live ? [] : gutterExt(props.current.numbers)), comp.wrap.of(props.current.wrap ? EditorView.lineWrapping : []), vline, highlightActiveLine(), drawSelection(), history(), bracketMatching(), indentOnInput(),
+      comp.gutter.of(props.current.live ? [] : gutterExt(props.current.numbers)), comp.wrap.of(props.current.wrap ? EditorView.lineWrapping : []), vline, highlightActiveLine(), drawSelection(), lineClicks, history(), bracketMatching(), indentOnInput(),
       EditorState.tabSize.of(4),
       cmKeymap.of([...defaultKeymap, ...historyKeymap]),
       skeinTheme, skeinHighlight,
@@ -273,16 +274,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     };
     const up = (e: MouseEvent) => {
       if (e.button !== 0) return;
-      const d = e.detail;
       setTimeout(() => {
         if (!view.current) return;
-        if (d >= 3) {
-          // the line alone: CodeMirror's line selection runs on to the next line's start
-          const { anchor, head } = v.state.selection.main, doc = v.state.doc;
-          const trim = (to: number, from: number) => (to > from && doc.lineAt(to).from === to ? to - 1 : to);
-          const sel = head >= anchor ? EditorSelection.single(anchor, trim(head, anchor)) : EditorSelection.single(trim(anchor, head), head);
-          if (!sel.eq(v.state.selection)) v.dispatch({ selection: sel });
-        }
         const sel = v.state.selection.main;
         props.current.onMouseSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));
       }, 0);

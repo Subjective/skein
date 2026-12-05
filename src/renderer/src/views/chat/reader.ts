@@ -633,10 +633,11 @@ export class Reader {
     const gut = (e.target as Element).closest?.('.diff .dl > .n');   // a diff's line number: the start of that line
     if (gut) { s.removeAllRanges(); const p = gut.nextElementSibling && this.firstText(gut.nextElementSibling); if (p) this.begin(root, 'n', p); return; }
     const actionable = (e.target as Element).closest('button, input, textarea, summary, img, a:not(.clink), [data-act]');
-    if (s.isCollapsed && (actionable || !root.contains(e.target as Node))) return;
     const c = caretAt(e.clientX, e.clientY);
     const icon = (e.target as Element).closest?.('.clink');   // a link's file icon: the link's first character
     const at = c && c.startContainer.nodeType === 3 && this.inside(c.startContainer) && (c.startContainer as Text).data.trim() ? this.textAt(c.startContainer, c.startOffset) : icon ? this.firstText(icon) : null;
+    // a triple click in the blank space beside a line (outside the column) is still that line's
+    if (s.isCollapsed && (actionable || (!root.contains(e.target as Node) && !(e.detail >= 3 && at && root.contains(at.n))))) return;
     // a triple click: the paragraph (or list item, heading, code block) under the pointer, as the browser shows it,
     // in VISUAL; V would keep only the one wrapped line clicked, and the browser's own end runs into the next block
     // A drag after the third click runs from the paragraph it started in to the one under the pointer (in the same
@@ -851,14 +852,17 @@ function hidden(el: Element, root: Element): boolean {
   for (let e: Element | null = el; e && e !== root; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return true;
   return false;
 }
-/** Is the point over a character (not the blank space beside a line, a margin, the gap next to a bubble)? */
-export function onText(x: number, y: number): boolean {
+/** Is the point over a character (not the blank space beside a line, a margin, the gap next to a bubble)? With
+ *  `beside`, the blank space beside a line counts too (the same row): a triple click there selects that line's
+ *  paragraph, as the browser does. */
+export function onText(x: number, y: number, beside = false): boolean {
   const c = caretAt(x, y), n = c?.startContainer; if (!c || !n || n.nodeType !== 3) return false;
   const t = n as Text, r = document.createRange();
-  for (const o of [c.startOffset - 1, c.startOffset]) {
+  let back = c.startOffset - 1; if (beside) while (back > 0 && !t.data[back]?.trim()) back--;   // a wrapped line ends in a space
+  for (const o of [back, c.startOffset]) {
     if (o < 0 || o >= t.data.length || !t.data[o].trim()) continue;
     r.setStart(t, o); r.setEnd(t, o + 1);
-    for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return true;
+    for (const b of r.getClientRects()) if ((beside || (x >= b.left - 2 && x <= b.right + 2)) && y >= b.top - 2 && y <= b.bottom + 2) return true;
   }
   return false;
 }
