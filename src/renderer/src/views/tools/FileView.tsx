@@ -19,7 +19,7 @@ import { ReaderSearch, type Searchable } from '../../ui/search';
 import type { Tab } from '../../state/layout';
 import { toast, update, useApp } from '../../state/store';
 import { openCmdline, openMenu } from '../../shell/overlays';
-import { Button, Chip, cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
+import { Button, cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
 import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
@@ -348,12 +348,6 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
           <Icon name="chev" className="sep" /><span className="crumb now"><LangBadge path={path} />&nbsp;{parts[parts.length - 1]}</span>
         </nav>
         <span className="sp" />
-        {ondisk && <Chip className="ondisk" icon="alert" label="Changed on disk" on={cmp} aria-pressed={cmp}
-          title={cmp ? 'Back to your text' : 'The file changed on disk after you started editing. Compare it with yours'} onClick={() => { v.cmp = !cmp; if (v.cmp && isMd) v.md = 'source'; update(); }} />}
-        {cmp && <>
-          <Button small title="Use the file on disk; your changes go" onClick={revert}>Revert</Button>
-          <Button small variant="primary" title="Save your version over the file on disk" onClick={() => void save(true)}>Overwrite</Button>
-        </>}
         {isMd && <Seg text label="Preview or source" value={preview ? 'preview' : 'source'} onChange={x => { v.md = x; update(); }}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
         {ms && <MediaHead m={ms} kind={media!} />}
@@ -361,6 +355,12 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
         <IconButton data-k="more" icon="dots" small label="More actions" onClick={e => openFileMenu(t, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
+      {ondisk && <div className="disk-note kbrow" role="status"><Icon name="alert" />
+        <span><b>{baseName(path)}</b> changed on disk</span><span className="sp" />
+        <Button small aria-pressed={cmp} title={cmp ? 'Back to your text' : 'Show the file on disk against your text'} onClick={() => { v.cmp = !cmp; if (v.cmp && isMd) v.md = 'source'; update(); }}>{cmp ? 'Hide comparison' : 'Compare'}</Button>
+        <Button small title="Use the file on disk; your changes go" onClick={revert}>Revert</Button>
+        <Button small variant="primary" title="Save your version over the file on disk" onClick={() => void save(true)}>Overwrite</Button>
+      </div>}
       <div className={cx('cbody', side.show && 'tree')}>
         <div className={cx('tool-b', (source || drawn) && 'code')} data-read ref={body} onMouseDown={() => { if (!source && !drawn) reader.own(); }} onMouseDownCapture={linkClick} onContextMenu={linkMenu}>
           {drawn ? <MediaBody tabId={t.id} focused={focused} ctx={ctx} path={path} kind={media!} m={ms!} search={v.search} setReader={r => { v.reader = r; }} onSel={x => tsel.show(x)}

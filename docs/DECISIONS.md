@@ -170,9 +170,10 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Files changed on disk** (2026-12-07, Josh: an agent's edit didn't show; "how does VS Code do this?"): open files are
   watched (`core/watch.ts`: fs.watch on the folder locally; over SSH one ssh running a POSIX sh + cksum loop, one
   connection even on Windows). VS Code's model: no unsaved text, the view takes the new text in place (cursor and scroll
-  stay); unsaved text stays and an amber "Changed on disk" chip shows; saving then asks Overwrite / Revert / Compare /
-  Cancel (`shell/conflict.tsx`; `o`, `r`, `c`, esc). Compare is the diff view against the file on disk, with Revert and
-  Overwrite beside the chip; also `:compare` and the ⋯ menu. Every open re-reads the file. Saving re-reads it first, so a
+  stay); unsaved text stays and a notice bar under the header says it changed on disk
+  with Compare / Revert / Overwrite; saving then asks Overwrite / Revert / Compare /
+  Cancel (`shell/conflict.tsx`; `o`, `r`, `c`, esc). Compare is the diff view against the file on disk; also `:compare` and
+  the ⋯ menu. Every open re-reads the file. Saving re-reads it first, so a
   change the watcher missed still asks.
 - **Images and PDFs in the file view** (2026-12-01): bytes over `fs.readBytes` (base64 over SSH, 50 MB cap). Images fit the
   pane and never upscale; no size or dimensions in the header (Josh). PDFs draw with pdf.js, not Chromium's viewer, so

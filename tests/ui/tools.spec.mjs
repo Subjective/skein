@@ -1990,7 +1990,7 @@ await test('file: in the preview, a double click then drag selects word by word 
 // file is marked, and saving asks (views/tools/buffers.ts, shell/conflict.tsx), as VS Code does
 const agentEdit = (p, rel, text) => p.evaluate(([r, t]) => window.__fakeEdit(r, t), [rel, text]);
 const conflict = p => p.locator('[role=dialog].conflict');
-const ondisk = p => F(p).locator('.tool-h .ondisk');
+const ondisk = p => F(p).locator('.disk-note');
 
 await test('on disk: an agent’s edit shows at once in the Markdown preview and the source, keeping the cursor; reopening reads the file again', async p => {
   await openReadme(p, { source: false });
@@ -2038,7 +2038,7 @@ await test('on disk: unsaved text stays and is marked; saving asks; Compare, Ove
   await conflict(p).waitFor({ state: 'detached' });
   await F(p).locator('.diffv').waitFor();
   assert.match(await F(p).locator('.diffv').innerText(), /0\.2\.0/, 'the version on disk shows in the comparison');
-  assert.equal(await ondisk(p).getAttribute('aria-pressed'), 'true');
+  assert.equal(await ondisk(p).getByRole('button', { name: 'Hide comparison' }).getAttribute('aria-pressed'), 'true');
   // Overwrite: yours is written, the mark and the comparison go
   await F(p).getByRole('button', { name: 'Overwrite' }).click();
   await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
