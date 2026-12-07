@@ -3,13 +3,13 @@
 // / ? n N search (ui/search.tsx); i a q esc (or j past the end) go back. esc first clears a selection or a search.
 import type { IDecoration, IMarker } from '@xterm/xterm';
 import type { KeyLike } from '../../input/keys';
-import { Count, type Hit } from '../../input/readerkeys';
+import { lineCursor, lineKey, type LineCursor } from '../../input/linereader';
 import { yank } from '../../input/register';
 import { S, update } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { termOf } from './TerminalView';
 
-interface Reading { line: number; col: number; anchor: number | null; g: boolean; count: Count; search: ReaderSearch; marks: { m: IMarker; d?: IDecoration }[]; hit: Hit | null }
+interface Reading extends LineCursor { search: ReaderSearch; marks: { m: IMarker; d?: IDecoration }[] }
 const reading = new Map<string, Reading>();
 export const isReading = (tabId: string) => reading.has(tabId);
 
@@ -52,7 +52,7 @@ function paintHits(tabId: string, q: string) {
 export function scrollback(tabId: string) {
   const t = termOf(tabId); if (!t) return;
   const buf = t.term.buffer.active;
-  const r: Reading = { line: buf.baseY + buf.cursorY, col: 0, anchor: null, g: false, count: new Count(), marks: [], hit: null, search: null as unknown as ReaderSearch };
+  const r: Reading = { ...lineCursor(buf.baseY + buf.cursorY), marks: [], search: null as unknown as ReaderSearch };
   r.search = new ReaderSearch(() => ({
     items: () => lines(tabId),
     at: () => ({ i: r.line, o: r.col }),
@@ -75,28 +75,16 @@ export function leave(tabId: string) {
 
 export function readerKey(tabId: string, k: string, _e: KeyLike): boolean {
   const t = termOf(tabId), r = reading.get(tabId); if (!t || !r) return false;
-  const last = t.term.buffer.active.length - 1, half = Math.floor(t.term.rows / 2);
-  const go = (l: number) => { if (l > last && r.anchor == null) return leave(tabId); r.line = Math.max(0, Math.min(last, l)); r.col = 0; r.hit = null; paint(tabId); };
-  if (r.g) { r.g = false; const explicit = r.count.explicit, n = r.count.take(); if (k === 'g') go(explicit ? n - 1 : 0); return true; }
-  if (r.count.feed(k)) return true;
-  const explicit = r.count.explicit, n = r.count.take();
-  if (r.search.key(k, n)) return true;
-  switch (k) {
-    case 'j': case 'down': go(r.line + n); return true;
-    case 'k': case 'up': go(r.line - n); return true;
-    case 'ctrl-d': go(r.line + half * n); return true;
-    case 'ctrl-u': go(r.line - half * n); return true;
-    case 'G': go(explicit ? n - 1 : last); return true;
-    case 'g': r.g = true; if (explicit) for (const c of String(n)) r.count.feed(c); return true;
-    case 'v': case 'V': r.anchor = r.anchor == null ? r.line : null; paint(tabId); update(s => { s.tick++; }); return true;
-    case 'y': if (t.term.hasSelection()) yank(t.term.getSelection().replace(/\n$/, ''), r.anchor != null); r.anchor = null; paint(tabId); return true;
-    case 'esc':
-      if (r.anchor != null) { r.anchor = null; paint(tabId); update(s => { s.tick++; }); return true; }
-      if (r.search.clear()) return true;
-      leave(tabId); return true;
-    case 'i': case 'a': case 'q': leave(tabId); return true;
-  }
+  const taken = lineKey(r, {
+    last: () => t.term.buffer.active.length - 1,
+    half: () => Math.floor(t.term.rows / 2),
+    search: r.search,
+    paint: () => { paint(tabId); update(s => { s.tick++; }); },
+    yank: () => { if (t.term.hasSelection()) yank(t.term.getSelection().replace(/\n$/, ''), r.anchor != null); },
+    leave: () => leave(tabId),
+    pastEnd: () => leave(tabId),
+  }, k);
   // the app's NORMAL layer gets the rest (H L | \ :), as in any reader; the dispatcher drops what nobody takes
-  return !S.settings.vim;
+  return taken || !S.settings.vim;
 }
 export const readingVisual = (tabId: string) => reading.get(tabId)?.anchor != null;

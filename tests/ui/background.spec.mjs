@@ -149,6 +149,56 @@ await test('Output opens the end of what it printed over the composer; esc close
   assert.equal(await pop.count(), 0);
 });
 
+await test('Output is a reader: the cursor on the last line, j / k / gg / G / counts move it, V y copies lines, / searches, esc backs out', async p => {
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openChat(p);
+  await tray(p).locator('.bghead').click();
+  await rows(p).nth(0).hover(); await rows(p).nth(0).getByRole('button', { name: /^Output/ }).click();
+  await p.waitForFunction(() => document.querySelector('#task-output .to-out')?.textContent.includes('restored 8 threads'));
+  const ls = p.locator('#task-output .to-l');
+  const at = () => p.evaluate(() => [...document.querySelectorAll('#task-output .to-l')].findIndex(l => l.classList.contains('cur')));
+  const n = await ls.count();
+  assert.equal(await at(), n - 1, 'starts on the last line');
+  await keys(p, 'g g'); assert.equal(await at(), 0);
+  assert.equal(await p.locator('#task-output .to-out').evaluate(b => b.scrollTop), 0);
+  await keys(p, 'j'); assert.equal(await at(), 1);
+  await keys(p, '3 j'); assert.equal(await at(), 4);
+  await keys(p, 'k'); assert.equal(await at(), 3);
+  await keys(p, 'Control+d'); assert.ok(await at() > 3, 'half a screen down');
+  await keys(p, 'G'); assert.equal(await at(), n - 1);
+  await keys(p, '4 G'); assert.equal(await at(), 3);
+  // V selects lines, y copies them and ends the selection
+  await keys(p, 'V j'); assert.equal(await p.locator('#task-output .to-l.sel').count(), 2);
+  await keys(p, 'y');
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'vite v6.3.5 building SSR bundle for development...\n✓ 41 modules transformed.\n', 'linewise, as Vim copies lines');
+  assert.equal(await p.locator('#task-output .to-l.sel').count(), 0);
+  // / shows its prompt over the popup; enter goes to the match, n to the next
+  await keys(p, '/'); await p.keyboard.insertText('hmr');
+  const prompt = p.locator('.menu.rsearch');
+  await prompt.waitFor();
+  const pr = await prompt.boundingBox();
+  assert.ok(await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.menu.rsearch'), [pr.x + pr.width / 2, pr.y + pr.height / 2]), 'the prompt is over the popup');
+  await keys(p, 'Enter');
+  assert.equal(await at(), n - 2);
+  await keys(p, 'n'); assert.equal(await at(), n - 1);
+  // esc clears the search first, then closes
+  await keys(p, 'Escape'); assert.equal(await p.locator('#task-output').count(), 1);
+  await keys(p, 'Escape'); assert.equal(await p.locator('#task-output').count(), 0);
+});
+
+await test('a click outside the output closes it; a click on a line puts the cursor there', async p => {
+  await openChat(p);
+  await tray(p).locator('.bghead').click();
+  await rows(p).nth(0).hover(); await rows(p).nth(0).getByRole('button', { name: /^Output/ }).click();
+  await p.waitForFunction(() => document.querySelector('#task-output .to-out')?.textContent.includes('restored 8 threads'));
+  await p.locator('#task-output .to-l').nth(2).click();
+  assert.ok(await p.locator('#task-output .to-l').nth(2).evaluate(l => l.classList.contains('cur')));
+  await keys(p, 'j');
+  assert.ok(await p.locator('#task-output .to-l').nth(3).evaluate(l => l.classList.contains('cur')));
+  await p.mouse.click(5, 300);
+  await p.waitForFunction(() => !document.querySelector('#task-output'));
+});
+
 await test('a background command in the transcript is a plain step that runs while its process does, and opens like any command', async p => {
   await openChat(p);
   // the finished turn is shut under "Worked for": open it and its runs

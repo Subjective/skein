@@ -5,16 +5,19 @@
 // Keys (a List, VIM-MODEL): k from the composer (past the queue) lands on the tray; j / k move, gg / G the ends; on
 // the heading enter / space / l open or shut it; on a row enter / o shows its output (a subagent opens its popup),
 // x / dd stop it (dismiss an ended one), h goes back to the heading. j past the last row and esc return.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BgTask, TaskOutput } from '@shared/types';
 import { dur } from '@shared/duration';
 import { api } from '../../api';
+import { lineCursor, lineKey, lineSpan, type LineCursor, type LineHost } from '../../input/linereader';
+import { findAll } from '../../input/readerkeys';
 import { registerTab } from '../../input/surfaces';
 import { yank } from '../../input/register';
 import { openLayer, thread as threadOf, toast, useApp } from '../../state/store';
 import { useDialogSurface } from '../../ui/Dialog';
 import { animate, MOTION } from '../../ui/motion';
 import { placeBy } from '../../ui/place';
+import { ReaderSearch } from '../../ui/search';
 import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
 import { Sh } from './Transcript';
 
@@ -169,10 +172,17 @@ export function openTaskOutput(thread: string, id: string, anchor: HTMLElement):
   return openLayer(close => <TaskOutputPopup thread={thread} id={id} anchor={anchor} onClose={close} />);
 }
 
+const HL = typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown as { highlights: Map<string, unknown> }).highlights : null;
+declare const Highlight: { new (...r: Range[]): unknown };
+
+// A Reader over what it printed (input/linereader, as the terminal's scrollback): the cursor starts on the last line
+// and stays on it as more comes; j k ctrl-d ctrl-u gg G move, v / V select lines, y copies them (or the cursor's line),
+// Y all of it, / ? n N search. esc clears a selection, then a search, then closes; q and enter close, x stops it.
 function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: string; anchor: HTMLElement; onClose(): void }) {
   const ref = useRef<HTMLElement>(null), body = useRef<HTMLPreElement>(null);
   const t = useTask(thread, id);
   const [out, setOut] = useState<TaskOutput | null>(null);
+  const [, redraw] = useState(0);
   const running = t?.status === 'running';
   useTick(running);
   useEffect(() => {
@@ -184,8 +194,7 @@ function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: 
   }, [thread, id, running]);
   // above the tray, as wide as the composer (up to the popup's own width)
   useLayoutEffect(() => {
-    const el = ref.current as (HTMLElement & { showPopover?(): void }) | null; if (!el) return;
-    try { el.showPopover?.(); } catch { /* already open */ }
+    const el = ref.current; if (!el) return;
     const r = anchor.getBoundingClientRect();
     el.style.width = Math.min(r.width, 640) + 'px';
     el.style.maxHeight = '';
@@ -195,48 +204,105 @@ function TaskOutputPopup({ thread, id, anchor, onClose }: { thread: string; id: 
     el.style.top = (at.side === 'top' ? r.top - 6 - h : r.bottom + 6) + 'px';
     if (at.maxHeight != null) el.style.maxHeight = at.maxHeight + 'px';
   }, [out == null]); // eslint-disable-line react-hooks/exhaustive-deps
-  // stays at the end as it grows, unless you scrolled up to read
-  const atEnd = useRef(true);
-  useLayoutEffect(() => { const b = body.current; if (b && atEnd.current) b.scrollTop = b.scrollHeight; }, [out?.text]);
 
-  const copy = () => { yank(out?.text ?? ''); toast('Copied', { icon: 'copy' }); };
-  const g = useRef(false);
+  // a press outside closes it; not a popover (the top layer), so its search prompt shows over it
+  useEffect(() => {
+    const down = (e: MouseEvent) => { const el = e.target as Element | null; if (!ref.current?.contains(el) && !el?.closest?.('.menu')) onClose(); };
+    document.addEventListener('mousedown', down, true);
+    return () => document.removeEventListener('mousedown', down, true);
+  }, [onClose]);
+  const lines = useMemo(() => (out?.text ? out.text.replace(/\n$/, '').split('\n') : []), [out?.text]);
+  const ls = useRef(lines); ls.current = lines;
+  const r = useRef<LineCursor | null>(null);
+  // the cursor starts on the last line and keeps to it as the output grows, unless you moved off it
+  const prevLast = useRef(-1);
+  if (lines.length && !r.current) r.current = lineCursor(lines.length - 1);
+  if (r.current && prevLast.current >= 0 && r.current.line === prevLast.current && r.current.anchor == null) r.current.line = lines.length - 1;
+  if (r.current) r.current.line = Math.max(0, Math.min(r.current.line, lines.length - 1));
+  prevLast.current = lines.length - 1;
+  const lineEl = (i: number) => body.current?.querySelectorAll<HTMLElement>('.to-l')[i];
+  const paintHits = (q: string) => {
+    if (!HL) return;
+    if (!q || !body.current) { HL.delete('rsearch'); return; }
+    const els = [...body.current.querySelectorAll<HTMLElement>('.to-l')], rs: Range[] = [];
+    for (const h of findAll(ls.current, q, 2000)) {
+      const n = els[h.i]?.firstChild; if (!n) continue;
+      const c = document.createRange(); c.setStart(n, h.o); c.setEnd(n, h.o + h.len); rs.push(c);
+    }
+    HL.set('rsearch', new Highlight(...rs));
+  };
+  const search = useMemo(() => new ReaderSearch(() => ({
+    items: () => ls.current,
+    at: () => ({ i: r.current?.line ?? 0, o: r.current?.col ?? 0 }),
+    go: h => { const c = r.current; if (!c) return; c.line = h.i; c.col = h.o; c.hit = h; redraw(x => x + 1); },
+    paint: paintHits,
+    anchor: () => ref.current?.getBoundingClientRect() ?? null,
+    num: h => h.i + 1,
+  })), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { HL?.delete('rsearch'); HL?.delete('lcur'); }, []);
+  // the block cursor on its line (where a search put it, else the line's start), kept in view
+  useLayoutEffect(() => {
+    const c = r.current, el = c && lineEl(c.line); if (!HL) return;
+    HL.delete('lcur');
+    if (!c || !el) return;
+    const n = el.firstChild;
+    if (n && n.nodeType === 3 && (n as Text).data.length) {
+      const o = Math.min(c.col, (n as Text).data.length - 1), g = document.createRange(); g.setStart(n, o); g.setEnd(n, o + 1); HL.set('lcur', new Highlight(g));
+    }
+    const b = body.current!, br = b.getBoundingClientRect(), er = el.getBoundingClientRect();
+    if (c.line === 0) b.scrollTop = 0;   // the ends show their padding
+    else if (c.line === ls.current.length - 1) b.scrollTop = b.scrollHeight;
+    else if (er.top < br.top + 4) b.scrollTop -= br.top + 4 - er.top;
+    else if (er.bottom > br.bottom - 4) b.scrollTop += er.bottom - (br.bottom - 4);
+  });
+  useLayoutEffect(() => { if (out?.text != null) paintHits(search.q); }, [out?.text]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const copyAll = () => { yank(out?.text ?? ''); toast('Copied', { icon: 'copy' }); };
+  const host: LineHost = {
+    last: () => Math.max(0, ls.current.length - 1),
+    half: () => { const b = body.current, h = lineEl(0)?.offsetHeight || 19; return Math.max(1, Math.floor((b?.clientHeight ?? 0) / h / 2)); },
+    search,
+    paint: () => redraw(x => x + 1),
+    yank: () => {
+      const c = r.current; if (!c || !ls.current.length) return;
+      const [a, z] = lineSpan(c);
+      yank(ls.current.slice(a, z + 1).join('\n'), true);
+      toast(z > a ? `Copied ${z - a + 1} lines` : 'Copied', { icon: 'copy' });
+    },
+    leave: onClose,
+  };
   useDialogSurface({
-    onEsc: onClose,
+    onEsc: () => { if (!r.current || !lineKey(r.current, host, 'esc')) onClose(); },
     key: k => {
-      const b = body.current, was = g.current; g.current = false;
-      if (k === 'q' || k === 'enter') { onClose(); return true; }
-      if (k === 'y') { copy(); return true; }
+      if (k === 'enter') { onClose(); return true; }
+      if (k === 'Y') { copyAll(); return true; }
       if (k === 'x') { if (running) void api.chat.stopTask(thread, id); return true; }
-      if (!b) return false;
-      const line = 20, half = Math.max(line, Math.round(b.clientHeight / 2));
-      if (k === 'j' || k === 'down') b.scrollBy({ top: line });
-      else if (k === 'k' || k === 'up') b.scrollBy({ top: -line });
-      else if (k === 'ctrl-d' || k === 'pagedown') b.scrollBy({ top: half });
-      else if (k === 'ctrl-u' || k === 'pageup') b.scrollBy({ top: -half });
-      else if (k === 'G' || k === 'end') b.scrollTo({ top: b.scrollHeight });
-      else if (k === 'home' || (k === 'g' && was)) b.scrollTo({ top: 0 });
-      else if (k === 'g') g.current = true;
-      else return false;
-      return true;
+      if (!r.current) { if (k === 'q') onClose(); return k === 'q'; }
+      return lineKey(r.current, host, k);
     },
   });
 
+  const c = r.current, [sa, sz] = c && c.anchor != null ? lineSpan(c) : [-1, -1];
   const label = t?.label ?? '', cmd = t?.cmd ?? label;
   return (
-    <section id="task-output" ref={ref} popover="auto" aria-label={`Output of ${label}`} onToggle={e => { if ((e.nativeEvent as ToggleEvent).newState === 'closed') onClose(); }}>
+    <section id="task-output" ref={ref} role="dialog" aria-label={`Output of ${label}`}>
       <div className="ci-h">
         {t ? <Icon name={ICON[t.kind]} /> : <Spinner label="Running" />}
         {t?.cmd ? <span className="to-cmd to-sum" title={label}>{label}</span> : <code className="to-cmd" title={cmd}>{cmd}</code>}
         {t && <span className={cx('to-meta', t.status === 'failed' && 'c-del')}>{running ? `Running · ${taskMeta(t)}` : taskMeta(t)}</span>}
-        <IconButton small icon="copy" label="Copy" keys="y" onClick={copy} />
+        <IconButton small icon="copy" label="Copy" keys="Y" onClick={copyAll} />
         {running && <Button small title="Stop it · x" onClick={() => void api.chat.stopTask(thread, id)}>Stop</Button>}
       </div>
       {/* a summary heads it: the command goes on top of what it printed, as in the chat's box */}
       {t?.cmd && <code className="to-line"><span className="cx-ps" aria-hidden>$ </span><Sh text={t.cmd} /></code>}
-      <pre className="to-out" ref={body} tabIndex={-1} onScroll={e => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 8; }}>
-        {out == null ? '' : out.truncated ? <span className="to-note">Showing the end of the output{'\n'}</span> : null}
-        {out == null ? 'Loading…' : out.text || 'Nothing printed yet.'}
+      <pre className={cx('to-out', sa >= 0 && 'vis')} ref={body} tabIndex={-1}>
+        {out == null ? 'Loading…' : !lines.length ? 'Nothing printed yet.' : <>
+          {out.truncated && <span className="to-note">Showing the end of the output{'\n'}</span>}
+          {lines.map((l, i) => (
+            <div key={i} className={cx('to-l', c?.line === i && 'cur', i >= sa && i <= sz && 'sel')}
+              onClick={() => { const q = r.current; if (q && getSelection()?.isCollapsed) { q.line = i; q.col = 0; q.hit = null; redraw(x => x + 1); } }}>{l}</div>
+          ))}
+        </>}
       </pre>
     </section>
   );

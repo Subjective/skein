@@ -525,8 +525,8 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .rd ::selection { background: var(--fg); color: var(--bg); }
 .rd.rv ::selection { background: var(--sel); color: inherit; }
 /* the cursor inside a visual selection: the end that moves */
-::highlight(vcur) { background-color: #ececec; color: #212121; }
-[data-theme="light"] ::highlight(vcur) { background-color: #1a1a1a; color: #ffffff; }
+::highlight(vcur), ::highlight(lcur) { background-color: #ececec; color: #212121; }
+[data-theme="light"] ::highlight(vcur), [data-theme="light"] ::highlight(lcur) { background-color: #1a1a1a; color: #ffffff; }
 .bk .vcur { background: var(--fg-3); border-radius: 1px; }
 /* the reader's ghost: where its cursor was left when the composer took the keys, hollow as the composer's own cursor is
    while the reader has them (k comes back here). On a row it rings what the cursor lit: the row, or its ringed button */
@@ -1436,4 +1436,9 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 #task-output .to-line { flex: none; display: block; max-height: calc(1.55em * 4 + 16px); overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--mono-w) 12px/1.55 var(--mono); }
 #task-output .to-meta { flex: none; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 #task-output .to-note { color: var(--fg-4); }
+.menu.rsearch { z-index: 61; }     /* its search prompt, over it */
+#task-output .to-l { min-height: 1lh; }   /* a line of what it printed: the reader's cursor is on one (::highlight(lcur)) */
+#task-output .to-l.cur:empty::before { content: ' '; background: #ececec; }   /* the block cursor on an empty line */
+[data-theme="light"] #task-output .to-l.cur:empty::before { background: #1a1a1a; }
+#task-output .to-l.sel { background: var(--sel); }
 #task-output .to-out { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 12px 12px; font: var(--mono-w) 12px/1.55 var(--mono); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; user-select: text; }
