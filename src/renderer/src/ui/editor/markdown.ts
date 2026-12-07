@@ -2,8 +2,8 @@
 // its look changes. Headings, emphasis, inline code, links, lists, task boxes, quotes and rules draw rendered while
 // you edit; the syntax marks (`**`, `#`, `- [ ]`, `](url)`) show only on the cursor's line, with the styling kept
 // (Josh, 2026-11-23), so they can be changed or deleted in place. An image (`![alt](src)`) draws in place of its
-// syntax; on the cursor's line the syntax shows and the image stays, after it. A table draws as a table until the cursor is in it,
-// then shows its source in the code font, where it can be edited. Fenced code is the file's text, coloured in its
+// syntax; on the cursor's line the syntax shows and the image stays, after it. A table stays drawn as a table while
+// it is edited, its cells the file's own text (mdtable.ts). Fenced code is the file's text, coloured in its
 // language, under a header like a chat reply's code block. A Mermaid diagram draws in its place, as a table does: with
 // the cursor in it its source shows, the diagram drawn live under it. Every key is still
 // Vim's; nothing here takes one.
@@ -17,6 +17,7 @@ import { openLightbox } from '../Lightbox';
 import { drawMermaid, drawnMermaid, isMermaid, onRetheme, ownIds, svgUrl, type Drawn } from '../mermaid';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownLang } from './lang';
+import { cellOf, tableAt, tableEditing } from './mdtable';
 
 class Bullet extends WidgetType {
   eq() { return true; }
@@ -99,88 +100,6 @@ function tableSpan(st: EditorState, from: number, to: number) {
   return { from: a.from, to: b.to, a: a.number, b: b.number, raw: ls.some(l => l >= a.number && l <= b.number) };
 }
 
-/** A table row's cells: each one's text and where it starts in the file (pipes split it; `\|` does not). */
-function cellsOf(text: string, at: number): { text: string; from: number }[] {
-  const out: { text: string; from: number }[] = [];
-  let i = 0;
-  const end = text.replace(/\s+$/, '').length;
-  while (i < end && /\s/.test(text[i])) i++;
-  if (text[i] === '|') i++;
-  let start = i;
-  const push = (j: number) => {
-    const raw = text.slice(start, j), lead = raw.length - raw.trimStart().length;
-    out.push({ text: raw.trim(), from: at + start + lead });
-  };
-  for (; i < end; i++) {
-    if (text[i] === '\\') { i++; continue; }
-    if (text[i] === '|') { push(i); start = i + 1; }
-  }
-  if (start < end) push(end);
-  return out;
-}
-
-/** A cell's inline Markdown, drawn as DOM text (never HTML from the file): code, bold, italics, strikethrough, links. */
-function inline(parent: HTMLElement, s: string) {
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(~~[^~]+~~)|(\[[^\]]+\]\([^)]*\))/g;
-  let last = 0, m: RegExpExecArray | null;
-  const span = (c: string, t: string, inner = false) => { const e = document.createElement('span'); e.className = c; if (inner) inline(e, t); else e.textContent = t; parent.appendChild(e); };
-  while ((m = re.exec(s))) {
-    if (m.index > last) parent.append(s.slice(last, m.index).replace(/\\\|/g, '|'));
-    const t = m[0];
-    if (m[1]) span('md-code', t.slice(1, -1));
-    else if (m[2]) span('md-strong', t.slice(2, -2), true);
-    else if (m[3]) span('md-em', t.slice(1, -1), true);
-    else if (m[4]) span('md-s', t.slice(2, -2), true);
-    else span('md-link', /^\[([^\]]+)\]/.exec(t)![1], true);
-    last = m.index + t.length;
-  }
-  if (last < s.length) parent.append(s.slice(last).replace(/\\\|/g, '|'));
-}
-
-/** A GFM table, drawn as one: a click on a cell puts the cursor there, which shows the table's source. */
-class Table extends WidgetType {
-  constructor(readonly src: string, readonly at: number) { super(); }
-  eq(o: Table) { return o.src === this.src && o.at === this.at; }
-  get estimatedHeight() { return this.src.split('\n').length * 31; }
-  toDOM(view: EditorView) {
-    // the space around the box is the outer div's padding, not a margin: CodeMirror measures a block widget's box,
-    // and a margin it does not see puts every click below the table that far off
-    const wrap = document.createElement('div'), box = document.createElement('div'), t = document.createElement('table');
-    wrap.className = 'md-tblw'; box.className = 'md-tbl'; box.appendChild(t); wrap.appendChild(box);
-    const lines = this.src.split('\n');
-    let at = this.at;
-    const offs = lines.map(l => { const o = at; at += l.length + 1; return o; });
-    const align = cellsOf(lines[1] ?? '', 0).map(c => /^:-+:$/.test(c.text) ? 'center' : /-:$/.test(c.text) ? 'right' : '');
-    const head = cellsOf(lines[0], offs[0]), n = head.length;
-    const row = (sec: HTMLElement, cs: { text: string; from: number }[], tag: 'th' | 'td', lineAt: number) => {
-      const tr = document.createElement('tr');
-      for (let j = 0; j < n; j++) {
-        const c = document.createElement(tag), cell = cs[j];
-        if (align[j]) c.style.textAlign = align[j];
-        if (cell) inline(c, cell.text);
-        c.dataset.pos = String(cell ? cell.from : lineAt);
-        tr.appendChild(c);
-      }
-      sec.appendChild(tr);
-    };
-    const th = document.createElement('thead'); row(th, head, 'th', offs[0]); t.appendChild(th);
-    if (lines.length > 2) {
-      const tb = document.createElement('tbody');
-      for (let i = 2; i < lines.length; i++) row(tb, cellsOf(lines[i], offs[i]), 'td', offs[i]);
-      t.appendChild(tb);
-    }
-    wrap.onmousedown = e => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-pos]');
-      view.dispatch({ selection: { anchor: c ? Number(c.dataset.pos) : this.at } });
-      view.focus();
-    };
-    return wrap;
-  }
-  ignoreEvent() { return true; }
-}
-
 /** A mermaid fence's code, and where its first line of code starts (null for a fence of another language). */
 function mermaidOf(st: EditorState, n: { from: number; to: number; node: { getChild(name: string): { from: number; to: number } | null; getChildren(name: string): { from: number }[] } }) {
   const info = n.node.getChild('CodeInfo');
@@ -259,9 +178,7 @@ function tables(st: EditorState): DecorationSet {
   syntaxTree(st).iterate({
     enter: n => {
       if (n.name === 'Table') {
-        const sp = tableSpan(st, n.from, n.to);
-        if (!sp.raw) out.push(Decoration.replace({ widget: new Table(st.sliceDoc(sp.from, sp.to), sp.from), block: true }).range(sp.from, sp.to));
-        return false;
+        return false;   // tableDecos draws them
       }
       if (n.name === 'FencedCode') {
         const m = mermaidOf(st, n), sp = m && tableSpan(st, n.from, n.to);
@@ -295,7 +212,13 @@ function build(view: EditorView, base?: ImgBase): DecorationSet {
   const st: EditorState = view.state, doc = st.doc, out: Range<Decoration>[] = [];
   // the lines the cursor (or each cursor) is on: their marks show
   const lines = cursorLines(st);
-  const on = (from: number, to: number) => { const a = doc.lineAt(from).number, b = doc.lineAt(to).number; return lines.some(l => l >= a && l <= b); };
+  // in a table, only the cursor's cell shows its marks: a row is many cells, not one line of text
+  const cells = st.selection.ranges.flatMap(r => { const t = tableAt(st, r.head), at = t && cellOf(t, r.head); return at ? [{ line: doc.lineAt(r.head).number, cell: t!.rows[at.r].cells[at.c] }] : []; });
+  const on = (from: number, to: number) => {
+    const a = doc.lineAt(from).number, b = doc.lineAt(to).number, c = cells.filter(x => x.line === a);
+    if (c.length) return c.some(x => from >= x.cell.start && to <= x.cell.end);
+    return lines.some(l => l >= a && l <= b);
+  };
   /** Hide a syntax mark unless the cursor is on its line. A selection keeps the look too: y still copies the Markdown. */
   const mark = (from: number, to: number) => { if (from < to) out.push((on(from, to) ? cls('md-dim') : hide).range(from, to)); };
   /** The selection over a block's lines (a code block, a table's source), marked on the text: their own background
@@ -374,12 +297,8 @@ function build(view: EditorView, base?: ImgBase): DecorationSet {
           if (!on(ln.from, ln.to)) out.push(Decoration.replace({ widget: new Rule() }).range(n.from, n.to));
           return;
         }
-        if (name === 'Table') {
-          // drawn as a table by the state field; its source, in the code font, while the cursor is in it
-          const sp = tableSpan(st, n.from, n.to);
-          if (sp.raw) { for (let l = sp.a; l <= sp.b; l++) out.push(line('md-table' + (l === sp.a ? ' md-first' : '') + (l === sp.b ? ' md-last' : '')).range(doc.line(l).from)); selIn(sp.a, sp.b); }
-          return false;
-        }
+        // a table is drawn by the state field (mdtable.ts); its cells' inline marks are drawn here, as any text's
+        if (name === 'TableDelimiter') return false;
         if (name === 'FencedCode' && !tableSpan(st, n.from, n.to).raw && mermaidOf(st, n)) return false;   // drawn by the state field
         if (name === 'FencedCode' || name === 'CodeBlock') {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number, c = 'md-fence';
@@ -427,8 +346,9 @@ const live = (base?: ImgBase) => ViewPlugin.fromClass(class {
  *  paths are from (the file's folder); without one they stay as written. */
 export const livePreview = (base?: ImgBase): Extension => [
   markdownLang(),
-  live(base),
   tableField,
+  live(base),
+  tableEditing(),
   EditorView.editorAttributes.of({ class: 'md-live' }),
   EditorView.lineWrapping,
 ];

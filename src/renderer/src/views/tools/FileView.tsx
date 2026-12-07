@@ -23,6 +23,8 @@ import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
 import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
+import { tableItems, tableKey } from '../../ui/editor/mdtable';
+import { menuSep } from '../../ui/Menu';
 import { drawMermaid, svgUrl } from '../../ui/mermaid';
 import { imageUrl } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
@@ -216,6 +218,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (k === 'ctrl-s' || k === 'cmd-s') { void save(); return true; }
     if (c.held === 'g' && k === 'p' && isMd) { v.md = preview ? 'source' : 'preview'; update(); return true; }
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
+    // a table's own keys: tab / enter between cells while typing, o / O add a row (ui/editor/mdtable.ts)
+    if (preview && (c.mode === 'INSERT' || c.idle) && ed.current?.view() && tableKey(ed.current.view()!, k, c.mode)) return true;
     if (c.idle && menuKey(k)) return (preview && c.mode === 'NORMAL' && linkMenuHere()) || editMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
@@ -300,7 +304,12 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     const pos = preview ? vw.posAtCoords({ x: e.clientX, y: e.clientY }) : null;
     const url = webLink(pos != null ? mdLinks(vw.state).find(x => pos >= x.from && pos <= x.to) : null);
     e.preventDefault(); e.stopPropagation();
-    if (url) openLinkMenu(url, pointAt(e), t); else openContextMenu(pointAt(e), editItems(vw));
+    if (url) openLinkMenu(url, pointAt(e), t); else openContextMenu(pointAt(e), withTable(vw, pos));
+  };
+  // in a table: its rows and columns after Cut / Copy / Paste
+  const withTable = (vw: EditorView, pos: number | null) => {
+    const tb = pos != null ? tableItems(vw, pos) : [];
+    return tb.length ? [...editItems(vw), menuSep<() => void>(), ...tb.map(x => ({ label: x.label, dis: x.dis, data: () => { x.run(); vw.focus(); } }))] : editItems(vw);
   };
   const linkMenuHere = () => {
     const l = linkHere(), url = webLink(l), r = url && ed.current?.view()?.coordsAtPos(l!.from);
@@ -309,7 +318,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   };
   const editMenuHere = () => {
     const vw = ed.current?.view(), r = vw?.coordsAtPos(vw.state.selection.main.head);
-    if (vw && r) openContextMenu(new DOMRect(r.left, r.bottom, 0, 0), editItems(vw));
+    if (vw && r) openContextMenu(new DOMRect(r.left, r.bottom, 0, 0), withTable(vw, preview ? vw.state.selection.main.head : null));
     return !!vw;
   };
   // where the link under the cursor goes, as a browser shows a hovered one
