@@ -19,7 +19,7 @@ import { ReaderSearch, type Searchable } from '../../ui/search';
 import type { Tab } from '../../state/layout';
 import { toast, update, useApp } from '../../state/store';
 import { openCmdline, openMenu } from '../../shell/overlays';
-import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
+import { Button, Chip, cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
 import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
@@ -31,7 +31,7 @@ import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
 import { registerHooks } from './hooks';
 import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, treeItems, wrapOn } from './fileactions';
-import { bufText, docs, dropBuf, fileKey, isDirty, saveKey, setBuf, tell, type Doc } from './buffers';
+import { bufText, docs, dropBuf, fileKey, isDirty, recheck, saveKey, setBuf, tell, watchKey, type Doc } from './buffers';
 import { diffLines, toHunks } from './linediff';
 import { linkTarget, slugger, type LinkTarget } from './mdlinks';
 import { fileNav, openFile, readText, splitClick, splitKey } from './open';
@@ -46,7 +46,7 @@ import { editItems, menuKey, openContextMenu, pointAt } from '../../ui/contextme
 const resizeTree = dragEdge(TREE_EDGE);
 
 /** `then`: what to do once the source editor is on screen (a key from the preview, a jump from search). */
-interface View { md: 'preview' | 'source'; tip?: string; diff?: boolean; tree: boolean; treeN?: boolean; ts: TreeState; find: string; opened: string; search: ReaderSearch; reader?: Searchable; then?: (ed: CodeEditorHandle) => void }
+interface View { md: 'preview' | 'source'; tip?: string; diff?: boolean; cmp?: boolean; tree: boolean; treeN?: boolean; ts: TreeState; find: string; opened: string; search: ReaderSearch; reader?: Searchable; then?: (ed: CodeEditorHandle) => void }
 
 const lineStarts = (t: string) => { const a = [0]; for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) === 10) a.push(i + 1); return a; };
 const lineAt = (ls: number[], pos: number) => { let lo = 0, hi = ls.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ls[m] <= pos) lo = m; else hi = m - 1; } return lo; };
@@ -77,18 +77,18 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const ed = useRef<CodeEditorHandle>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // ---------- load the file, and its last committed text for the gutter ----------
+  // ---------- load the file (read again on each open, and when it changes on disk), and its last committed text ----------
+  const isText = media !== 'image' && media !== 'pdf';
+  useEffect(() => (isText ? watchKey(key) : undefined), [key, isText]);
   useEffect(() => {
     const d = docs.get(key);
-    if (media === 'image' || media === 'pdf') return;
-    if (d && (d.gen === re.gen || d.loading)) return;
+    if (!isText || d?.loading) return;
+    // open already: see what changed (buffers.ts keeps unsaved text and marks the file changed on disk)
+    if (d?.disk != null) { d.gen = re.gen; void recheck(key); return; }
     const next: Doc = { ...(d || {}), gen: re.gen, loading: true };
     docs.set(key, next);
     void readText(ctx, path).then(r => {
-      const was = next.disk;
       Object.assign(next, { loading: false, err: 'error' in r ? r.error : undefined, binary: 'binary' in r, disk: 'text' in r ? r.text : undefined });
-      // the file changed on disk under unsaved text that matched it: nothing to keep
-      if (was != null && bufText(key) === was) dropBuf(key);
       tell();
       update();
     });
@@ -120,11 +120,15 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     return out;
   }, [doc.base, text]);
 
-  // the diff view: the last commit's removed lines drawn above where they were, added lines marked
-  const diffv = !!v.diff && doc.base != null;
+  // the diff view: the last commit's removed lines drawn above where they were, added lines marked. Compare (the file
+  // changed on disk under unsaved text): the same, against the file on disk
+  const ondisk = dirty && doc.newer != null;
+  const cmp = !!v.cmp && ondisk;
+  const against = cmp ? doc.newer : doc.base;
+  const diffv = cmp || (!!v.diff && doc.base != null);
   const drows = useMemo(() => {
     if (!diffv) return null;
-    const base = doc.base ? doc.base.replace(/\n$/, '').split('\n') : [];
+    const base = against ? against.replace(/\n$/, '').split('\n') : [];
     const gone = new Map<number, string[]>(), added = new Set<number>();
     let b = 0;
     for (const l of diffLines(base, text.replace(/\n$/, '').split('\n'))) {
@@ -132,7 +136,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
       else { if (l.k === '+') added.add(b); b++; }
     }
     return { gone, added };
-  }, [diffv, doc.base, text]);
+  }, [diffv, against, text]);
 
   const ready = doc.disk != null && !doc.binary && !doc.err;
   const preview = isMd && v.md === 'preview';
@@ -163,10 +167,12 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const curLine = () => (source && ed.current ? lineAt(starts, ed.current.pos()) : 0);
 
   // ---------- actions ----------
-  const save = async () => {
+  const compare = () => { v.cmp = true; if (isMd) v.md = 'source'; update(); };
+  const save = async (force = false) => {
     if (!dirty) { dropBuf(key); toast('No changes to save'); return; }
-    await saveKey(key);
+    if (await saveKey(key, { compare, force })) { v.cmp = false; update(); }
   };
+  const revert = () => { dropBuf(key); v.cmp = false; update(); toast(<>Reverted <b>{baseName(path)}</b> to the file on disk</>, { icon: 'retry' }); };
   const histStep = (d: number) => {
     const i = nav.hi + d; if (i < 0 || i >= nav.hist.length) return false;
     nav.hist[nav.hi].line = curLine() + 1;
@@ -177,7 +183,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   useEffect(() => registerHooks(t.id, { back: () => histStep(-1), forward: () => histStep(1), save: () => { void save(); return true; } }));
   // the ⋯ menu (fileactions.tsx) asks this tab what it can do
   useEffect(() => registerFile(t.id, {
-    dirty: () => dirty, discard: () => { dropBuf(key); update(); }, canDiff: () => doc.base != null, diff: () => !!v.diff,
+    dirty: () => dirty, discard: () => { dropBuf(key); v.cmp = false; update(); }, ondisk: () => ondisk, compare, canDiff: () => doc.base != null, diff: () => !!v.diff,
     setDiff: on => { v.diff = on; if (on && isMd) v.md = 'source'; update(); },
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
     kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
@@ -342,6 +348,12 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
           <Icon name="chev" className="sep" /><span className="crumb now"><LangBadge path={path} />&nbsp;{parts[parts.length - 1]}</span>
         </nav>
         <span className="sp" />
+        {ondisk && <Chip className="ondisk" icon="alert" label="Changed on disk" on={cmp} aria-pressed={cmp}
+          title={cmp ? 'Back to your text' : 'The file changed on disk after you started editing. Compare it with yours'} onClick={() => { v.cmp = !cmp; if (v.cmp && isMd) v.md = 'source'; update(); }} />}
+        {cmp && <>
+          <Button small title="Use the file on disk; your changes go" onClick={revert}>Revert</Button>
+          <Button small variant="primary" title="Save your version over the file on disk" onClick={() => void save(true)}>Overwrite</Button>
+        </>}
         {isMd && <Seg text label="Preview or source" value={preview ? 'preview' : 'source'} onChange={x => { v.md = x; update(); }}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
         {ms && <MediaHead m={ms} kind={media!} />}

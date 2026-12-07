@@ -1,5 +1,5 @@
 // The open file's ⋯ menu: Cursor's, trimmed to what Skein does (Josh, 2026-11-21). The same actions are ex commands
-// (:reveal, :copyfile, :copyimage, :copypdf, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard) and a File group in
+// (:reveal, :copyfile, :copyimage, :copypdf, :copypath, :copyurl, :diffview, :numbers, :wrap, :discard, :compare) and a File group in
 // ctrl-k, so every one is reachable without the mouse. A file shows one copy row, for what is on screen: an SVG's
 // Preview copies the image, its Source the contents (Josh, 2026-12-01). Copying works the same on a remote file: the
 // view already holds the text or the image's bytes, and Copy PDF fetches a remote PDF to a temp file to put it there. Line numbers and word wrap are settings (every file); the diff view is per tab.
@@ -21,13 +21,16 @@ import type { RepoState } from '@shared/api';
 import { Icon } from '../../ui/primitives';
 import type { Act } from '../../ui/contextmenu';
 
-export type FileAction = 'save' | 'discard' | 'reveal' | 'copyfile' | 'copyimage' | 'copypdf' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
-export const FILE_ACTIONS: FileAction[] = ['discard', 'reveal', 'copyfile', 'copyimage', 'copypdf', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
+export type FileAction = 'save' | 'discard' | 'compare' | 'reveal' | 'copyfile' | 'copyimage' | 'copypdf' | 'copypath' | 'copyurl' | 'diffview' | 'numbers' | 'wrap';
+export const FILE_ACTIONS: FileAction[] = ['discard', 'compare', 'reveal', 'copyfile', 'copyimage', 'copypdf', 'copypath', 'copyurl', 'diffview', 'numbers', 'wrap'];
 
 /** What an open file view tells the menu (FileView registers it while mounted). */
 export interface FileLive {
   dirty(): boolean;
   discard(): void;
+  /** The file changed on disk under unsaved text (buffers.ts Doc.newer); compare() shows the two. */
+  ondisk(): boolean;
+  compare(): void;
   /** The file differs from its last commit, so a diff view has something to show. */
   canDiff(): boolean;
   diff(): boolean;
@@ -67,7 +70,8 @@ export function fileItems(t: Tab): MenuItem<FileAction>[] {
   const f = live.get(t.id), remote = !!machine(ctxOf(t).machine)?.ssh, inRepo = !!f?.repo(), canDiff = !!f?.canDiff();
   return [
     // unsaved edits: Save (also :w and mod-s) and Discard, as in Cursor; the header has no Save button
-    ...(f?.dirty() ? [{ label: 'Save', kbd: kb('mod-s'), data: 'save' as const }, { label: 'Discard changes', data: 'discard' as const }, sep()] : []),
+    ...(f?.dirty() ? [{ label: 'Save', kbd: kb('mod-s'), data: 'save' as const }, { label: 'Discard changes', data: 'discard' as const },
+      ...(f.ondisk() ? [{ label: 'Compare with file on disk', data: 'compare' as const }] : []), sep()] : []),
     { label: revealLabel(), dis: remote, hint: remote ? 'Not on this computer' : undefined, data: 'reveal' },
     ...copyItems(f),
     { label: 'Copy relative path', data: 'copypath' },
@@ -92,6 +96,7 @@ export function fileAction(a: FileAction, t: Tab = A.currentTab()): boolean {
       f.discard(); toast(<>Discarded changes to <b>{baseName(path)}</b></>, { icon: 'retry' });
       break;
     }
+    case 'compare': if (!f.ondisk()) toast('The file on disk has not changed'); else f.compare(); break;
     case 'reveal': revealPath(ctx, path); break;
     case 'copyfile': {
       const k = f.kind();
@@ -167,7 +172,7 @@ export function openFileMenu(t: Tab, anchor: DOMRect | null) {
   const Live = ({ close }: { close: () => void }) => {
     useApp();
     // a new list only when a row changes: the menu re-registers its keys for every new list
-    const f = live.get(t.id), sig = [f?.dirty(), f?.canDiff(), f?.diff(), numbersOn(), wrapOn()].join();
+    const f = live.get(t.id), sig = [f?.dirty(), f?.ondisk(), f?.canDiff(), f?.diff(), numbersOn(), wrapOn()].join();
     const items = useMemo(() => fileItems(t), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
     return <Menu<FileAction> anchor={anchor} place="bottom-end" width={250} className="file-menu" items={items} onClose={close}
       keep={it => isToggle(it.data)} onPick={it => { if (it.data) fileAction(it.data, t); }} />;

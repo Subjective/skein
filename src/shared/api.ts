@@ -171,6 +171,8 @@ export interface SkeinApi {
     /** Put a file on the system clipboard as a file, so it pastes into Finder, File Explorer or a chat app. A remote
      *  one is fetched into a temp folder on this computer first (the last copy's folder is cleared). */
     copyFile(machine: string, path: string): Promise<void>;
+    /** Watch exactly these files on a machine (replaces the earlier list): a change comes as `fs.changed`. */
+    watch(machine: string, paths: string[]): void;
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
@@ -296,16 +298,18 @@ export type SkeinEvent =
   | { type: 'upload'; machine: string; name: string; pct: number; error?: string }
   | { type: 'menu'; command: string }
   /** A kept key (browser.keys) pressed while a Browser tab's page had focus. `contents` is the page's webContents id. */
-  | { type: 'browser.key'; contents: number; key: KeyLike };
+  | { type: 'browser.key'; contents: number; key: KeyLike }
+  /** Watched files (fs.watch) that may have changed on disk: read them again to see. */
+  | { type: 'fs.changed'; machine: string; paths: string[] };
 
 /** What the preload exposes on window.skein. pty.write / resize / kill are fire-and-forget (ipc send). */
 export type SkeinBridge = SkeinApi & { on(fn: (e: SkeinEvent) => void): () => void; setTheme(dark: boolean): void };
 
-export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow', 'app.unsaved']);
+export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow', 'app.unsaved', 'fs.watch']);
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile'],
+  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile', 'watch'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'mcp', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],

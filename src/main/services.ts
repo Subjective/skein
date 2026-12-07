@@ -10,6 +10,7 @@ import { bundledOptions, SettingsNotices } from '../shared/models';
 import type { Machine, Settings } from '../shared/types';
 import { unimplemented, type ChatDriver, type Harnesses } from '../core/chat';
 import { emit } from '../core/events';
+import { Watcher } from '../core/watch';
 import { Forwards } from '../core/forward';
 import { log } from '../core/log';
 import * as files from '../core/files';
@@ -101,6 +102,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     void d.open().catch(e => log('chat', 'open', (e as Error).message)).finally(() => { if (!['running', 'wait'].includes(threads.get(id).status)) ownUntil.set(id, Date.now() + 5000); });
   };
   const M = (id: string) => machines.get(id);
+  const watcher = new Watcher(M, (machine, paths) => emit({ type: 'fs.changed', machine, paths }));
+  machines.onUp(m => watcher.up(m.id));
   const forwards = new Forwards(M);
   // Live follow (core/follow): sessions written outside Skein's chat driver show up as they happen, and one
   // written by another process is that process's until you take over (ThreadMeta.external).
@@ -259,6 +262,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       areFiles: (m, ps) => files.areFiles(M(m), ps),
       resolve: (m, p) => files.resolve(M(m), p),
       find: (m, d) => files.find(M(m), d),
+      watch: (m, ps) => watcher.set(m, ps),
       copyFile: async (m, p) => {
         if (!M(m).ssh) return shell.copyFile(files.expandLocal(p));
         // the clipboard holds a path, so a remote file needs a copy here that outlives the paste: kept until the next
@@ -441,5 +445,5 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
     },
   };
-  return { api, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
+  return { api, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); watcher.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
 }

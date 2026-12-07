@@ -167,6 +167,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   in the tab's history count. Another tab still showing the file closes without asking. Closing the window or quitting
   is held back in main while the renderer reports unsaved files, and it asks about all of them. `shell/unsaved.tsx`,
   buffers in `views/tools/buffers.ts`. Keys: h / l, enter, `s` save, `d` don't save, esc cancel.
+- **Files changed on disk** (2026-12-07, Josh: an agent's edit didn't show; "how does VS Code do this?"): open files are
+  watched (`core/watch.ts`: fs.watch on the folder locally; over SSH one ssh running a POSIX sh + cksum loop, one
+  connection even on Windows). VS Code's model: no unsaved text, the view takes the new text in place (cursor and scroll
+  stay); unsaved text stays and an amber "Changed on disk" chip shows; saving then asks Overwrite / Revert / Compare /
+  Cancel (`shell/conflict.tsx`; `o`, `r`, `c`, esc). Compare is the diff view against the file on disk, with Revert and
+  Overwrite beside the chip; also `:compare` and the ⋯ menu. Every open re-reads the file. Saving re-reads it first, so a
+  change the watcher missed still asks.
 - **Images and PDFs in the file view** (2026-12-01): bytes over `fs.readBytes` (base64 over SSH, 50 MB cap). Images fit the
   pane and never upscale; no size or dimensions in the header (Josh). PDFs draw with pdf.js, not Chromium's viewer, so
   they take Skein's keys, look and search; pdf.js's data files ship via `scripts/pdfjs-assets.mjs`. A pinch zooms the DOM

@@ -2,6 +2,9 @@
 // tabs on one file share it. Unsaved text outlives its tab only until the close prompt (shell/unsaved.tsx) answers;
 // the main process is told how many files are unsaved, so closing the window or quitting asks first.
 // The vimrc is one of these files: saving it applies it (writeVimrc).
+// Open files are watched (core/watch.ts), and read again when one changes on disk, as VS Code does: with no unsaved
+// text the view just shows the new text; with unsaved text that text stays, the file is marked changed on disk
+// (Doc.newer), and saving asks first (shell/conflict.tsx: compare, overwrite or revert) rather than writing over it.
 import { api } from '../../api';
 import { parseVimrc } from '../../input/keymap';
 import { allTabs, type Tab } from '../../state/layout';
@@ -10,7 +13,9 @@ import { baseName } from './highlight';
 import { ctxOf, join, refreshNow } from './repo';
 import { fileNav } from './open';
 
-export interface Doc { disk?: string; err?: string; binary?: boolean; gen: number; base?: string | null; baseGen?: number; loading?: boolean }
+/** `disk`: the file's text as last read or saved, what unsaved text was typed over. `newer`: the file's text now,
+ *  when it changed on disk under unsaved text (cleared once that is saved, reverted or the same again). */
+export interface Doc { disk?: string; newer?: string; err?: string; binary?: boolean; gen: number; base?: string | null; baseGen?: number; loading?: boolean }
 export const docs = new Map<string, Doc>();
 const bufs = new Map<string, string>();
 
@@ -30,7 +35,12 @@ export function tell() {
 }
 /** Typed text: the same as on disk is no longer unsaved. */
 export function setBuf(key: string, text: string) { if (text === docs.get(key)?.disk) bufs.delete(key); else bufs.set(key, text); tell(); }
-export function dropBuf(key: string) { bufs.delete(key); tell(); }
+/** Let unsaved text go: the file as it is on disk shows. */
+export function dropBuf(key: string) {
+  bufs.delete(key);
+  const d = docs.get(key); if (d?.newer != null) { d.disk = d.newer; d.newer = undefined; }
+  tell();
+}
 
 /** Every file with unsaved text. */
 export const dirtyKeys = () => [...bufs.keys()].filter(isDirty);
@@ -41,15 +51,34 @@ export function fileDirty(t: Tab): boolean {
   return isDirty(fileKey(c.machine, c.dir, t.path || ''));
 }
 
-/** Write a file's unsaved text. false (and a toast saying why) when it could not. */
-export async function saveKey(key: string, o: { quiet?: boolean } = {}): Promise<boolean> {
+/** The file changed on disk under unsaved text: what saving it should do (shell/conflict.tsx asks). */
+export type Conflict = 'overwrite' | 'revert' | 'compare' | 'cancel';
+let askConflict: (key: string, compare: boolean) => Promise<Conflict> = async () => 'cancel';
+export const setConflictAsk = (f: typeof askConflict) => { askConflict = f; };
+
+/** Write a file's unsaved text. false (and a toast saying why) when it could not, or when it changed on disk and
+ *  the answer was not to write over it. `compare`: show the two side by side (the file view offers it). `force`:
+ *  write over a change on disk without asking (Overwrite, already chosen). */
+export async function saveKey(key: string, o: { quiet?: boolean; compare?: () => void; force?: boolean } = {}): Promise<boolean> {
   const now = bufs.get(key);
   if (now == null || !isDirty(key)) { dropBuf(key); return true; }
   const { machine, dir, path } = parts(key);
   try {
     const rc = key === vimrcKey();
+    const d = docs.get(key);
+    // what is on disk now: a change the watcher has not reported yet counts too
+    if (!rc && d && !o.force) {
+      const cur = await api.fs.read(machine, join(dir, path)).catch(() => undefined);
+      if (cur != null && cur !== d.disk && cur !== now) {
+        d.newer = cur; update();
+        const a = await askConflict(key, !!o.compare);
+        if (a === 'revert') { dropBuf(key); update(); return true; }
+        if (a === 'compare') { o.compare?.(); return false; }
+        if (a === 'cancel') return false;
+      }
+    }
     if (rc) await writeVimrc(now); else await api.fs.write(machine, join(dir, path), now);
-    const d = docs.get(key); if (d) d.disk = now;
+    if (d) { d.disk = now; d.newer = undefined; }
     dropBuf(key);
     const errs = rc ? parseVimrc(now).errors : [];
     if (errs.length) toast(`Saved ${baseName(path)}. Ignored ${errs[0]}${errs.length > 1 ? ` and ${errs.length - 1} more` : ''}`, { icon: 'alert' });
@@ -79,6 +108,67 @@ export function unsavedClosing(closing: Tab[]): string[] {
 
 /** What the close prompt shows for a file. */
 export const keyLabel = (key: string) => { const { path } = parts(key); return { name: baseName(path), path }; };
+
+// ---------------- changes on disk ----------------
+const watched = new Map<string, number>();   // key → open views
+const reading = new Map<string, Promise<void>>();
+
+/** Read a file again and take in what changed on disk: no unsaved text, the view shows it; unsaved text stays
+ *  and the file is marked changed on disk (Doc.newer). A file that won't read now keeps what it showed. */
+export function recheck(key: string): Promise<void> {
+  const d = docs.get(key);
+  if (!d || d.disk == null || d.loading) return Promise.resolve();
+  const busy = reading.get(key); if (busy) return busy;
+  const { machine, dir, path } = parts(key);
+  const p = api.fs.read(machine, join(dir, path)).then(text => {
+    if (text.slice(0, 8000).includes('\u0000')) return;
+    if (takeDisk(d, key, text)) { tell(); update(); }
+  }, () => {}).finally(() => reading.delete(key));
+  reading.set(key, p);
+  return p;
+}
+/** The rule above, on text just read. true when anything changed. Exported for tests. */
+export function takeDisk(d: Doc, key: string, text: string): boolean {
+  const buf = bufs.get(key);
+  if (text === d.disk) { if (d.newer == null) return false; d.newer = undefined; return true; }
+  if (buf == null || buf === d.disk || buf === text) { d.disk = text; d.newer = undefined; bufs.delete(key); return true; }
+  if (d.newer === text) return false;
+  d.newer = text;
+  return true;
+}
+
+let syncing: ReturnType<typeof setTimeout> | null = null;
+const watchTold = new Map<string, string>();
+/** Tell main which files are open on each machine (soon, once for a burst of opens and closes). */
+function syncWatch() {
+  syncing ??= setTimeout(() => {
+    syncing = null;
+    const by = new Map<string, string[]>();
+    for (const k of watched.keys()) { const { machine, dir, path } = parts(k); if (k !== vimrcKey()) by.set(machine, [...(by.get(machine) || []), join(dir, path)]); }
+    for (const m of new Set([...by.keys(), ...watchTold.keys()])) {
+      const ps = (by.get(m) || []).sort(), sig = ps.join('\u0000');
+      if (watchTold.get(m) === sig) continue;
+      if (ps.length) watchTold.set(m, sig); else watchTold.delete(m);
+      api.fs.watch(m, ps);
+    }
+  }, 50);
+}
+/** A view shows this file: watch it until the returned function is called. */
+export function watchKey(key: string): () => void {
+  watched.set(key, (watched.get(key) || 0) + 1);
+  syncWatch();
+  return () => { const n = (watched.get(key) || 1) - 1; if (n) watched.set(key, n); else watched.delete(key); syncWatch(); };
+}
+let listening = false;
+/** Start taking in changes main reports (once, at boot). */
+export function listenDisk() {
+  if (listening) return; listening = true;
+  api.on(e => {
+    if (e.type !== 'fs.changed') return;
+    const hit = new Set(e.paths);
+    for (const k of watched.keys()) { const { machine, dir, path } = parts(k); if (machine === e.machine && hit.has(join(dir, path))) void recheck(k); }
+  });
+}
 
 // ---------------- the vimrc ----------------
 /** Where the vimrc is: ~/.config/skein/vimrc on this computer (main/services.ts reads and writes it). */

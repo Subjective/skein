@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { ThreadMeta } from '@shared/types';
 import { currentTab, markRead, turnEnded } from '../state/actions';
 import { allTabs, leaves, type Workspace as Ws } from '../state/layout';
-import { vimrcDir } from '../views/tools/buffers';
+import { listenDisk, vimrcDir } from '../views/tools/buffers';
 import { S, thread, toast, update, useApp } from '../state/store';
 import { loadDirs, prewarmFiles } from './overlays';
 import { cx } from '../ui/primitives';
@@ -16,6 +16,7 @@ import { StatusBar } from './StatusBar';
 import { Workspace } from './Workspace';
 import { run } from './commands';
 import { leave } from './unsaved';
+import './conflict';
 import { restoreEdge, TREE_EDGE } from '../ui/resize';
 
 function applyTheme() {
@@ -94,6 +95,7 @@ export async function boot() {
     if (e.type === 'menu') { if (e.command === 'leave') leave(); else if (e.command.startsWith('open:')) import('../state/actions').then(A => A.openThread(e.command.slice(5))); else run(e.command); }
   });
   watchAuth();
+  listenDisk();   // open files that change on disk (views/tools/buffers.ts)
   // back to the window: the thread in front of you is read
   addEventListener('focus', () => { const id = currentTab().thread; if (id) markRead(id); });
   // existing sessions on this computer, then remote machines in the background

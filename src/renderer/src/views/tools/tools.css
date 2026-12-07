@@ -184,3 +184,9 @@
 .textLayer.selecting .endOfContent { top: 0; }
 .textLayer mark { color: transparent; background: rgba(226, 165, 60, .38); border-radius: 2px; margin: -1px; padding: 1px; }
 .textLayer mark.now { background: rgba(226, 165, 60, .75); box-shadow: 0 0 0 1px rgba(184, 119, 15, .9); }
+
+/* the file changed on disk under unsaved text (buffers.ts): an amber chip, Compare / Revert / Overwrite beside it */
+.tool-h .ondisk { flex: none; color: var(--amber); }
+.tool-h .ondisk:hover, .tool-h .ondisk.on { color: var(--amber); }
+.tool-h .ondisk + .btn { margin-left: 2px; }
+.tool-h > .btn + .btn { margin-left: 6px; }
