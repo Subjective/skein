@@ -21,7 +21,7 @@ import { update } from '../../state/store';
 import { cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives';
 import type { ReaderSearch, Searchable } from '../../ui/search';
 import { halfPage, nativeTarget, useSurface } from './surface';
-import { IMAGE, mediaKind, type MediaKind } from '../../ui/images';
+import { copyPng, IMAGE, mediaKind, pngOf, type MediaKind } from '../../ui/images';
 export { mediaKind, type MediaKind };
 import type { Ctx } from './repo';
 
@@ -68,14 +68,8 @@ export async function copyImage(tabId: string, svg?: string): Promise<void> {
   const url = m?.blob ? m.url! : URL.createObjectURL(src);
   try {
     let png = src;
-    if (src.type !== 'image/png') {
-      const img = new Image(); img.src = url; await img.decode();
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth || m?.w || 512; c.height = img.naturalHeight || m?.h || 512;
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-      png = await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Could not draw the image'))), 'image/png'));
-    }
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    if (src.type !== 'image/png') { const img = new Image(); img.src = url; png = await pngOf(img, 1, m?.w, m?.h); }
+    await copyPng(png);
   } finally { if (url !== m?.url) URL.revokeObjectURL(url); }
 }
 

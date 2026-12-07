@@ -5,7 +5,7 @@ import { parser as base, Strikethrough, Table, TaskList } from '@lezer/markdown'
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../../api';
 import { copyCode } from '../../ui/copy';
-import { imageTarget, imageUrl, type ImgBase } from '../../ui/images';
+import { imageSource, imageTarget, imageUrl, type ImgBase } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
 import { isMermaid, ownIds, svgUrl, useMermaid } from '../../ui/mermaid';
 import { FileIcon } from '../../ui/FileIcon';
@@ -293,7 +293,7 @@ function MdImage({ src, alt }: { src: string; alt: string }) {
   if (url === false) return clink(0, src, alt || src);
   return (
     <span className="m-pic">
-      {url && <img className="m-img md-img" src={url} alt={alt} data-zoom onClick={ev => { ev.stopPropagation(); openLightbox(url); }} onError={() => setUrl(false)} />}
+      {url && <img className="m-img md-img" src={url} alt={alt} data-zoom onClick={ev => { ev.stopPropagation(); openLightbox(url, imageSource(src, base ?? { machine: '', dir: '' })); }} onError={() => setUrl(false)} />}
       <span className="m-pic-n">{alt || 'Image'}</span>
     </span>
   );

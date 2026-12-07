@@ -1064,6 +1064,45 @@ await test('file: images in the preview draw in place of their syntax; on the cu
   assert.equal((await ed(p)).text, text, 'the file is unchanged');
 });
 
+await test('file: a right-click on an open preview image offers Copy image and Copy path; y copies it too', async p => {
+  await openFiles(p);
+  await keys(p, '/');
+  await p.keyboard.type('SHOTS.md');
+  await p.keyboard.press('Enter');
+  await F(p).locator('.md-live img.md-img').nth(1).waitFor();
+  await p.evaluate(() => {
+    window.__clip = [];
+    navigator.clipboard.write = async items => { for (const it of items) for (const t of it.types) { const bm = await createImageBitmap(await it.getType(t)); window.__clip.push({ t, w: bm.width, h: bm.height }); } };
+  });
+  const clipped = n => p.waitForFunction(n => window.__clip.length >= n, n).then(() => p.evaluate(() => window.__clip.at(-1)));
+  const menu = p.locator('.menu.ctx-menu');
+  await F(p).locator('img.md-img').first().click();
+  await p.locator('.lightbox img').waitFor();
+  await p.locator('.lightbox img').click({ button: 'right' });
+  assert.deepEqual(await menu.locator('.mi .ml').allInnerTexts(), ['Copy image', 'Copy path']);
+  await menu.getByText('Copy image').click();
+  const png = await clipped(1);
+  assert.equal(png.t, 'image/png', 'a PNG');
+  assert.ok(png.w > 0 && png.h > 0, 'at its own size');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.lightbox').count(), 1, 'the image stays open');
+  await p.locator('.lightbox img').click({ button: 'right' });
+  await keys(p, 'p');   // a letter picks its row
+  await menu.waitFor({ state: 'detached' });
+  const reg = await p.evaluate(async () => (await import('/src/input/register.ts')).getReg().text);
+  assert.match(reg, /\/docs\/screenshot\.png$/, 'the file it was read from');
+  // the keys: y copies, shift-f10 opens the menu, esc closes it and then the image
+  await keys(p, 'y');
+  await clipped(2);
+  await keys(p, 'Shift+F10');
+  await menu.waitFor();
+  await keys(p, 'Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.lightbox').count(), 1);
+  await keys(p, 'Escape');
+  await p.waitForFunction(() => !document.querySelector('.lightbox'));
+});
+
 await test('file: a right-click on a web link in the preview offers New tab and Default browser; shift-f10 from the keys', async p => {
   await p.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }));   // no 404 from the network
   await openGuide(p);
