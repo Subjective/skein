@@ -17,7 +17,7 @@ import { canBranch, harnessName, setSubNames, subName } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
 import { openPalette } from '../../shell/overlays';
 import { clipImages, Composer, type ComposerHandle, LockedComposer } from './Composer';
-import { onText, Reader, SEL_BLOCK, selectable } from './reader';
+import { onText, Reader, trimToText, SEL_BLOCK, selectable } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
@@ -548,6 +548,16 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   /** Null when the press began outside the thread: a menu item picks on mousedown and closes, so its mouseup lands on
    *  whatever was under the menu, and that is not a click in the transcript (it would take the keys from an edit). */
   const downAt = useRef<{ x: number; y: number } | null>(null);
+  const onMouseDown = (e: React.MouseEvent) => {
+    downAt.current = { x: e.clientX, y: e.clientY };
+    const root = read.current;
+    if (!root || e.button !== 0 || e.detail < 3 || (e.target as Element).closest('.m-edit, input, textarea')) return;
+    // a triple click: the line's (or paragraph's) text from the press, not on into the next line until mouseup
+    const trim = () => requestAnimationFrame(() => trimToText(root));
+    const up = () => { removeEventListener('mousemove', trim, true); removeEventListener('mouseup', up, true); };
+    trim();
+    addEventListener('mousemove', trim, true); addEventListener('mouseup', up, true);
+  };
   const onMouseUp = (e: React.MouseEvent) => {
     const root = read.current, down = downAt.current; downAt.current = null;
     if (!root || !down || e.button !== 0) return;
@@ -639,7 +649,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const anchorText = th.side && th.parent?.at ? (log(th.parent.id).events.find(e => e.id === th.parent!.at) as { text?: string } | undefined)?.text : undefined;
   return (
     <div className={cx('chat', (th.side || t.kind === 'sub') && 'side')} onFocus={onFocusIn}>
-      <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={e => { downAt.current = { x: e.clientX, y: e.clientY }; }} onMouseUp={onMouseUp} onClick={onLinkClick} onContextMenu={onLinkMenu}>
+      <div className="thread" ref={scroller} onScroll={onScroll} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onClick={onLinkClick} onContextMenu={onLinkMenu}>
         <div className="col" data-read ref={read}>
           {th.side && parent && (
             <button type="button" className="sc-anchor" title="Open the thread at this message" onClick={() => A.openThread(parent.id)}>
