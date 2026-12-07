@@ -107,7 +107,7 @@ export class Watcher {
 
   private startRemote(m: Machine) {
     const r = this.remote.get(m.id); if (!r) return;
-    const p = spawn(sshBin(), [...sshBase(m, { batch: true }), 'sh -s'], { windowsHide: true, env: sshEnv(m), stdio: ['pipe', 'pipe', 'ignore'] });
+    const p = spawn(sshBin(), [...sshBase(m), 'sh -s'], { windowsHide: true, env: sshEnv(m), stdio: ['pipe', 'pipe', 'ignore'] });
     r.p = p;
     p.on('error', () => {});
     p.stdin?.on('error', () => {});
