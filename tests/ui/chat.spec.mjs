@@ -870,7 +870,7 @@ await test('/subagents lists them; picking opens the popup', async p => {
   await p.locator('.peek.focus .tb .th').waitFor();
 });
 
-await test('side chat: no footer; Add to Chat quotes into the thread, Add to Side Chat into this side chat', async p => {
+await test('side chat: no footer; Add to Side Chat first and on mod-l, Add to Chat second and on mod-shift-s', async p => {
   await openChat(p, 'Fix session-restore race');
   await p.locator('.pane.focus .keep.on .sc-link', { hasText: 'Why not a mutex here?' }).click();
   const pop = p.locator('.peek.focus');
@@ -880,21 +880,31 @@ await test('side chat: no footer; Add to Chat quotes into the thread, Add to Sid
   assert.equal(await mode(p), 'INSERT');
   assert.equal(await pop.locator('.under').count(), 0, 'no footer');
   const sides = () => p.evaluate(() => window.__skein.S.threads.filter(t => t.side).length), before = await sides();
-  // Add to Chat: the parent thread's composer
+  // the bar lists this side chat first, each with its swapped key
   await dragIn(p, pop);
+  const btns = p.locator('.seltb .btn');
+  assert.deepEqual(await btns.allInnerTexts(), ['Add to Side Chat', 'Add to Chat']);
+  assert.match(await btns.nth(0).getAttribute('title'), /L$/i, 'Add to Side Chat on mod-l');
+  assert.match(await btns.nth(1).getAttribute('title'), /S$/i, 'Add to Chat on mod-shift-s');
+  // Add to Chat: the parent thread's composer
   await p.locator('.seltb').getByRole('button', { name: 'Add to Chat' }).click();
   await settle(p);
   const main = p.locator('.pane .compw .cm-content').first();
   assert.ok((await main.inputValue()).includes('A mutex'), 'quote is in the thread composer');
   assert.equal(await p.locator('.pane .compw .cm-content .tok').count(), 1, 'drawn as a chip');
-  // Add to Side Chat, by its key: this side chat's composer, no new side chat
+  // Add to Side Chat, by mod-l: this side chat's composer, no new side chat
   await p.locator('.sc-link', { hasText: 'Why not a mutex here?' }).first().click();
   const pop2 = p.locator('.peek.focus');
   await pop2.locator('.sc-anchor').waitFor();
   await dragIn(p, pop2);
-  await p.keyboard.press(`${mod}+Shift+s`);
+  await p.keyboard.press(`${mod}+l`);
   await settle(p);
   assert.equal(await pop2.locator('.compw .cm-content .tok').count(), 1, 'the quote is in this side chat');
+  // and mod-shift-s: the parent thread's composer
+  await dragIn(p, pop2);
+  await p.keyboard.press(`${mod}+Shift+s`);
+  await settle(p);
+  assert.equal(await p.locator('.pane .compw .cm-content .tok').count(), 2, 'a second chip in the thread composer');
   assert.equal(await p.locator('.menu').count(), 0, 'no side chat chooser');
   assert.equal(await sides(), before, 'no new side chat');
 });

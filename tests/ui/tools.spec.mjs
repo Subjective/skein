@@ -738,11 +738,10 @@ await test('file: editing in the preview stays rendered; the cursor\'s line show
   assert.equal(await F(p).locator('.md-strong').first().innerText(), 'CodeMirror editor');
   assert.ok(!(await line('Ship the')).includes('**'), 'bold marks hidden');
   assert.ok(!(await line('Ship the')).includes('](GUIDE.md)'), 'a link shows its text only');
-  // a table draws as a table (alignment kept), until the cursor is in it
-  const tbl = F(p).locator('.md-tbl table');
-  assert.deepEqual(await tbl.locator('th').allInnerTexts(), ['Suite', 'Tests']);
-  assert.equal(await tbl.locator('td', { hasText: '239' }).evaluate(e => e.style.textAlign), 'right');
-  assert.equal(await F(p).locator('.cm-line.md-table').count(), 0);
+  // a table draws as a table (alignment kept), its cells the file's text
+  const tbl = F(p).locator('.cm-line.md-tr');
+  assert.deepEqual(await F(p).locator('.md-thead .md-td').allInnerTexts(), ['Suite', 'Tests']);
+  assert.equal(await tbl.locator('.md-td', { hasText: '239' }).evaluate(e => getComputedStyle(e).textAlign), 'right');
   // a blank line is a paragraph's gap, not a whole line
   assert.ok(await F(p).locator('.cm-line.md-blank').first().evaluate(e => e.getBoundingClientRect().height) < 12);
   // the cursor's line shows its marks, still styled; another line's stay hidden
@@ -763,16 +762,13 @@ await test('file: editing in the preview stays rendered; the cursor\'s line show
   assert.equal(await line('Now'), 'Now bold and slanted');
   assert.equal(await F(p).locator('.md-strong', { hasText: 'bold' }).count(), 1);
   assert.ok((await ed(p)).text.includes('\nNow **bold** and *slanted*'));
-  // a click on a cell puts the cursor there, typing (INSERT), and shows the table's source; leaving it draws the table again
-  await tbl.locator('td', { hasText: 'UI' }).click();
+  // a click on a cell puts the cursor there, typing (INSERT); the table stays drawn
+  await tbl.locator('.md-td').getByText('UI', { exact: true }).click();
   assert.equal(await mode(p), 'INSERT');
-  await F(p).locator('.cm-line.md-table').first().waitFor();
-  assert.equal(await F(p).locator('.cm-line.md-table').count(), 4);
-  assert.ok((await line('Suite')).includes('|'));
+  assert.ok(!(await line('Suite')).includes('|'), 'no pipes');
   assert.equal((await ed(p)).line, 18, 'on the UI row');
-  assert.equal((await ed(p)).text.split('\n')[17].slice((await ed(p)).col, (await ed(p)).col + 2), 'UI');
+  assert.match((await ed(p)).text.split('\n')[17].slice((await ed(p)).col - 2, (await ed(p)).col + 2), /UI/);
   await keys(p, 'Escape j j');
-  await F(p).locator('.md-tbl').waitFor();
   // V-LINE shades the text column, not the margin left of it
   await keys(p, 'g g V');
   const box = await F(p).locator('.cm-line.vsel').first().evaluate(e => { const s = getComputedStyle(e); return [s.backgroundClip, s.backgroundColor]; });
@@ -877,14 +873,14 @@ await test('file: a click anywhere in the preview puts the cursor on that line, 
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
   await F(p).locator('.md-live').waitFor();
-  await F(p).locator('.md-tbl').waitFor();
+  await F(p).locator('.md-tr').first().waitFor();
   // the lines after the table, in order: the file's lines from the one after it to the end
   const first = (await ed(p)).text.split('\n').indexOf('| UI    |   263 |') + 2;
-  const n = await F(p).locator('.cm-content > .md-tblw ~ .cm-line').count();
+  const n = await F(p).locator('.cm-content > .md-tlast ~ .cm-line').count();
   for (let i = 0; i < n; i++) {
     for (const at of ['middle', 'bottom']) {
       await keys(p, 'Escape g g');
-      const l = F(p).locator('.cm-content > .md-tblw ~ .cm-line').nth(i);
+      const l = F(p).locator('.cm-content > .md-tlast ~ .cm-line').nth(i);
       await l.scrollIntoViewIfNeeded();
       const box = await l.boundingBox();
       await p.mouse.click(box.x + 80, at === 'middle' ? box.y + box.height / 2 : box.y + box.height - 1.5);
@@ -904,22 +900,116 @@ await test('file: a click anywhere in the preview puts the cursor on that line, 
   assert.equal(await mode(p), 'INSERT');
 });
 
-await test('file: j and k in the preview move a line at a time through tables, code blocks and blank lines', async p => {
+await test('file: j and k in the preview move a line at a time through tables (a row at a time), code blocks and blank lines', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'PLAN.md');
   await F(p).locator('.md-live').waitFor();
   await keys(p, 'g g');
-  const n = (await ed(p)).text.split('\n').length;
+  const n = (await ed(p)).text.split('\n').length, delim = (await ed(p)).text.split('\n').indexOf('|-------|------:|') + 1;
+  const all = Array.from({ length: n }, (_, i) => i + 1).filter(l => l !== delim);
   const down = [(await ed(p)).line];
-  for (let i = 1; i < n; i++) { await p.keyboard.press('j'); down.push((await ed(p)).line); }
-  assert.deepEqual(down, Array.from({ length: n }, (_, i) => i + 1), 'every line, the table\'s and the fences\' too');
+  for (let i = 1; i < all.length; i++) { await p.keyboard.press('j'); down.push((await ed(p)).line); }
+  assert.deepEqual(down, all, 'every line, the table\'s rows (not its |---| row) and the fences\' too');
   const up = [];
-  for (let i = 1; i < n; i++) { await p.keyboard.press('k'); up.push((await ed(p)).line); }
-  assert.deepEqual(up, Array.from({ length: n - 1 }, (_, i) => n - 1 - i));
-  // a count moves that many lines; in the table, its source shows
+  for (let i = 1; i < all.length; i++) { await p.keyboard.press('k'); up.push((await ed(p)).line); }
+  assert.deepEqual(up, all.slice(0, -1).reverse());
+  // a count moves that many lines
   await keys(p, '1 4 j');
   assert.equal((await ed(p)).line, 15);
-  await F(p).locator('.cm-line.md-table').first().waitFor();
+});
+
+/** The table in docs/TABLES.md: its rows' text. */
+const tblRows = async p => (await ed(p)).text.split('\n').filter(l => l.startsWith('|'));
+/** The cursor's row (1-based, the |---| row counted) and the cell text it is in. */
+const inCell = async p => {
+  const e = await ed(p), ln = e.text.split('\n')[e.line - 1];
+  const a = ln.lastIndexOf('|', e.col - 1), b = ln.indexOf('|', e.col);
+  return ln.slice(a + 1, b < 0 ? undefined : b).trim();
+};
+
+await test('file: a table in the preview stays drawn while edited; Vim moves through its cells and rows', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'TABLES.md');
+  await F(p).locator('.md-tr').first().waitFor();
+  const before = (await ed(p)).text;
+  // drawn as a grid: each row a line of cells, the columns lined up, no pipes or |---| row on screen
+  assert.deepEqual(await F(p).locator('.md-thead .md-td').allInnerTexts(), ['Harness', 'Transport', 'Subagents', 'Notes']);
+  const xs = await F(p).locator('.md-tr').evaluateAll(rs => rs.map(r => [...r.querySelectorAll('.md-td')].map(c => Math.round(c.getBoundingClientRect().left))));
+  assert.ok(xs.every(r => JSON.stringify(r) === JSON.stringify(xs[0])), `columns line up: ${JSON.stringify(xs)}`);
+  assert.equal(await F(p).locator('.cm-line.md-tdelim').evaluate(e => e.getBoundingClientRect().height), 0);
+  assert.ok(!(await F(p).locator('.md-live .cm-content').innerText()).includes('|'));
+  // j into the table: its first cell; w and l cross into the next cell, never resting on a pipe
+  await keys(p, 'g g j j j j');
+  assert.equal(await inCell(p), 'Harness');
+  await keys(p, 'j');
+  assert.equal(await inCell(p), 'Claude Code', 'j skips the |---| row');
+  await keys(p, 'w w');
+  assert.equal(await inCell(p), 'SDK');
+  await keys(p, 'l l l');
+  assert.equal(await inCell(p), '**yes**');
+  // j / k keep the column; b goes back into the cell before, at its last word
+  await keys(p, 'j');
+  assert.equal(await inCell(p), 'v2');
+  await keys(p, 'b');
+  assert.equal(await inCell(p), 'app-server');
+  await keys(p, 'k');
+  assert.equal(await inCell(p), 'SDK');
+  await keys(p, '$');
+  assert.equal(await inCell(p), 'sessions in `~/.claude`');
+  // the cursor's cell shows its marks; the row's other cells stay drawn
+  assert.ok((await F(p).locator('.md-tr', { hasText: 'Claude Code' }).innerText()).includes('`~/.claude`'));
+  assert.ok(!(await F(p).locator('.md-tr', { hasText: 'Claude Code' }).innerText()).includes('**'));
+  // k from the header row leaves the table
+  await keys(p, 'k k');
+  assert.equal((await ed(p)).line, 4);
+  assert.equal((await ed(p)).text, before, 'moving changed nothing');
+});
+
+await test('file: in a preview table, tab and enter move between cells and add rows; o adds one; the menu edits rows and columns', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'TABLES.md');
+  await F(p).locator('.md-tr').first().waitFor();
+  // tab selects the next cell's text, so typing replaces it; past the last cell it wraps to the next row
+  await F(p).locator('.md-td', { hasText: 'Codex' }).click();
+  assert.equal(await mode(p), 'INSERT');
+  await keys(p, 'Tab');
+  assert.equal((await ed(p)).sel, 'app-server');
+  await p.keyboard.type('stdio');
+  await keys(p, 'Tab Tab Tab');
+  assert.equal((await ed(p)).sel, 'Antigravity', 'the empty cell, then the next row');
+  await keys(p, 'Shift+Tab');
+  assert.equal(await inCell(p), '', 'back in the empty cell');
+  await p.keyboard.type('none');
+  // enter: the same column, a row down; past the last row, a new row
+  await keys(p, 'Enter');
+  assert.equal(await inCell(p), '*preview*');
+  await keys(p, 'Enter');
+  await p.keyboard.type('new');
+  assert.deepEqual((await tblRows(p)).slice(3), ['| Codex | stdio | v2 | none|', '| Antigravity | ACP | yes | *preview* |', '|   |   |   | new  |']);
+  // o in NORMAL: a row below, typing in its first cell
+  await keys(p, 'Escape k o');
+  assert.equal(await mode(p), 'INSERT');
+  await p.keyboard.type('Forge');
+  assert.equal((await tblRows(p))[5], '| Forge  |   |   |   |');
+  await keys(p, 'Escape');
+  // the menu (shift-f10): a column right of the cursor's, then that row and column deleted
+  await F(p).locator('.md-td', { hasText: 'stdio' }).click();
+  await keys(p, 'Escape Shift+F10');
+  await menu(p).locator('.mi', { hasText: 'Insert column right' }).click();
+  assert.equal(await mode(p), 'INSERT');
+  await p.keyboard.type('x');
+  assert.deepEqual((await tblRows(p)).slice(0, 2), ['| Harness | Transport |   | Subagents | Notes |', '|:--------|:---------:| --- |----------:|-------|']);
+  assert.equal((await tblRows(p))[3], '| Codex | stdio | x  | v2 | none|');
+  await keys(p, 'Escape Shift+F10');
+  await menu(p).locator('.mi', { hasText: 'Delete column' }).click();
+  assert.equal((await tblRows(p))[0], '| Harness | Transport | Subagents | Notes |');
+  await keys(p, 'Shift+F10');
+  await menu(p).locator('.mi', { hasText: 'Delete row' }).click();
+  assert.ok(!(await tblRows(p)).some(r => r.includes('Codex')));
+  assert.equal(await F(p).locator('.md-tr').count(), 5);
+  // the header row can't be deleted
+  await keys(p, 'g g j j j j Shift+F10');
+  assert.equal(await menu(p).locator('.mi', { hasText: 'Delete row' }).getAttribute('aria-disabled'), 'true');
 });
 
 // docs/GUIDE.md links, in order: the readme, its build steps, the types, the theme, the sessions folder, later on,

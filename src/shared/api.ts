@@ -171,6 +171,9 @@ export interface SkeinApi {
     /** Put a file on the system clipboard as a file, so it pastes into Finder, File Explorer or a chat app. A remote
      *  one is fetched into a temp folder on this computer first (the last copy's folder is cleared). */
     copyFile(machine: string, path: string): Promise<void>;
+    /** The address an HTML file's Preview loads (core/pages.ts): `rel` in `root` on `machine`, shown as `text` (the
+     *  file view's text, unsaved edits included), its relative assets served from beside it. */
+    page(machine: string, root: string, rel: string, text: string): Promise<string>;
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
@@ -305,7 +308,7 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile'],
+  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile', 'page'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'mcp', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],

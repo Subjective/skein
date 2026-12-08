@@ -1,6 +1,6 @@
 // Electron shell: one window, our own menu (so no default accelerator swallows a Vim key, G3), IPC wiring.
 // Everything else lives in src/core and is reached through services.ts.
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, Notification, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, Notification, protocol, session, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,6 +12,7 @@ import { setSink } from '../core/events';
 import { log } from '../core/log';
 import { Store } from '../core/store';
 import { createHarnesses } from '../core/harness';
+import { PAGE_SCHEME, pageHeaders } from '../core/pages';
 import { buildMenu } from './menu';
 import { createServices } from './services';
 
@@ -24,6 +25,11 @@ const send = (e: SkeinEvent) => { if (win && !win.isDestroyed()) win.webContents
 let keptKeys = new Set<string>();
 const BROWSER_PARTITION = 'persist:skein-browser';
 const webUrl = (u: string) => /^https?:\/\//i.test(u);
+// HTML previews (core/pages.ts): their own scheme, served from the file's machine, in a session of their own
+const PAGE_PARTITION = 'skein-page';
+const pageUrl = (u: string) => u.startsWith(PAGE_SCHEME + '://');
+const pageHost = (u: string) => { try { return new URL(u).host; } catch { return ''; } };
+protocol.registerSchemesAsPrivileged([{ scheme: PAGE_SCHEME, privileges: { standard: true, secure: true } }]);
 
 const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => new Promise<void>((ok, no) =>
   execFile(cmd, args, { env, timeout: 15000, windowsHide: true }, (e, _o, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok())));
@@ -40,7 +46,7 @@ const askFirst = (quit: boolean) => {
 };
 
 const harnesses = createHarnesses();
-const { api, dispose } = createServices(store, {
+const { api, pages, dispose } = createServices(store, {
   version: app.getVersion(),
   home: homedir(),
   openExternal: url => shell.openExternal(url),
@@ -101,13 +107,16 @@ function createWindow() {
     }, 1500));
   }
   win.webContents.setWindowOpenHandler(({ url }) => { void shell.openExternal(url); return { action: 'deny' }; });
-  // A Browser tab's page is an ordinary web page: no preload, no Node, sandboxed, in its own session, http(s) only
+  // A Browser tab's page is an ordinary web page: no preload, no Node, sandboxed, in its own session, http(s) only.
+  // An HTML preview is the same, in the previews' session, on its own scheme.
   win.webContents.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload;
     Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false });
-    params.partition = BROWSER_PARTITION;
+    const page = pageUrl(params.src || '');
+    const want = page ? PAGE_PARTITION : BROWSER_PARTITION;
     delete params.preload;
-    if (!webUrl(params.src || '')) e.preventDefault();
+    // the session is the renderer's partition attribute: a page outside the one its address belongs to is refused
+    if (params.partition !== want || (!page && !webUrl(params.src || ''))) e.preventDefault();
   });
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadFile(join(__dirname, '../renderer/index.html'));
@@ -124,8 +133,12 @@ ipcMain.on('shell.theme', (_e, dark: boolean) => {
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   wc.setWindowOpenHandler(({ url }) => { if (webUrl(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  wc.on('will-navigate', (e, url) => { if (!webUrl(url)) e.preventDefault(); });
-  wc.on('will-redirect', (e, url) => { if (!webUrl(url)) e.preventDefault(); });
+  // a preview stays on its project's pages (its first address names the project); a web link from it opens in the
+  // system browser
+  const preview = wc.session === session.fromPartition(PAGE_PARTITION);
+  const stay = (url: string) => (preview ? pageUrl(url) && (!wc.getURL() || pageHost(url) === pageHost(wc.getURL())) : webUrl(url));
+  wc.on('will-navigate', (e, url) => { if (stay(url)) return; e.preventDefault(); if (preview && webUrl(url)) void shell.openExternal(url); });
+  wc.on('will-redirect', (e, url) => { if (!stay(url)) e.preventDefault(); });
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const key = { key: input.key, code: input.code, ctrlKey: input.control, altKey: input.alt, shiftKey: input.shift, metaKey: input.meta, isComposing: input.isComposing };
@@ -143,6 +156,12 @@ if (process.platform === 'win32') app.commandLine.appendSwitch('disable-prefer-c
 app.whenReady().then(() => {
   // pages in Browser tabs ask for nothing: no camera, notifications, geolocation...
   session.fromPartition(BROWSER_PARTITION).setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'fullscreen'));
+  // HTML previews: the project's files by their own type, loads the page may make (core/pages.ts), no permissions
+  const ps = session.fromPartition(PAGE_PARTITION);
+  ps.protocol.handle(PAGE_SCHEME, async req => { const r = await pages.serve(req.url); return new Response(r.body as ConstructorParameters<typeof Response>[0], { status: r.status, headers: pageHeaders(r) }); });
+  ps.webRequest.onBeforeRequest({ urls: [`${PAGE_SCHEME}://*/*`] }, (d, cb) => cb({ cancel: !pages.allowed(d.url, d.resourceType) }));
+  ps.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  ps.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(buildMenu(cmd => send({ type: 'menu', command: cmd })));
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

@@ -42,7 +42,7 @@ export const skeinTheme = EditorView.theme({
   '&.md-live': { font: '14px/1.650 var(--sans)' },
   '&.md-live .cm-content': { maxWidth: '760px', padding: '14px 0 32px' },
   '&.md-live .cm-line': { padding: '0 22px' },
-  '&.md-live .cm-activeLine:not(.md-fence):not(.md-table)': { backgroundColor: 'transparent' },
+  '&.md-live .cm-activeLine:not(.md-fence)': { backgroundColor: 'transparent' },
   '.md-h': { fontWeight: '600' },
   // spacing as the reader had it: a heading's gap above it, a blank line a paragraph's gap (.6em), not a line's
   // the heading scale of a chat reply (--prose-h*)
@@ -68,11 +68,10 @@ export const skeinTheme = EditorView.theme({
   // a composer's quote line (inlinePreview): the bar at the text's edge, as in a sent message
   '&.md-inline .md-quote': { marginLeft: '2px' },
   '.md-rule': { display: 'inline-block', width: '100%', borderTop: '1px solid var(--line)', verticalAlign: 'middle' },
-  // code, and a table's source while the cursor is in it: a chat reply's code block (.cblk), its box on the text's
-  // left edge and the code inset in it
-  '.md-fence, .md-table': { font: 'var(--mono-w) 12px/1.6 var(--mono)', backgroundColor: 'var(--bg-2) !important', margin: '0 22px', padding: '0 12px !important' },
-  '.md-fence.md-first, .md-table.md-first': { borderTopLeftRadius: '10px', borderTopRightRadius: '10px', paddingTop: '10px !important' },
-  '.md-fence.md-last, .md-table.md-last': { borderBottomLeftRadius: '10px', borderBottomRightRadius: '10px', paddingBottom: '10px !important' },
+  // code: a chat reply's code block (.cblk), its box on the text's left edge and the code inset in it
+  '.md-fence': { font: 'var(--mono-w) 12px/1.6 var(--mono)', backgroundColor: 'var(--bg-2) !important', margin: '0 22px', padding: '0 12px !important' },
+  '.md-fence.md-first': { borderTopLeftRadius: '10px', borderTopRightRadius: '10px', paddingTop: '10px !important' },
+  '.md-fence.md-last': { borderBottomLeftRadius: '10px', borderBottomRightRadius: '10px', paddingBottom: '10px !important' },
   // the opening fence as the block's header: the language and Copy code; with no language, the button over the code
   '.md-fence.md-fhead': { paddingTop: '0 !important', paddingRight: '4px !important', height: '32px', font: '12px/32px var(--sans)', color: 'var(--fg-3)', userSelect: 'none' },
   '.md-cb-head': { display: 'inline-flex', alignItems: 'center', width: '100%', height: '32px', verticalAlign: 'top' },
@@ -83,14 +82,23 @@ export const skeinTheme = EditorView.theme({
   '.md-fhead.bare:hover .ib, .md-fhead.bare:has(+ .md-fence:hover) .ib, .md-fhead .ib:focus-visible': { opacity: '1' },
   // the closing fence: only the block's bottom edge
   '.md-fence.md-fend': { height: '10px', lineHeight: '0', paddingBottom: '0 !important' },
-  // a table, drawn: a grid of hairlines in a rounded box, as in a chat reply (Cursor)
-  '.md-tblw': { padding: '2px 22px 6px' },
-  '.md-tbl': { border: '1px solid var(--line)', borderRadius: '8px', overflowX: 'auto', cursor: 'text' },
-  '.md-tbl table': { borderCollapse: 'collapse', font: '13.5px/1.5 var(--sans)', minWidth: '100%' },
-  '.md-tbl th, .md-tbl td': { padding: '8px 12px', borderBottom: '1px solid var(--line)', textAlign: 'left', verticalAlign: 'top' },
-  '.md-tbl th': { fontWeight: '600', whiteSpace: 'nowrap' },
-  '.md-tbl tbody tr:last-child td': { borderBottom: '0' },
-  '.md-tbl td + td, .md-tbl th + th': { borderLeft: '1px solid var(--line)' },
+  // a table (mdtable.ts): each row a line of cells, the hairline grid and rounded box of a chat reply's table (Cursor);
+  // the cells are the file's text, each column as wide as its widest cell (a <style> the editor measures)
+  '&.md-live .cm-line.md-tr': { display: 'flex', width: 'fit-content', maxWidth: 'calc(100% - 44px)', margin: '0 22px', padding: '0', font: '13.5px/1.5 var(--sans)' },
+  // the space around the table is the rows' padding, not a margin: CodeMirror measures a line's box, and a margin
+  // it does not see puts every click below the table that far off
+  '&.md-live .cm-line.md-tr.md-thead': { paddingTop: '2px' },
+  '&.md-live .cm-line.md-tr.md-tlast': { paddingBottom: '6px' },
+  '.md-td': { flex: '0 1 auto', boxSizing: 'border-box', minWidth: '48px', maxWidth: '28em', padding: '8px 12px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', textAlign: 'left' },
+  '.md-td.md-c0': { borderLeft: '1px solid var(--line)' },
+  '.md-thead .md-td': { borderTop: '1px solid var(--line)', fontWeight: '600' },
+  '.md-thead .md-td, .md-thead .md-td *': { color: 'var(--fg)' },
+  '.md-thead .md-td.md-c0': { borderTopLeftRadius: '8px' },
+  '.md-thead .md-td.md-cl': { borderTopRightRadius: '8px' },
+  '.md-tlast .md-td.md-c0': { borderBottomLeftRadius: '8px' },
+  '.md-tlast .md-td.md-cl': { borderBottomRightRadius: '8px' },
+  // the |---| row: no height, as a chat reply has none
+  '&.md-live .cm-line.md-tdelim': { height: '0', lineHeight: '0', fontSize: '0', padding: '0', overflow: 'hidden' },
   // a Mermaid diagram (markdown.ts Diagram): drawn in a code block's box, as a chat reply draws it; under its source
   // while the cursor is in it
   '.md-mmdw': { padding: '2px 22px 6px' },
@@ -107,7 +115,7 @@ export const skeinTheme = EditorView.theme({
   '&.md-live .cm-line.vsel, &.md-live.has-sel .cm-line.vsel': { backgroundColor: 'transparent', backgroundImage: 'linear-gradient(var(--sel), var(--sel))', backgroundClip: 'content-box' },
   '.md-sel': { backgroundColor: 'var(--sel)' },
   '&.vline .md-sel': { backgroundColor: 'transparent' },   // V-LINE paints the whole rows (vsel)
-  '&.md-live .cm-line.vsel.md-fence, &.md-live .cm-line.vsel.md-table': { backgroundImage: 'linear-gradient(var(--sel), var(--sel)), linear-gradient(var(--code), var(--code))', backgroundClip: 'content-box, border-box' },
+  '&.md-live .cm-line.vsel.md-fence': { backgroundImage: 'linear-gradient(var(--sel), var(--sel)), linear-gradient(var(--code), var(--code))', backgroundClip: 'content-box, border-box' },
   '.hit': { background: 'var(--hit)', borderRadius: '2px' },
   '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--active)', outline: 'none' },
   // Vim's own prompt, if a key reaches it (a count before :): Skein's popup surface, not a browser-default bar
