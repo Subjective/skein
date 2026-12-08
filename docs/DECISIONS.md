@@ -12,7 +12,7 @@ The code map and the decisions behind it. Keyboard rules are in [VIM-MODEL.md](V
 | `src/core/` | Node-only, no Electron: `store` (node:sqlite metadata), `machines` (local + SSH probe), `exec` (local spawn / system ssh with ControlMaster), `pty` (node-pty), `discover` (sessions the harnesses list), `threads`, `files`, `git`, `images` (inbox), `forward` (ssh port forwards for Browser tabs), `chat` (the seam for the chat drivers) |
 | `src/renderer/src/input/` | The input layer: `keys` (one key name form), `platform` (per-OS keys, `kb()`), `keymap` (commands, default bindings, vimrc), `dispatcher` (the single keydown handler), `vimtext` (the Vim engine for fields), `surfaces` (who owns the keyboard), `readerkeys` (counts and search matching every reader shares, pure), `register` (the one unnamed register, clipboard fallback) |
 | `src/renderer/src/state/` | `store` (one mutable state + version), `layout` (pane tree, pure), `actions` (what commands do) |
-| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads; `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
+| `src/renderer/src/ui/` | The component library: `primitives` (Icon, IconButton, Button, Chip, Seg, Dot, Spinner, Kbd, Switch), `Menu` (every list; its search field runs `vimtext` in NORMAL), `Dialog`, `VimField` (the small editable fields: menu search, dialogs), `editor/` (the code editor: `CodeEditor` is CodeMirror 6 + `@replit/codemirror-vim` + Lezer grammars from `@codemirror/language-data`, styled only from tokens in `theme`; `vim` ties CodeMirror's Vim to the app's register, clipboard and status-bar mode; `route` decides Skein's NORMAL keys vs Vim's, see VIM-MODEL rule 23; `markdown` is a Markdown file's live preview, the same editor with the Markdown drawn as it reads (`mdtable`: its tables, edited as tables); `CodeField` is the same editor as a field, for every composer and the edit box: it grows with its text, enter sends, esc / k / j leave it, quotes are chips), `search` (the `/` `?` prompt and `n` / `N` for every reader), `motion` (animation tokens), `icons` |
 | `src/renderer/src/shell/` | App frame: Sidebar, Workspace (panes, tabs, popups), StatusBar, Launcher (new tab), overlays (palette, : line, settings, keyboard sheet), commands |
 | `src/renderer/src/views/` | `terminal/` (xterm.js with WebGL and image addons, scrollback reader, image paste, Claude handoff), `chat/`, `tools/` |
 | `build/`, `resources/icon.png` | The app icon (the drawn knot). electron-builder reads `build/icon.png` (macOS) and `build/icon.ico` (Windows); the window uses `resources/icon.png` on Windows and Linux. `build/icon-source/` holds the SVG sources: the full icon and the one-color knot, large and small (16 to 32px), as layers for Icon Composer. |
@@ -49,8 +49,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   loads the library on the first diagram, draws in the theme's tokens (redrawn when the theme changes) and keeps each
   drawing for the session. In a reply the diagram sits in a code block's box with Show code and Copy code; to the
   reader it is a row (`enter` opens it large, `g p` shows its code and back, `y` copies it). A fence still streaming,
-  or one that can't be drawn, is code (the latter with the parser's reason). In the Preview it replaces its fence as
-  a table does; with the cursor in it the source shows and the diagram draws live under it.
+  or one that can't be drawn, is code (the latter with the parser's reason). In the Preview it replaces its fence;
+  with the cursor in it the source shows and the diagram draws live under it.
+- A table in the Preview stays a table while it is edited, Obsidian style (owner, 2026-12-07; `editor/mdtable`). Its
+  cells are the file's own text with the pipes, padding and `|---|` row hidden, so Vim works on a cell's text and the
+  file is never reformatted. The cursor never rests on hidden text (h l w b cross into the next cell), `j` / `k` keep
+  the column, typing `tab` / `enter` go to the next cell / row (adding one past the end), `o` / `O` add a row, and the
+  editor's menu inserts and deletes rows and columns. The raw table is the Source view's.
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.
@@ -84,11 +89,30 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   system browser. The renderer's CSP is unchanged (a webview is not a frame to it); dev:web adds `frame-src`
   for its `<iframe>` stand-in. Moving the tab to another pane re-creates the page (a webview reloads when it is
   re-parented); switching tabs only hides it.
+- **Hidden tabs stay mounted but hold still** (2026-12-07): a terminal keeps its host and a chat its scroll, but a
+  tab that isn't showing is not drawn again on state or chat changes (`Keep` in `shell/Workspace.tsx`, `Shown` in
+  `state/store.ts`). It catches up when it shows. Typing in one chat costs the same with 1 or 25 tabs open.
 - **Browser keys** follow a terminal (VIM-MODEL rule 11): `i` / `gi` / a click give the page the keys (TERMINAL),
   `esc` takes them back. Keys pressed in a page never reach the window, so the renderer sends main the list it
   keeps (esc, the leader, the terminal's global keys, mod-l) and main's `before-input-event` hands those back
   as `browser.key` events, which go through the one dispatcher. mod-l on a Browser tab edits the address
   instead of quoting a selection.
+- **HTML preview: the Browser tab's webview, on `skein-page://`** (core/pages.ts, views/tools/HtmlView.tsx). Scripts
+  run, so the page lives where Skein can't be reached: its own session (`skein-page`, no permissions), no preload,
+  sandboxed; main attaches it only with that partition. Each project gets a token, and main serves
+  `skein-page://<token>/<path>` from the file's machine (SSH too), the HTML itself being the file view's text
+  (unsaved edits). The page loads the project the way a page from disk does but can't read it: XHR is refused (the
+  scheme has no fetch), every file has its extension's type with nosniff, only pages and SVGs load into frames, and
+  paths can't leave the project. Links to the web open the system browser. dev:web serves the same from
+  scripts/dev-pages.mjs into a sandboxed iframe (`allow-scripts`, never `allow-same-origin`). Keys as a Browser tab.
+- **Excalidraw: the official editor, lazy** (views/tools/drawing.tsx, loaded with its library on the first drawing).
+  Not Vim-first (Josh, 2026-12-06): a click or `i` gives it the keys as a terminal; `esc` cancels in Excalidraw and,
+  with nothing left to cancel, returns to NORMAL. Edits go to the file's unsaved text (settled after 200 ms), so
+  save, the close prompt, SSH and Source are the file view's own; undoing back to the drawing as loaded is no edit.
+  Trimmed: no open / save-as / theme switch / welcome / AI; Export image (PNG, SVG, clipboard) stays. It follows the
+  theme, its UI uses Skein's tokens, and its dark-mode invert is set so the white page lands on `--bg`. Its fonts
+  ship in the build (scripts/excalidraw-assets.mjs); its CDN fallback is dropped from each font face, since the CSP
+  refuses it.
 - **Browser on an SSH machine**: localhost (and 127.0.0.1, ::1, 0.0.0.0) means that machine. Main forwards the
   port with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:<free port>:localhost:<port>` on a connection of its
   own (a ControlMaster would keep the forward after we let go), waits until the local port accepts, and the page
@@ -280,9 +304,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   actions. Other threads' tabs are left to ctrl-k.
 - **Side chat and subagent popups** (owner, 2026-11-27): no footer. The duration is in the turn's "Worked for" fold.
   A subagent popup's header has its task beside its type; its composer shows its model, and is locked where it takes
-  no follow-ups (Claude Code; owner, 2026-12-03, like Cursor). In a side chat the selection bar's Add to
-  Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
-  Add to Chat goes to its thread.
+  no follow-ups (Claude Code; owner, 2026-12-03, like Cursor). In a side chat the selection bar lists Add to
+  Side Chat first, on `mod-l`, quoting into this side chat, then Add to Chat, on `mod-shift-s`, quoting into the parent
+  thread (owner, 2026-12-06); a subagent's Add to Chat goes to its thread.
 - **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
   Delete (`d`). Moving makes it a thread like Fork's: it already is a fork, so it just stops being kept with its
   parent and shows the whole conversation. Deleting archives it, which hides a side chat everywhere (Undo in the

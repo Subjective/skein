@@ -8,6 +8,7 @@ import { EditorView } from '@codemirror/view';
 import type { Mode } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
 import { getReg, setReg, watchReg, yank } from '../../input/register';
+import { tableLine } from './mdtable';
 
 type CM = CodeMirror;
 type Ctl = ReturnType<typeof Vim.getRegisterController>;
@@ -112,7 +113,7 @@ function quietYanks() {
 // Vim's j/k (moveByLines) asks CodeMirror for the line one line-height down, and goes there instead when that is
 // further than the next line, to step over hidden text. In the Markdown preview that skips lines: a drawn table is
 // one block, and a blank line, a closing fence or a rule is shorter than a line. There j/k go to the next line of the
-// file, as Vim's do (a table under the cursor shows its source). Everywhere else this is Vim's own, unchanged.
+// file, as Vim's do; in a table, a row at a time in the same column (mdtable.ts tableLine). Everywhere else this is Vim's own, unchanged.
 let linesDefined = false;
 type P = { line: number; ch: number };
 type Motions = Record<string, (cm: CM, head: P, a: MotionArgs, v: LineVim) => P>;
@@ -124,7 +125,13 @@ function moveByLines(this: Motions, cm: CM, head: P, a: MotionArgs, vim: LineVim
   else vim.lastHPos = ch;
   const n = a.repeat + (a.repeatOffset || 0);
   let line = a.forward ? head.line + n : head.line - n;
-  if (!cm.cm6?.dom.classList.contains('md-live')) {
+  const live = cm.cm6?.dom.classList.contains('md-live');
+  if (live && cm.cm6) {
+    // in a table, or into one: by row, in the same column (mdtable.ts)
+    const st = cm.cm6.state, at = tableLine(st, cm.indexFromPos(head as never), a.forward ? n : -n, ch);
+    if (at != null) { const p = cm.posFromIndex(at) as P; vim.lastHSPos = cm.charCoords(p as never, 'div').left; return p; }
+  }
+  if (!live) {
     const v = cm.findPosV(head as never, a.forward ? n : -n, 'line', vim.lastHSPos) as P;
     if (a.forward ? v.line > line : v.line < line) { line = v.line; ch = v.ch; }
   }

@@ -23,6 +23,8 @@ import { Button, cx, Icon, IconButton, Seg, Spinner } from '../../ui/primitives'
 import { EditorView } from '@codemirror/view';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/editor/CodeEditor';
 import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/markdown';
+import { tableItems, tableKey } from '../../ui/editor/mdtable';
+import { menuSep } from '../../ui/Menu';
 import { drawMermaid, svgUrl } from '../../ui/mermaid';
 import { imageUrl } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
@@ -39,6 +41,8 @@ import { ProjectTree, toggleDir, useLister, type TreeState } from './ProjectTree
 import { ctxOf, join, useRepo, viewState } from './repo';
 import { nativeTarget, useSideTree, useSurface } from './surface';
 import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
+import { HtmlView } from './HtmlView';
+import { DrawView, flushDrawing, isDrawing } from './DrawView';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
 import { openInTab, openLinkMenu, webUrl } from './linkmenu';
 import { editItems, menuKey, openContextMenu, pointAt } from '../../ui/contextmenu';
@@ -69,6 +73,9 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const doc: Doc = docs.get(key) || { gen: -1 };
   const lang = langOf(path);
   const isMd = !!lang.md;
+  const isHtml = /\.html?$/i.test(path), isDraw = isDrawing(path);
+  /** Files with a Preview and a Source: Markdown (one editor, drawn as it reads), HTML (the page), Excalidraw (the drawing). */
+  const rich = isMd || isHtml || isDraw;
   const media = mediaKind(path);
   const ms = media ? mediaState(t.id, key) : null;
   const drawn = !!ms && (media !== 'svg' || ms.svg === 'preview');   // the image or PDF is on screen, not text
@@ -140,6 +147,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
 
   const ready = doc.disk != null && !doc.binary && !doc.err;
   const preview = isMd && v.md === 'preview';
+  /** An HTML page or a drawing on screen instead of the editor. */
+  const page = (isHtml || isDraw) && v.md === 'preview' && ready;
   const source = ready;
   // the preview's images: a path against the file's folder, a leading / against the project (as its links)
   const imgBase = useMemo(() => ({ machine: ctx.machine, dir: join(ctx.dir, path.includes('/') ? path.replace(/\/[^/]*$/, '') : ''), root: ctx.dir }), [ctx.machine, ctx.dir, path]);
@@ -167,9 +176,10 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const curLine = () => (source && ed.current ? lineAt(starts, ed.current.pos()) : 0);
 
   // ---------- actions ----------
-  const compare = () => { v.cmp = true; if (isMd) v.md = 'source'; update(); };
+  const compare = () => { v.cmp = true; if (rich) v.md = 'source'; update(); };
   const save = async (force = false) => {
-    if (!dirty) { dropBuf(key); toast('No changes to save'); return; }
+    flushDrawing(t.id);   // a drawing's last edit, if it has not settled yet
+    if (!isDirty(key)) { dropBuf(key); toast('No changes to save'); return; }
     if (await saveKey(key, { compare, force })) { v.cmp = false; update(); }
   };
   const revert = () => { dropBuf(key); v.cmp = false; update(); toast(<>Reverted <b>{baseName(path)}</b> to the file on disk</>, { icon: 'retry' }); };
@@ -184,7 +194,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   // the ⋯ menu (fileactions.tsx) asks this tab what it can do
   useEffect(() => registerFile(t.id, {
     dirty: () => dirty, discard: () => { dropBuf(key); v.cmp = false; update(); }, ondisk: () => ondisk, compare, canDiff: () => doc.base != null, diff: () => !!v.diff,
-    setDiff: on => { v.diff = on; if (on && isMd) v.md = 'source'; update(); },
+    setDiff: on => { v.diff = on; if (on && rich) v.md = 'source'; update(); },
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
     kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
   }));
@@ -193,7 +203,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const onEdit = (x: string) => { setBuf(key, x); update(); };
 
   // / ? n N: the shared reader search (ui/search.tsx) over the file's lines; matches are painted with `hit`
-  if (!drawn) v.reader = {
+  if (!drawn && !page) v.reader = {
     items: () => lines,
     at: () => { const i = curLine(); return { i, o: (ed.current?.pos() ?? 0) - starts[i] }; },
     go: h => { const pos = Math.min(starts[h.i] + h.o, text.length); inEditor(e => e.at(pos)); },
@@ -220,8 +230,10 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   // ---------- keys in the source: the file's own, before Vim (ui/editor/CodeEditor onKey) ----------
   const editorKey = (k: string, c: { mode: Mode; idle: boolean; held: string }) => {
     if (k === 'ctrl-s' || k === 'cmd-s') { void save(); return true; }
-    if (c.held === 'g' && k === 'p' && isMd) { v.md = preview ? 'source' : 'preview'; update(); return true; }
+    if (c.held === 'g' && k === 'p' && rich) { v.md = v.md === 'preview' ? 'source' : 'preview'; update(); return true; }
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
+    // a table's own keys: tab / enter between cells while typing, o / O add a row (ui/editor/mdtable.ts)
+    if (preview && (c.mode === 'INSERT' || c.idle) && ed.current?.view() && tableKey(ed.current.view()!, k, c.mode)) return true;
     if (c.idle && menuKey(k)) return (preview && c.mode === 'NORMAL' && linkMenuHere()) || editMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
@@ -306,7 +318,12 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     const pos = preview ? vw.posAtCoords({ x: e.clientX, y: e.clientY }) : null;
     const url = webLink(pos != null ? mdLinks(vw.state).find(x => pos >= x.from && pos <= x.to) : null);
     e.preventDefault(); e.stopPropagation();
-    if (url) openLinkMenu(url, pointAt(e), t); else openContextMenu(pointAt(e), editItems(vw));
+    if (url) openLinkMenu(url, pointAt(e), t); else openContextMenu(pointAt(e), withTable(vw, pos));
+  };
+  // in a table: its rows and columns after Cut / Copy / Paste
+  const withTable = (vw: EditorView, pos: number | null) => {
+    const tb = pos != null ? tableItems(vw, pos) : [];
+    return tb.length ? [...editItems(vw), menuSep<() => void>(), ...tb.map(x => ({ label: x.label, dis: x.dis, data: () => { x.run(); vw.focus(); } }))] : editItems(vw);
   };
   const linkMenuHere = () => {
     const l = linkHere(), url = webLink(l), r = url && ed.current?.view()?.coordsAtPos(l!.from);
@@ -315,7 +332,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   };
   const editMenuHere = () => {
     const vw = ed.current?.view(), r = vw?.coordsAtPos(vw.state.selection.main.head);
-    if (vw && r) openContextMenu(new DOMRect(r.left, r.bottom, 0, 0), editItems(vw));
+    if (vw && r) openContextMenu(new DOMRect(r.left, r.bottom, 0, 0), withTable(vw, preview ? vw.state.selection.main.head : null));
     return !!vw;
   };
   // where the link under the cursor goes, as a browser shows a hovered one
@@ -348,16 +365,16 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
           <Icon name="chev" className="sep" /><span className="crumb now"><LangBadge path={path} />&nbsp;{parts[parts.length - 1]}</span>
         </nav>
         <span className="sp" />
-        {isMd && <Seg text label="Preview or source" value={preview ? 'preview' : 'source'} onChange={x => { v.md = x; update(); }}
+        {rich && <Seg text label="Preview or source" value={v.md} onChange={x => { v.md = x; update(); }}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
         {ms && <MediaHead m={ms} kind={media!} />}
-        {(!drawn || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
+        {((!drawn && !page) || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
         <IconButton data-k="more" icon="dots" small label="More actions" onClick={e => openFileMenu(t, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
       {ondisk && <div className="disk-note kbrow" role="status"><Icon name="alert" />
         <span><b>{baseName(path)}</b> changed on disk</span><span className="sp" />
-        <Button small aria-pressed={cmp} title={cmp ? 'Back to your text' : 'Show the file on disk against your text'} onClick={() => { v.cmp = !cmp; if (v.cmp && isMd) v.md = 'source'; update(); }}>{cmp ? 'Hide comparison' : 'Compare'}</Button>
+        <Button small aria-pressed={cmp} title={cmp ? 'Back to your text' : 'Show the file on disk against your text'} onClick={() => { v.cmp = !cmp; if (v.cmp && rich) v.md = 'source'; update(); }}>{cmp ? 'Hide comparison' : 'Compare'}</Button>
         <Button small title="Use the file on disk; your changes go" onClick={revert}>Revert</Button>
         <Button small variant="primary" title="Save your version over the file on disk" onClick={() => void save(true)}>Overwrite</Button>
       </div>}
@@ -368,6 +385,9 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
             : doc.err ? <div className="r-empty"><Icon name="alert" size="xl" /><span>{doc.err}</span></div>
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>
+            : page ? (isHtml
+                ? <HtmlView tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />
+                : <DrawView key={key} tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onEdit={onEdit} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />)
             : <CodeEditor key={key} ref={ed} tabId={t.id} id={key} value={text} onChange={onEdit} path={path} marks={drows ? null : marks} diff={drows}
                 numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} images={imgBase} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onMouseSel={x => tsel.show(x)} onCursor={onCursor} />}
         </div>

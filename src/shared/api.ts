@@ -173,6 +173,9 @@ export interface SkeinApi {
     copyFile(machine: string, path: string): Promise<void>;
     /** Watch exactly these files on a machine (replaces the earlier list): a change comes as `fs.changed`. */
     watch(machine: string, paths: string[]): void;
+    /** The address an HTML file's Preview loads (core/pages.ts): `rel` in `root` on `machine`, shown as `text` (the
+     *  file view's text, unsaved edits included), its relative assets served from beside it. */
+    page(machine: string, root: string, rel: string, text: string): Promise<string>;
   };
   threads: {
     list(): Promise<ThreadMeta[]>;
@@ -309,7 +312,7 @@ export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', '
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
-  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile', 'watch'],
+  fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile', 'watch', 'page'],
   threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'info', 'mcp', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],

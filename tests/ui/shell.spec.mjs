@@ -104,6 +104,24 @@ test('splitting, zooming and closing panes keep the other tabs mounted (a chat k
   await ldr(p, 'q'); await ldr(p, 'q'); assert.equal(await panes(p), 1); assert.ok(await kept(), 'closing the others');
 });
 
+test('a hidden tab holds still while other tabs work, and catches up when it shows again', async p => {
+  await p.locator('#side').getByText('Fix session-restore race', { exact: true }).first().click();
+  const first = p.locator('.pane.focus .keep.on .chat');
+  await first.waitFor(); await settle(p);
+  const tab = await p.locator('.pane.focus .tab.on').getAttribute('data-id');
+  await p.locator('#side').getByText('Profile slow orders query', { exact: true }).first().click();
+  await p.locator('.pane.focus .keep.on .chat').waitFor();
+  const hidden = p.locator(`.pane.focus .body .keep:not(.on) .chat`);
+  const words = 'In the app the reply streams in here';
+  await p.evaluate(() => window.__skein.api.chat.send('t1', { text: 'while hidden' }));
+  await p.waitForFunction(() => window.__skein.S.threads.find(t => t.id === 't1')?.status === 'unread', null, { timeout: 8000 });
+  await settle(p, 300);
+  assert.ok(!(await hidden.innerText().catch(() => '')).includes(words), 'the hidden chat was not drawn again');
+  await p.locator(`.pane.focus .tab[data-id="${tab}"]`).click();
+  await settle(p);
+  assert.ok((await p.locator('.pane.focus .keep.on .chat').innerText()).includes(words), 'shown again, it has the reply');
+});
+
 test('Windows caption buttons: only the pane in the top right corner leaves room for them', async p => {
   await p.evaluate(() => { document.documentElement.dataset.os = 'win'; });
   await ldr(p, 'v'); await ldr(p, 's'); await settle(p);
