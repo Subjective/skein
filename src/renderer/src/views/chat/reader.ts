@@ -866,6 +866,24 @@ export function onText(x: number, y: number, beside = false): boolean {
   }
   return false;
 }
+/** A triple click's selection, as the browser makes it, takes in a line's indent and runs on to the start of the next
+ *  line or block, so the next line flashed until mouseup put the selection on the text. Trim it to its first and last
+ *  characters (not the time and actions after a reply); called before the frame is painted, on the press and on each move of a drag after it. */
+export function trimToText(root: Element) {
+  const s = getSelection(); if (!s || s.isCollapsed || !s.anchorNode || !root.contains(s.anchorNode)) return;
+  const r = s.getRangeAt(0), w = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const ns: Text[] = [];
+  if (r.commonAncestorContainer.nodeType === 3) ns.push(r.commonAncestorContainer as Text);
+  else for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (r.intersectsNode(n) && selectable(n)) ns.push(n);   // not the reply's time and actions after it
+  const lo = (n: Text) => (n === r.startContainer ? r.startOffset : 0), hi = (n: Text) => (n === r.endContainer ? r.endOffset : n.data.length);
+  let a: [Text, number] | null = null, z: [Text, number] | null = null;
+  for (const n of ns) { const i = n.data.slice(lo(n), hi(n)).search(/\S/); if (i >= 0) { a = [n, lo(n) + i]; break; } }
+  for (const n of [...ns].reverse()) { const t = n.data.slice(lo(n), hi(n)), i = t.search(/\S\s*$/); if (i >= 0) { z = [n, lo(n) + i + 1]; break; } }
+  if (!a || !z) return;
+  if (a[0] === r.startContainer && a[1] === r.startOffset && z[0] === r.endContainer && z[1] === r.endOffset) return;
+  const fwd = s.anchorNode === r.startContainer && s.anchorOffset === r.startOffset;
+  if (fwd) s.setBaseAndExtent(a[0], a[1], z[0], z[1]); else s.setBaseAndExtent(z[0], z[1], a[0], a[1]);
+}
 /** Inside a shut fold (and not on the summary that folds it): the browser still gives such text boxes, but it is
  *  not on screen. */
 function folded(n: Node): boolean {

@@ -2333,6 +2333,36 @@ await test('triple-click on blank space beside a line selects that paragraph and
   assert.equal(await p.evaluate(() => getSelection().toString()), 'PASS  sessions/lock.test.ts');
 });
 
+await test('a triple click in a reply shows the line\'s text from the press, not on into the next line until release', async p => {
+  await openChat(p, 'Fix session-restore race');
+  await openAll(p);
+  // the selection as the next frame paints it, while the third press is held and after release
+  const end = () => p.evaluate(async () => { await new Promise(r => requestAnimationFrame(r)); const s = getSelection(), r = s.getRangeAt(0); return [r.startContainer.nodeType, r.endContainer.nodeType, s.toString()]; });
+  const held = async (el, text) => {
+    await el.scrollIntoViewIfNeeded();
+    const at = await el.evaluate((e, text) => {
+      const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode()) && !n.data.includes(text));
+      const r = document.createRange(), i = n.data.indexOf(text); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect();
+      return { x: b.x + 2, y: b.y + b.height / 2 };
+    }, text);
+    await p.mouse.move(at.x, at.y);
+    for (const n of [1, 2]) { await p.mouse.down({ clickCount: n }); await p.mouse.up({ clickCount: n }); }
+    await p.mouse.down({ clickCount: 3 });
+    const during = await end();
+    await p.mouse.up({ clickCount: 3 }); await settle(p, 200);
+    const after = await end();
+    await keys(p, 'Escape'); await settle(p, 500);
+    return [during, after];
+  };
+  const para = p.locator('.pane.focus .keep.on .m-asst p').filter({ hasText: 'The restore path reads lastActive' }).first();
+  let [during, after] = await held(para, 'The restore');
+  assert.deepEqual(during, [3, 3, await para.innerText()], 'held: the paragraph\'s text, not into the block after it');
+  assert.deepEqual(after, during);
+  [during, after] = await held(p.locator('.pane.focus .keep.on pre.cx-out').filter({ hasText: 'PASS  sessions/lock.test.ts' }).first(), 'PASS  sessions/lock.test.ts');
+  assert.equal(during[2], 'PASS  sessions/lock.test.ts', 'held: the output line, no indent or line break');
+  assert.deepEqual(after, during);
+});
+
 await test('double-click on your own message: edit box with the word selected in INSERT; triple-click opens no menus', async p => {
   await openChat(p, 'Fix session-restore race');
   const word = async () => p.locator('.pane.focus .keep.on .m-user', { hasText: 'Add a regression test too' }).evaluate(el => {

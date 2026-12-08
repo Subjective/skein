@@ -237,6 +237,8 @@ export const VimField = forwardRef<VimFieldHandle, VimFieldProps>(function VimFi
       onMouseDown={e => {
         // the release decides (VIM-MODEL rule 10): a click types there, a drag or double-click is VISUAL, a triple-click V-LINE
         if (e.button === 0) addEventListener('mouseup', ev => setTimeout(() => fromMouse(ev.detail), 0), { once: true, capture: true });
+        // a triple click's line runs on to the next line's start: not shown even until the release
+        if (e.button === 0 && e.detail >= 3) { const el = e.currentTarget; requestAnimationFrame(() => { const a = el.selectionStart, b = el.selectionEnd; if (b > a && el.value[b - 1] === '\n') el.setSelectionRange(a, b - 1, el.selectionDirection); }); }
         if (!S.settings.vim || st.current.mode === 'INSERT') return;
         st.current = { ...st.current, mode: 'INSERT', pending: '', insertFrom: { text: st.current.text, pos: st.current.pos } };
         e.currentTarget.classList.remove('vn', 'vv', 'hollow', 'drawn', 'op'); cursor(null); opCursor(null);
