@@ -45,9 +45,12 @@ export interface MoveResult {
   patch: Partial<ThreadMeta>;
 }
 
+/** Where the fork that a thread is comes from: its parent's record and the machine the parent is on. */
+export interface MoveParent { t: ThreadMeta; m: Machine }
+
 /** Put the thread's session where the harness will find it at `dir` on `to`. `dir` is absolute. Does not touch
  *  Skein's record; the caller updates it once this resolves. Throws with a plain reason. */
-export async function moveSession(t: ThreadMeta, from: Machine, to: Machine, dir: string, io: MoveIO): Promise<MoveResult> {
+export async function moveSession(t: ThreadMeta, from: Machine, to: Machine, dir: string, io: MoveIO, parent?: MoveParent): Promise<MoveResult> {
   const out: MoveResult = { copied: [], patch: {} };
   if (!(await io.isDir(to, dir))) throw new Error(`${dir} doesn’t exist on ${to.name}.`);
   const same = from.id === to.id;
@@ -55,31 +58,40 @@ export async function moveSession(t: ThreadMeta, from: Machine, to: Machine, dir
   // agy keeps conversations in a store of its own: the same conversation goes on in the new folder on the same machine
   if (t.harness === 'agy') throw new Error('An Antigravity thread can only move to another folder on the same machine.');
   const src = await io.find(from, t.harness, t.sessionId);
-  if (!src) {
-    // nothing written yet: Claude Code starts the session under its id wherever it runs; Codex needs a new thread there
-    if (!same && t.harness === 'codex') out.patch.sessionId = undefined;
-    return out;
+  if (src) { await place(t.harness, t.sessionId, from, src, to, dir, io, out); return out; }
+  // nothing written yet: Claude Code starts the session under its id wherever it runs; Codex needs a new thread there
+  if (!same && t.harness === 'codex') out.patch.sessionId = undefined;
+  // A Claude fork with no message of its own yet forks at its first one (ClaudeDriver), from its parent's transcript
+  // in the project of its folder. Bring that transcript along, or the fork starts with nothing of its parent's.
+  if (t.harness === 'claude' && t.parent && parent?.t.sessionId && parent.t.harness === 'claude') {
+    const psrc = await io.find(parent.m, 'claude', parent.t.sessionId);
+    if (psrc) await place('claude', parent.t.sessionId, parent.m, psrc, to, dir, io, out);
   }
-  const root = await io.root(to, t.harness);
+  return out;
+}
+
+/** Copy session `sid`, at `src` on `from`, to where its harness looks for it at `dir` on `to`. */
+async function place(h: Harness, sid: string, from: Machine, src: string, to: Machine, dir: string, io: MoveIO, out: MoveResult) {
+  const same = from.id === to.id;
+  const root = await io.root(to, h);
   let dst: string;
-  if (t.harness === 'claude') dst = pj(to, root, 'projects', claudeSlug(dir), `${t.sessionId}.jsonl`);
+  if (h === 'claude') dst = pj(to, root, 'projects', claudeSlug(dir), `${sid}.jsonl`);
   else {
     // keep the date folders: sessions/YYYY/MM/DD/rollout-....jsonl
     const rel = src.split(/[\\/]sessions[\\/]/).pop()!.split(/[\\/]/);
     dst = pj(to, root, 'sessions', ...rel);
   }
-  if (same && src === dst) return out;
+  if (same && src === dst) return;
   if (same) await io.copy(from, src, dst, false); else await io.send(from, src, to, dst, false);
   out.copied.push([src, dst]);
   // Claude Code keeps a session's subagent transcripts and large tool results in <id>/ next to the transcript
-  if (t.harness === 'claude') {
+  if (h === 'claude') {
     const sdir = src.replace(/\.jsonl$/, ''), ddir = dst.replace(/\.jsonl$/, '');
     if (await io.isDir(from, sdir)) {
       try { if (same) await io.copy(from, sdir, ddir, true); else await io.send(from, sdir, to, ddir, true); out.copied.push([sdir, ddir]); }
       catch (e) { io.log?.('move', `could not copy ${sdir}`, (e as Error).message); }
     }
   }
-  return out;
 }
 
 // ---------- the real machines ----------
