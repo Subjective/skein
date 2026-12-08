@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Machine, ThreadEvent } from '../../../shared/types';
-import { approvalFor, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
+import { approvalFor, claudeAnswers, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
 import { userText } from './fold';
 import { createHarnesses } from '..';
 import { claudeContextUsed, claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
@@ -130,7 +130,31 @@ describe('approval cards', () => {
     expect(approvalFor('Edit', { file_path: '/a/b.ts', old_string: 'x', new_string: 'y' }, 'r2')).toMatchObject({ kind: 'edit', title: 'Edit b.ts?' });
     expect(approvalFor('ExitPlanMode', { plan: '1. do it' }, 'r3')).toMatchObject({ kind: 'plan', body: '1. do it' });
     const q = approvalFor('AskUserQuestion', { questions: [{ question: 'Which DB?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] }, 'r4');
-    expect(q.options.map(o => o.label)).toEqual(['Postgres', 'SQLite', 'Skip']);
+    expect(q).toMatchObject({ kind: 'question', title: 'Which DB?', options: [{ id: 'answers', primary: true }, { id: 'deny', label: 'Skip' }] });
+  });
+
+  it('carries every question of AskUserQuestion, with headers, descriptions and multi-select', () => {
+    const q = approvalFor('AskUserQuestion', { questions: [
+      { question: 'Which DB?', header: 'Storage', options: [{ label: 'Postgres', description: 'Server' }, { label: 'SQLite' }], multiSelect: false },
+      { question: 'Which checks?', header: 'Checks', options: [{ label: 'Unit' }, { label: 'UI' }], multiSelect: true },
+    ] }, 'r5');
+    expect(q.title).toBe('Claude has 2 questions');
+    expect(q.questions).toEqual([
+      { id: '0', text: 'Which DB?', header: 'Storage', options: [{ label: 'Postgres', description: 'Server' }, { label: 'SQLite' }], other: true },
+      { id: '1', text: 'Which checks?', header: 'Checks', options: [{ label: 'Unit' }, { label: 'UI' }], multi: true, other: true },
+    ]);
+  });
+
+  it('answers by question text: picks and typed text joined, a skipped one said so', () => {
+    const q = approvalFor('AskUserQuestion', { questions: [
+      { question: 'Which DB?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] },
+      { question: 'Which checks?', options: [{ label: 'Unit' }, { label: 'UI' }], multiSelect: true },
+      { question: 'Name?', options: [{ label: 'a' }, { label: 'b' }] },
+      { question: 'Anything else?', options: [{ label: 'No' }, { label: 'Yes' }] },
+    ] }, 'r6');
+    expect(claudeAnswers(q.questions!, [{ picks: [1] }, { picks: [0, 1], text: 'Lint' }, { picks: [], text: '  /resume ' }, null])).toEqual({
+      'Which DB?': 'SQLite', 'Which checks?': 'Unit, UI, Lint', 'Name?': '/resume', 'Anything else?': '(skipped: the user chose not to answer)',
+    });
   });
 });
 
@@ -473,6 +497,39 @@ describe('Claude driver', () => {
     await until(() => h.thread('t1').status === 'idle');
     expect(decision).toMatchObject({ behavior: 'allow' });
     expect(h.view().find(e => e.id === 'ap-tu9')).toMatchObject({ t: 'notice', text: 'Allowed: npm test' });
+    await d.release();
+  });
+
+  it('asks AskUserQuestion as a question card: answers go back in updatedInput; Skip lets Claude carry on', async () => {
+    const decisions: unknown[] = [];
+    const input = { questions: [
+      { question: 'Which DB?', header: 'Storage', options: [{ label: 'Postgres' }, { label: 'SQLite' }], multiSelect: false },
+      { question: 'Which checks?', header: 'Checks', options: [{ label: 'Unit' }, { label: 'UI' }], multiSelect: true },
+    ] };
+    const sdk = fakeSdk(async function* (_m, opts, n) {
+      decisions.push(await opts.canUseTool!('AskUserQuestion', input, { signal: new AbortController().signal, toolUseID: `q${n}`, suggestions: [] } as never));
+      yield result(200);
+    });
+    const h = fakeHost([{ id: 't1', sessionId: '22222222-2222-2222-2222-222222222222' }]);
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    await d.send({ text: 'ask me' });
+    await until(() => h.view().some(e => e.t === 'approval'));
+    const card = h.view().find(e => e.t === 'approval')!;
+    expect(card).toMatchObject({ request: { kind: 'question', questions: [{ text: 'Which DB?' }, { text: 'Which checks?', multi: true }] } });
+    const id = (card as Extract<typeof card, { t: 'approval' }>).request.requestId;
+    await d.answer(id, 'answers', [{ picks: [1] }, { picks: [0], text: 'Lint' }]);
+    await until(() => h.thread('t1').status === 'idle');
+    expect(decisions[0]).toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Which DB?': 'SQLite', 'Which checks?': 'Unit, Lint' } } });
+    expect(h.view().find(e => e.id === 'ap-' + id)).toMatchObject({ t: 'notice', icon: 'ask', title: 'Answered 2 questions', text: '- **Storage** SQLite\n- **Checks** Unit, Lint' });
+    // skipped whole: denied without stopping the turn
+    await d.send({ text: 'again' });
+    await until(() => h.view().filter(e => e.t === 'approval').length === 1);
+    const id2 = (h.view().filter(e => e.t === 'approval').at(-1) as Extract<ThreadEvent, { t: 'approval' }>).request.requestId;
+    await d.answer(id2, 'deny');
+    await until(() => decisions.length === 2);
+    expect(decisions[1]).toMatchObject({ behavior: 'deny' });
+    expect((decisions[1] as { interrupt?: boolean }).interrupt).toBeUndefined();
+    expect(h.view().find(e => e.id === 'ap-' + id2)).toMatchObject({ t: 'notice', text: 'Skipped the questions' });
     await d.release();
   });
 

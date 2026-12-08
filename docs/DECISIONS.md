@@ -245,6 +245,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   turn keeps running. The machine's dot pulses amber while connecting or reconnecting, is solid amber when it
   needs you (passphrase, verification code, new host key: one small dialog), red when down.
 - **Requests** (G7): several can wait at once; y / n answer the oldest, the card shows "1 of 3".
+- **Questions** (Claude Code's AskUserQuestion, Codex's requestUserInput; Antigravity's ACP has none) are not a
+  request card: they wait on the composer's top edge as Cursor shows them (views/chat/QuestionTray), one at a
+  time with ‹ 1 of 3 ›, options to pick (boxes where several can be), a last row to type your own answer, Skip,
+  Skip all and Submit. Every question is sent, one with no options too. Answers go back as each harness wants
+  them (Claude: by question text, a multi-select joined with ", "; Codex: by question id, a list). Skip all
+  lets the agent carry on (it is not told to stop). What you answered stays in the transcript after the turn's
+  work, not folded into it. A question that comes while you are not typing or reading takes the keys.
 - **Edit and resend** (G8) rewinds the thread to that message. Side chats that branched from later replies are
   kept, unlinked, and stay in /sidechats.
 - **Errors** (G9) are a row in the thread with the one action that helps: Restart (crash), Retry now (rate

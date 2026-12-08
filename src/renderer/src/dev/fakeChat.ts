@@ -2,7 +2,8 @@
 // Mirrors the mockup's data so every chat state can be looked at and tested:
 // a running turn with subagents, approvals (1 of 3), a terminal-driven mirror, errors, side chats.
 import type { ChatSend, NewThread, SkeinEvent } from '@shared/api';
-import type { Harness, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
+import type { Harness, Question, QuestionAnswer, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
+import { answeredNote } from '@shared/questions';
 import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer } from '@shared/commands';
 import { SettingsNotices } from '@shared/models';
 
@@ -24,6 +25,18 @@ const restoreDiff = `@@ -41,6 +41,7 @@
 
 let n = 0;
 const id = () => 'e' + ++n;
+/** What the pretend agent asks when a message starts with "ask" (QuestionTray). */
+const ASK: Question[] = [
+  { id: '0', header: 'Storage', text: 'Where should restored sessions keep their state?', other: true, options: [
+    { label: 'SQLite', description: 'One file per machine; survives crashes and concurrent writers' },
+    { label: 'JSON files', description: 'What the app uses today; simplest to read and diff' },
+    { label: 'In memory', description: 'Fastest, but lost when the app restarts' }] },
+  { id: '1', header: 'Checks', text: 'Which checks should run before this merges?', multi: true, other: true, options: [
+    { label: 'Unit tests' }, { label: 'UI tests', description: 'About 12 minutes on Linux' }, { label: 'Type check' }, { label: 'Windows build' }] },
+  { id: '2', header: 'Naming', text: 'What should the new command be called?', other: true, options: [
+    { label: '/restore', description: 'Matches the menu item' }, { label: '/resume', description: 'Matches Claude Code and Codex' }] },
+];
+const ASK_NAME: Question = { id: 'n', header: 'Branch', text: 'What should the new branch be called?', other: true, options: [] };
 /** Every kind of Markdown a reply draws, as an agent wrote it: a sample file in a fence whose inner fence ends the
  *  outer one early, so the rest draws as Markdown and the last fence holds a wide line under a blank one
  *  (tests/ui chat "reader: j / k through every kind of Markdown"). */
@@ -291,6 +304,18 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
         later(thread, 1500, () => { push(thread, { t: 'notice', id: n, text: 'Context compacted' }, true); push(thread, { t: 'worked', id: id(), ms: 1500 }); status(thread, 'idle'); });
         return;
       }
+      // "ask": the agent asks questions (Claude Code's AskUserQuestion; "ask name": one with no options, as Codex can)
+      if (/^ask\b/i.test(m.text.trim())) {
+        push(thread, sent(m)); status(thread, 'running');
+        const questions = /\bname\b/i.test(m.text) ? [ASK_NAME] : ASK;
+        later(thread, 400, () => {
+          const rid = 'q' + id();
+          push(thread, tool('AskUserQuestion', questions.map(q => q.text).join(' · '), { status: 'running' }));
+          push(thread, { t: 'approval', id: 'ap-' + rid, request: { requestId: rid, kind: 'question', title: questions.length === 1 ? questions[0].text : `${th(thread).harness === 'codex' ? 'Codex' : 'Claude'} has ${questions.length} questions`, body: '', questions, options: [{ id: 'answers', label: 'Submit', primary: true }, { id: 'deny', label: 'Skip' }] } });
+          status(thread, 'wait');
+        });
+        return;
+      }
       // /code-review: Claude Code runs it as an agent of its own (a forked skill), whose row shows until its findings come
       if (/^\/code-review\b/.test(m.text.trim())) {
         push(thread, sent(m)); status(thread, 'running');
@@ -333,9 +358,17 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       status(thread, 'idle');
       if (th(thread).queue?.length) setQueue(thread, th(thread).queue!, true);
     },
-    answer: async (thread: string, requestId: string, optionId: string) => {
+    answer: async (thread: string, requestId: string, optionId: string, answers?: QuestionAnswer[]) => {
       const list = ev(thread), a = list.find(x => x.t === 'approval' && x.request.requestId === requestId);
       if (!a || a.t !== 'approval') return;
+      if (a.request.kind === 'question') {
+        const qs = a.request.questions ?? [];
+        const row = [...list].reverse().find(x => x.t === 'tool' && x.name === 'AskUserQuestion' && x.status === 'running');
+        if (row?.t === 'tool') push(thread, { ...row, status: 'done' }, true);
+        push(thread, { t: 'notice', id: a.id, ...answeredNote(qs, optionId === 'answers' ? answers ?? [] : []) }, true);
+        reply(thread, 'Thanks. I will go with that.');
+        return;
+      }
       const ok = optionId !== 'deny';
       push(thread, { t: 'tool', id: a.id, name: 'Bash', arg: a.request.body, status: ok ? 'done' : 'failed', meta: ok ? a.request.from : 'denied', out: ok && !a.request.from ? '✓ built in 3.4s\n✓ wrote shots/composer.png' : undefined }, true);
       if (!list.some(x => x.t === 'approval')) status(thread, 'idle');

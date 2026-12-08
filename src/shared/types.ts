@@ -138,7 +138,7 @@ export type ThreadEvent =
   /** A muted line: compaction, a settings change ('sliders'), an approval answered, moved-from. `live`: what it says
    *  is still happening ("Compacting context"); the same event says how it ended ("Context compacted"). */
   /** `title`: a block, the whole text under a titled line (/recap), not one line */
-  | { t: 'notice'; id: string; text: string; icon?: 'sliders' | 'clock'; live?: boolean; title?: string }
+  | { t: 'notice'; id: string; text: string; icon?: 'sliders' | 'clock' | 'ask'; live?: boolean; title?: string }
   | { t: 'interrupted'; id: string }
   /** How long a stretch of the agent's work took. `end`: when it ended (epoch ms). A reply can hold several: Claude
    *  Code (or Codex) starts a turn of its own when a background subagent or command ends, and the reply's time runs
@@ -150,14 +150,33 @@ export interface SubHistory { events: ThreadEvent[]; model?: string }
 
 export interface ApprovalRequest {
   requestId: string;
-  kind: 'command' | 'edit' | 'plan' | 'other';
+  /** 'question': the agent asks you (Claude Code's AskUserQuestion, Codex's requestUserInput): see `questions`. */
+  kind: 'command' | 'edit' | 'plan' | 'question' | 'other';
   title: string;            // "Run this command?"
   body: string;             // the command, the plan, the file
   detail?: string;
   options: { id: string; label: string; primary?: boolean }[];
   /** The subagent that asked, when it was not the thread itself. */
   from?: string;
+  /** A question request's questions, in order; it is answered with chat.answer's `answers`, one per question. */
+  questions?: Question[];
 }
+
+/** One question the agent asks. `multi`: more than one option can be picked. `other`: an answer of your own can be
+ *  typed (with no options, that is the only answer). `secret`: what is typed is hidden (Codex's isSecret). */
+export interface Question {
+  id: string;
+  /** a short label for it ("Format"), where the harness gives one */
+  header?: string;
+  text: string;
+  options: { label: string; description?: string }[];
+  multi?: boolean;
+  other?: boolean;
+  secret?: boolean;
+}
+
+/** Your answer to one question: the options picked (their indexes) and what you typed. null: skipped. */
+export type QuestionAnswer = { picks: number[]; text?: string } | null;
 
 // ---- persisted UI state (layout, settings) ----
 export interface Settings {

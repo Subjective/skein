@@ -107,6 +107,7 @@ export function toolArg(name: string, input: Record<string, unknown>): string {
     case 'WebFetch': return s('url');
     case 'WebSearch': return s('query');
     case 'Skill': return s('skill') || s('command');
+    case 'AskUserQuestion': return ((input.questions as { question?: string }[] | undefined) ?? []).map(q => q.question ?? '').filter(Boolean).join(' · ');
     default: {
       const first = Object.values(input).find(v => typeof v === 'string') as string | undefined;
       return tidy(first ?? JSON.stringify(input), 200);

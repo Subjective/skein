@@ -475,8 +475,9 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
       })}</div>;
     case 'image': return <figure className="m-fig" data-src={src}><img src={e.src} alt="" data-zoom onClick={() => openLightbox(e.src)} />{e.cap && <figcaption>{e.cap}</figcaption>}</figure>;
     case 'approval': {
-      const p = pending(c.thread.id);
-      if (p[0]?.id !== e.id) return null;   // one card: the oldest; y / n answer it
+      // questions wait on the composer's top edge (QuestionTray); the rest here, one card: the oldest; y / n answer it
+      const p = pending(c.thread.id).filter(x => x.request.kind !== 'question');
+      if (p[0]?.id !== e.id) return null;
       return <Approval e={e} thread={c.thread} count={p.length} />;
     }
     case 'error': {
@@ -542,7 +543,8 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
   let last = -1; evs.forEach((e, i) => { if (isWork(e)) last = i; });
   if (last < 0) return inOrder(evs, c, f);   // nothing but words: a plain answer
   const lastTodo = evs.filter(e => e.t === 'todo').pop();
-  const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo;
+  // your answers to the agent's questions stay in view, as what you said does
+  const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo || (e.t === 'notice' && e.icon === 'ask');
   const end = live ? evs.length : last + 1;
   const work = evs.slice(0, end).filter(e => !pinned(e) && e.t !== 'todo');
   const nodes: ReactNode[] = [];

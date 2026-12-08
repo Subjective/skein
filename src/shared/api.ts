@@ -6,7 +6,7 @@
 // layer thin: replacing Electron (Tauri fallback) means reimplementing this file's transport only.
 
 import type {
-  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory,
+  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory, QuestionAnswer,
 } from './types';
 import type { KeyLike } from './keys';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from './commands';
@@ -195,7 +195,9 @@ export interface SkeinApi {
   chat: {
     send(thread: string, msg: ChatSend): Promise<void>;
     interrupt(thread: string): Promise<void>;
-    answer(thread: string, requestId: string, optionId: string): Promise<void>;
+    /** A question request (kind 'question') is answered with optionId 'answers' and one answer per question, or
+     *  skipped whole with its last option. */
+    answer(thread: string, requestId: string, optionId: string, answers?: QuestionAnswer[]): Promise<void>;
     /** Claude Code handoff (G4, core/handoff): hand the thread to a view. Resolves once that view drives: chat after
      *  the terminal's turn ends, the terminal after chat's. Handing it back to the terminal cancels a wait for chat. */
     drive(thread: string, view: ViewKind): Promise<void>;

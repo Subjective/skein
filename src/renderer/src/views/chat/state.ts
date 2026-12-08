@@ -1,6 +1,6 @@
 // Chat state: each thread's events (loaded once, then kept fresh by 'chat' pushes) and each tab's
 // composer (draft, images, quotes, the message being edited). Components read through useChat().
-import type { ThreadEvent } from '@shared/types';
+import type { QuestionAnswer, ThreadEvent } from '@shared/types';
 import { api } from '../../api';
 import { useStore } from '../../state/store';
 
@@ -80,10 +80,11 @@ export function pending(thread: string) {
   const l = log(thread);
   return l.events.filter((e): e is Extract<ThreadEvent, { t: 'approval' }> => e.t === 'approval' && !l.answered.has(e.request.requestId));
 }
-export function answer(thread: string, requestId: string, optionId: string) {
+/** `answers`: a question request's, one per question (shared/api chat.answer). */
+export function answer(thread: string, requestId: string, optionId: string, answers?: QuestionAnswer[]) {
   const l = log(thread);
   l.answered.add(requestId); bump();
-  void api.chat.answer(thread, requestId, optionId).catch(() => { l.answered.delete(requestId); bump(); });
+  void api.chat.answer(thread, requestId, optionId, answers).catch(() => { l.answered.delete(requestId); bump(); });
 }
 
 let started = false;
