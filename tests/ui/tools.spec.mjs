@@ -2202,3 +2202,21 @@ await test('on disk: the agent writing what you typed is not a conflict; the ⋯
   await F(p).getByRole('button', { name: 'Revert' }).click();
   await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text === 'body {}\n');
 });
+
+await test('on disk: a CRLF file (Windows) stays clean after an edit and undo, takes an agent’s edit, and saves with CRLF', async p => {
+  const doc = n => ['# Skein', '', `Version ${n}.`, '', 'Threads.', ''].join('\r\n');
+  await agentEdit(p, 'README.md', doc(1));
+  await openReadme(p);
+  await keys(p, 'x');
+  await p.locator('.pane.focus .tab.on.dirty').waitFor();
+  await keys(p, 'u');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
+  await agentEdit(p, 'README.md', doc(2));
+  await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text.includes('Version 2.'));
+  assert.equal(await ondisk(p).count(), 0, 'no changed-on-disk bar: there was nothing unsaved');
+  await keys(p, 'x');
+  await cmd(p, 'w');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
+  const saved = await p.evaluate(() => window.__skein.api.fs.read('local', '~/projects/skein/README.md'));
+  assert.ok(saved.includes('\r\n') && !/[^\r]\n/.test(saved), 'written back with CRLF line breaks');
+});
