@@ -7,12 +7,15 @@ import { thread } from '../../state/store';
 import { Button } from '../../ui/primitives';
 import { quoteSelection } from './threads';
 
-export function SelBar({ tab, text, onDone }: { tab: Tab; text: string; onDone: () => void }) {
+/** `rect`: where the selection is drawn, when the page selection does not hold it (a code editor's Vim VISUAL). */
+export function SelBar({ tab, text, rect, onDone }: { tab: Tab; text: string; rect?: () => DOMRect | null; onDone: () => void }) {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount) { setPos(null); return; }
-    const b = s.getRangeAt(0).getBoundingClientRect(), w = bar.current?.offsetWidth ?? 250;   // clamped by the bar's own width
+    const s = getSelection();
+    const b = rect ? rect() : s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null;
+    if (!b) { setPos(null); return; }
+    const w = bar.current?.offsetWidth ?? 250;   // clamped by the bar's own width
     setPos({ left: Math.max(8, Math.min(b.left, innerWidth - w - 8)), top: b.top > 48 ? b.top - 38 : b.bottom + 8 });
   }, [text, !!pos]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!pos) return null;

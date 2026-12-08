@@ -15,6 +15,7 @@ import { vim, Vim } from '@replit/codemirror-vim';
 import type { Mode, Surface } from '../../input/dispatcher';
 import { forPut, getReg } from '../../input/register';
 import { registerTab } from '../../input/surfaces';
+import { registerSel, type SelSource } from '../../input/selection';
 import { run } from '../../shell/commands';
 import { keymap } from '../../shell/overlays';
 import { S, update } from '../../state/store';
@@ -71,8 +72,9 @@ export interface CodeEditorProps {
   onKey?: (k: string, c: { mode: Mode; idle: boolean; held: string }) => boolean;
   /** The cursor or selection moved. */
   onCursor?: () => void;
-  /** A mouse selection settled (its text), or went (null): the owner shows Add to Chat. */
-  onMouseSel?: (text: string | null) => void;
+  /** A mouse selection settled, or a Vim VISUAL / V-LINE moved (its text and where it is drawn), or either went
+   *  (null): the owner shows Add to Chat. */
+  onSel?: (text: string | null, rect?: () => DOMRect | null) => void;
   className?: string;
 }
 
@@ -165,6 +167,16 @@ const numbers: Extension = lineNumbers({
   },
 });
 
+/** Where a selection is drawn, for the Add to Chat bar: its first line, or the cursor's line when that is scrolled
+ *  out of sight (a long V-LINE going down). */
+function selRect(v: EditorView): DOMRect | null {
+  const s = v.state.selection.main, box = v.scrollDOM.getBoundingClientRect();
+  const a = v.coordsAtPos(s.from, 1), b = v.coordsAtPos(s.to, -1);
+  if (a && a.top >= box.top) return new DOMRect(a.left, a.top, Math.max(0, (b?.right ?? a.right) - a.left), (b?.bottom ?? a.bottom) - a.top);
+  const h = v.coordsAtPos(s.head, s.head === s.to ? -1 : 1);
+  return h ? new DOMRect(h.left, h.top, 0, h.bottom - h.top) : null;
+}
+
 export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(p, handle) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -172,6 +184,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const comp = useRef({ vim: new Compartment(), lang: new Compartment(), marks: new Compartment(), find: new Compartment(), diff: new Compartment(), gutter: new Compartment(), wrap: new Compartment() }).current;
   const outside = useRef(false);   // a change from props.value, not from typing: no onChange back
   const held = useRef('');
+  const visualRef = useRef(() => {});
 
   const mode = (): Mode => (S.settings.vim ? modeOf(view.current && cmOf(view.current)) : 'INSERT');
 
@@ -226,7 +239,20 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const sref = useRef(surface); sref.current = surface;
   const proxy = useRef<Surface>({ kind: 'field', mode: () => sref.current.mode(), key: (k, e) => sref.current.key(k, e), imap: f => sref.current.imap!(f) }).current;
   const unreg = useRef<(() => void) | null>(null);
-  const own = () => { unreg.current?.(); unreg.current = registerTab(props.current.tabId, proxy); update(x => { x.tick++; }); };
+  // the selection for Add to Chat by key (input/selection): the page's selection may not hold a Vim VISUAL
+  const picked: SelSource = {
+    get: () => {
+      const v = view.current; if (!v) return null;
+      const s = v.state.selection.main; if (s.empty) return null;
+      return { text: v.state.sliceDoc(s.from, s.to), src: props.current.dataSrc || '', rect: selRect(v) };
+    },
+    done: () => { const m = mode(), cm = view.current && cmOf(view.current); if (cm && (m === 'VISUAL' || m === 'V-LINE')) feed(cm, '<Esc>'); },
+  };
+  const own = () => {
+    unreg.current?.(); const a = registerTab(props.current.tabId, proxy), b = registerSel(props.current.tabId, picked);
+    unreg.current = () => { a(); b(); };
+    update(x => { x.tick++; });
+  };
   useEffect(() => () => unreg.current?.(), []);
 
   // ---------- create the view (before the owner's layout effects, which may put the cursor in it) ----------
@@ -245,7 +271,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       EditorView.updateListener.of(u => {
         if (u.docChanged && !outside.current) props.current.onChange(u.state.doc.toString());
         if (u.focusChanged && u.view.hasFocus) own();
-        if (u.selectionSet || u.docChanged) props.current.onCursor?.();
+        if (u.selectionSet || u.docChanged) { props.current.onCursor?.(); visualRef.current(); }
       }),
     ];
     const json = kept.get(props.current.id) as { doc?: string } | undefined;
@@ -253,7 +279,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const v = new EditorView({ state, parent: el });
     view.current = v;
     const cm = cmOf(v);
-    cm?.on('vim-mode-change', () => update(x => { x.tick++; }));
+    // a Vim VISUAL / V-LINE offers Add to Chat as a mouse selection does, following the selection as keys move it
+    let vis = false;
+    const visual = () => {
+      const m = S.settings.vim ? modeOf(cmOf(v)) : 'INSERT', s = v.state.selection.main;
+      if ((m === 'VISUAL' || m === 'V-LINE') && !s.empty) { vis = true; props.current.onSel?.(v.state.sliceDoc(s.from, s.to), () => selRect(v)); }
+      else if (vis) { vis = false; props.current.onSel?.(null); }
+    };
+    visualRef.current = visual;
+    cm?.on('vim-mode-change', () => { update(x => { x.tick++; }); visual(); });
     // the mouse (VIM-MODEL rule 10): a click types where it lands, as in the composer, so a mouse selection (drag,
     // double or triple click) is a plain INSERT selection that typing replaces, and offers Add to Chat; v / V still
     // select in VISUAL. A click on a preview's own controls (Copy code, a checkbox, an image) leaves the mode be.
@@ -277,7 +311,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       setTimeout(() => {
         if (!view.current) return;
         const sel = v.state.selection.main;
-        props.current.onMouseSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));
+        props.current.onSel?.(sel.empty ? null : v.state.sliceDoc(sel.from, sel.to));
       }, 0);
     };
     v.contentDOM.addEventListener('mousedown', down, true);

@@ -1760,6 +1760,54 @@ await test('file: mod-l quotes V-LINE into the thread beside it, even when the f
   assert.ok(await p.locator('.pane.focus .compw .cm-content .tok').count(), 'the quote is in the thread pane, which now has focus');
 });
 
+await test('file: v and V offer Add to Chat as a mouse selection does, following the keys; the bar and mod-l quote and end VISUAL', async p => {
+  await openFile(p, 'package.json');
+  const chat = p.locator('.compw .cm-content .tok');
+  await keys(p, 'j w v e');
+  assert.equal(await mode(p), 'VISUAL');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar over VISUAL');
+  const at = await bar(p).boundingBox(), line = await F(p).locator('.cm-line').nth(1).boundingBox();
+  assert.ok(at.y + at.height <= line.y + 1, 'the bar sits above the selected line');
+  await keys(p, 'Escape');
+  assert.equal(await bar(p).count(), 0, 'esc lets it go');
+  // V-LINE: the bar follows j; its Add to Chat quotes the lines and ends V-LINE
+  await keys(p, 'Shift+V j');
+  assert.equal(await mode(p), 'V-LINE');
+  assert.ok(await bar(p).isVisible());
+  await bar(p).getByRole('button', { name: 'Add to Chat' }).click();
+  await chat.first().waitFor();
+  assert.match(await chat.first().innerText(), /"name": "skein"/);
+  assert.equal((await p.evaluate(() => window.__skein.cm('.file-v .src'))).mode, 'NORMAL', 'quoting ended V-LINE');
+  assert.equal(await bar(p).count(), 0);
+  // mod-l with the page selection gone (CodeMirror draws VISUAL itself): the editor's own selection is quoted
+  await p.locator('.file-v .cm-line').nth(2).click();
+  await keys(p, 'Escape v e');
+  await p.evaluate(() => getSelection().removeAllRanges());
+  await keys(p, `${mod}+l`);
+  await p.waitForFunction(() => document.querySelectorAll('.compw .cm-content .tok').length === 2);
+  assert.equal(await p.locator('.toast', { hasText: 'Select text' }).count(), 0);
+});
+
+await test('file: in the Markdown preview, V over a drawn table offers Add to Chat; mod-l quotes it, mod-shift-s picks a side chat', async p => {
+  await openFile(p, 'package.json');
+  await findFile(p, 'TABLES.md');
+  await F(p).locator('.md-tr').first().waitFor();
+  await keys(p, 'g g j j j j Shift+V j');
+  assert.equal(await mode(p), 'V-LINE');
+  assert.ok(await bar(p).isVisible(), 'Add to Chat bar over the table rows');
+  await keys(p, `${mod}+l`);
+  await p.locator('.compw .cm-content .tok').first().waitFor();
+  assert.match(await p.locator('.compw .cm-content .tok').first().innerText(), /Harness/);
+  assert.equal(await bar(p).count(), 0, 'the bar went with VISUAL');
+  // back in the file: v in a cell, mod-shift-s opens the side chat chooser
+  await p.locator('.file-v:visible .cm-line', { hasText: 'The end.' }).click();
+  await keys(p, 'Escape g g j j j j j v e');
+  assert.ok(await bar(p).isVisible());
+  await keys(p, `${mod}+Shift+S`);
+  await menu(p).waitFor();
+  assert.equal(await p.locator('.toast', { hasText: 'Select text' }).count(), 0);
+});
+
 await test('file: line numbers scroll with the code, never drawn over it, at the end of a long line', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'store.ts');
@@ -1792,6 +1840,7 @@ await test('file: one selection colour; V shades whole lines, not the gutter, an
   assert.equal(await F(p).locator('.cm-selectionLayer').evaluate(e => getComputedStyle(e).display), 'none', 'not drawn twice');
   assert.equal(await F(p).locator('.cm-activeLine').evaluate(e => getComputedStyle(e).backgroundColor), token, 'no current-line shade on top');
   assert.equal(await box(), before, 'the line and its number keep their boxes');
+  await bar(p).evaluate(b => { b.style.visibility = 'hidden'; });   // the Add to Chat bar over V-LINE, and its shadow
   assert.ok((await gutter()).equals(gut), 'the gutter is not shaded');
   // v: the same colour
   await keys(p, 'Escape v l l');

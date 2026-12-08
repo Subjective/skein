@@ -69,8 +69,9 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     NORMAL cursor goes there. Double-click: the word, in VISUAL. Drag: VISUAL. Triple-click: V-LINE (in a chat
     reply, the paragraph in VISUAL; in a code block, the line clicked). In every editable field (composer, edit box,
     file editor, Markdown preview, vimrc) a click enters INSERT, so a mouse selection stays in INSERT, a plain
-    selection that typing replaces; `v` / `V` still select in VISUAL. A click outside a field in INSERT drops it
-    to NORMAL.
+    selection that typing replaces; `v` / `V` still select in VISUAL. In the file editor and Markdown preview that
+    VISUAL / V-LINE gets the same Add to Chat bar as a mouse selection, following the keys, and `mod-l` /
+    `mod-shift-s` (or the bar) quote it and end VISUAL. A click outside a field in INSERT drops it to NORMAL.
 11. **A terminal belongs to the program running in it.** The harness TUI (or the shell) owns its input line,
     so in TERMINAL every key goes to the program, `esc` included: `esc` interrupts a turn, `esc` `esc` clears
     the line or opens the harness's rewind list, `ctrl-c`, `shift-tab` and the TUI's own menus all work as they

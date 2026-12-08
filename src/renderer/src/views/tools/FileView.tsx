@@ -198,7 +198,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     repo: () => (repo ? { root: repo.root, rel: repo.prefix ? repo.prefix + '/' + path : path } : null),
     kind: () => media ?? (doc.binary ? 'binary' : doc.disk != null ? 'text' : null), text: () => text, drawn: () => drawn,
   }));
-  // a mouse selection is VISUAL with the Add to Chat bar (VIM-MODEL rule 10); it goes when VISUAL does
+  // a mouse selection or a Vim VISUAL / V-LINE has the Add to Chat bar (VIM-MODEL rule 10); quoting ends VISUAL
   const tsel = useToolSel(t, () => {});
   const onEdit = (x: string) => { setBuf(key, x); update(); };
 
@@ -389,7 +389,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
                 ? <HtmlView tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />
                 : <DrawView key={key} tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onEdit={onEdit} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />)
             : <CodeEditor key={key} ref={ed} tabId={t.id} id={key} value={text} onChange={onEdit} path={path} marks={drows ? null : marks} diff={drows}
-                numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} images={imgBase} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onMouseSel={x => tsel.show(x)} onCursor={onCursor} />}
+                numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} images={imgBase} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onSel={(x, r) => tsel.show(x, r)} onCursor={onCursor} />}
         </div>
         {tip && <div className="link-tip" role="status">{tip}</div>}
         {side.show && (<>
