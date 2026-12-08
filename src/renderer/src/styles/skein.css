@@ -560,6 +560,7 @@ svg.i.flip { transform: rotate(180deg); }
 button.rf { width: 100%; text-align: left; font-size: 13px; }
 .menu.nm .m-s { opacity: .5; }   /* menu in NORMAL: the search field is not being typed into */
 .menu.fly { z-index: 51; }
+.menu.ctx-menu { z-index: 65; }   /* a right-click menu opens on whatever is on top, a scrim (the image viewer) too */
 .fly .hash { font: var(--mono-w) 12px var(--mono); }
 .cb { width: 14px; height: 14px; flex: none; display: grid; place-items: center; border-radius: 4px; box-shadow: inset 0 0 0 1.500px var(--fg-4); }
 .cb.on { background: var(--fg); box-shadow: none; color: var(--bg); }

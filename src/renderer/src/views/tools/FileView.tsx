@@ -26,7 +26,7 @@ import { mdDiagramAt, mdHeadings, mdImages, mdLinks } from '../../ui/editor/mark
 import { tableItems, tableKey } from '../../ui/editor/mdtable';
 import { menuSep } from '../../ui/Menu';
 import { drawMermaid, svgUrl } from '../../ui/mermaid';
-import { imageUrl } from '../../ui/images';
+import { imageSource, imageUrl } from '../../ui/images';
 import { openLightbox } from '../../ui/Lightbox';
 import { LangBadge } from './code';
 import { useToolSel } from './mousesel';
@@ -231,7 +231,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     if (c.idle && menuKey(k)) return (preview && c.mode === 'NORMAL' && linkMenuHere()) || editMenuHere();
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'tab' || k === 'shift-tab')) { ringLink(k === 'tab' ? 1 : -1); return true; }
     if (preview && c.mode === 'NORMAL' && c.idle && (k === 'enter' || k === 'shift-enter')) {
-      const im = imageHere(); if (im) { imageUrl(im.src, imgBase).then(openLightbox, () => toast(`Couldn't load ${im.src}`)); return true; }
+      const im = imageHere(); if (im) { imageUrl(im.src, imgBase).then(u => openLightbox(u, imageSource(im.src, imgBase)), () => toast(`Couldn't load ${im.src}`)); return true; }
       const l = linkHere(); if (l) { void follow(l.href, splitKey(k)); return true; }
       // in a diagram's code: the diagram, large
       const s = st(), dg = s && mdDiagramAt(s, s.selection.main.head);

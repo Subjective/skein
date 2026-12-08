@@ -36,6 +36,24 @@ export function imageTarget(src: string, base: ImgBase): { url: string } | { mac
   return mediaKind(p) === 'image' || mediaKind(p) === 'svg' ? { machine: base.machine, path: p } : null;
 }
 
+/** What to copy as an image's path: the file it was read from, or its web address. None for an image inline in the text. */
+export function imageSource(src: string, base: ImgBase): string | undefined {
+  const to = imageTarget(src, base);
+  return !to ? undefined : 'path' in to ? to.path : /^https?:/i.test(to.url) ? to.url : undefined;
+}
+
+/** A loaded image as a PNG (the one image type every app pastes), drawn at its own size times `scale`. */
+export async function pngOf(img: HTMLImageElement, scale = 1, w = 512, h = 512): Promise<Blob> {
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = Math.round((img.naturalWidth || w) * scale); c.height = Math.round((img.naturalHeight || h) * scale);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Could not draw the image'))), 'image/png'));
+}
+
+/** Put a PNG on the system clipboard. */
+export const copyPng = (png: Blob) => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+
 const cache = new Map<string, Promise<string>>();
 
 /** A URL the page can show `src` from (read once, then kept); it rejects when the file can't be read. */

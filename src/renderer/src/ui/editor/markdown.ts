@@ -12,7 +12,7 @@ import { StateField, type EditorState, type Extension, type Range } from '@codem
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { fenceLabel } from '../../views/tools/highlight';
 import { copyCode } from '../copy';
-import { imageUrl, type ImgBase } from '../images';
+import { imageSource, imageUrl, type ImgBase } from '../images';
 import { openLightbox } from '../Lightbox';
 import { drawMermaid, drawnMermaid, isMermaid, onRetheme, ownIds, svgUrl, type Drawn } from '../mermaid';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -70,7 +70,7 @@ class Img extends WidgetType {
       img.onload = () => view.requestMeasure();
       img.onerror = () => this.broken(w);
       img.onmousedown = e => { if (e.button === 0) e.preventDefault(); };
-      img.onclick = e => { e.preventDefault(); openLightbox(url); };
+      img.onclick = e => { e.preventDefault(); openLightbox(url, imageSource(this.src, this.base)); };
       w.replaceChildren(img);
     }, () => this.broken(w));
     return w;
