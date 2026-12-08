@@ -34,7 +34,9 @@ describe('local files', () => {
     writeFileSync(f, 'one'); writeFileSync(join(d, 'other.md'), 'x');
     const { w, seen } = watcher(local);
     w.set('local', [f]);
-    await pause(100);
+    // macOS (FSEvents) can still deliver the writes made just before watching began: let them pass
+    await pause(600);
+    seen.length = 0;
     writeFileSync(join(d, 'other.md'), 'y');
     await pause(400);
     expect(seen).toEqual([]);
@@ -43,8 +45,9 @@ describe('local files', () => {
     seen.length = 0;
     writeFileSync(join(d, '.plan.md.tmp'), 'three'); renameSync(join(d, '.plan.md.tmp'), f);
     expect(await until(() => seen.includes(f))).toBe(true);
-    seen.length = 0;
     w.set('local', []);
+    await pause(300);
+    seen.length = 0;
     writeFileSync(f, 'four');
     await pause(400);
     expect(seen).toEqual([]);
