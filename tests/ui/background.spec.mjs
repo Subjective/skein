@@ -220,6 +220,18 @@ await test('a background command in the transcript is a plain step that runs whi
   assert.equal(await build.locator('.cx-end svg.i').count(), 1, 'and the tick');
 });
 
+await test('keys: j past the thread\'s last line lands on the tray\'s heading, as k from the composer does, then j the composer', async p => {
+  await openChat(p);
+  await composer(p).click(); await keys(p, 'Escape k');
+  assert.equal(await cur(p), 0, 'k: the tray');
+  await keys(p, 'k'); assert.equal(await cur(p), null, 'k again: the thread');
+  await keys(p, 'Shift+G j');
+  assert.equal(await cur(p), 0, 'j off the last line: the tray, not past it');
+  await keys(p, 'j');
+  assert.equal(await cur(p), null);
+  assert.ok(await composer(p).evaluate(el => el === document.activeElement), 'then the composer');
+});
+
 await test('keys: k from the composer lands on the tray; enter opens it, j / k move, o shows output, x stops, h back', async p => {
   await openChat(p);
   await composer(p).click(); await keys(p, 'Escape');

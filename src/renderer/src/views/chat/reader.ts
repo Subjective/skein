@@ -28,7 +28,8 @@ interface Pt { n: Text; o: number }
 export interface ReaderHost {
   tabId: string;
   /** Back to the composer: 'normal' keeps NORMAL, 'insert' types, 'end' puts the cursor on its last line. */
-  exit(how: 'normal' | 'insert' | 'end'): void;
+  /** 'down': j (or } / ]]) past the last line, on to what is below the transcript (background processes, the queue, the composer). */
+  exit(how: 'normal' | 'insert' | 'end' | 'down'): void;
   /** Edit one of your messages, with the cursor at `offset` in its text, then run `key` there. */
   edit(eventId: string, offset: number, key: string): void;
   /** j / k reached the open edit box: its text takes the keys ('above': j from the reader above it, on its first line),
@@ -159,7 +160,7 @@ export class Reader {
     this.root = root;
     const ns = this.texts(root);
     if (!ns.length) return false;
-    const mem = this.mem && this.mem.n.isConnected && root.contains(this.mem.n) && this.inside(this.mem.n) ? this.mem : null;
+    const mem = this.mem && this.mem.n.isConnected && root.contains(this.mem.n) && this.inside(this.mem.n) && !folded(this.mem.n) ? this.mem : null;
     if (where === 'back' && mem) { this.begin(root, 'n', mem); return true; }
     if (where === 'view') {
       const rest = (p: Pt) => { this.still = true; this.begin(root, 'n', p); this.still = false; return true; };
@@ -341,6 +342,8 @@ export class Reader {
     this.ghost = { el, at, host, ro, mo, redraw };
     this.ghostDraw();
   }
+  /** A new turn was sent: k from the field below reads from the newest lines on screen, not from where you last read. */
+  forget() { if (this.on) return; this.mem = null; this.unghost(); }
   /** Take the ghost away (the reader has the keys again, or the transcript is going). */
   unghost() {
     const g = this.ghost; if (!g) return;
@@ -351,7 +354,7 @@ export class Reader {
   private ghostDraw() {
     const g = this.ghost, m = this.mem, root = this.root; if (!g) return;
     let box: DOMRect | null = null;
-    if (!this.on && m && root && m.n.isConnected && root.contains(m.n) && this.inside(m.n)) {
+    if (!this.on && m && root && m.n.isConnected && root.contains(m.n) && this.inside(m.n) && !folded(m.n)) {
       const c = document.createRange(); c.setStart(m.n, m.o); c.setEnd(m.n, Math.min(m.o + 1, m.n.data.length));
       const r = c.getBoundingClientRect(), band = this.band();
       const lit = g.at ? (g.at.isConnected ? g.at : null) : m.n.parentElement;
@@ -372,7 +375,7 @@ export class Reader {
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0, shiftKey: split }));
     if (this.on && this.alive()) this.draw();
   }
-  exit(how: 'normal' | 'insert' | 'end' = 'normal') { this.clear(); getSelection()?.removeAllRanges(); this.host.exit(how); }
+  exit(how: 'normal' | 'insert' | 'end' | 'down' = 'normal') { this.clear(); getSelection()?.removeAllRanges(); this.host.exit(how); }
   /** The node under the cursor went away (the transcript changed): start again at the end. */
   private alive() { return !!this.f && this.f.n.isConnected && !!this.root?.isConnected; }
 
@@ -580,7 +583,7 @@ export class Reader {
       xs.sort((p, q) => Math.abs(p - x) - Math.abs(q - x));
       for (const px of xs) {
         const c = caretAt(px, y);
-        if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim()) continue;
+        if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim() || folded(c.startContainer)) continue;
         // a blank line in a code block has no character to draw the cursor on: go on to the line beyond it
         if (blank(c.startContainer as Text, c.startOffset)) continue;
         if (row && row.contains(c.startContainer)) continue;
@@ -611,7 +614,7 @@ export class Reader {
   private across(d: number, rect: DOMRect, x: number, row: HTMLElement | null, sc: HTMLElement): boolean {
     const ns = this.texts(this.root!), i = ns.indexOf(this.f!.n); if (i < 0) return false;
     for (const n of d > 0 ? ns.slice(i + 1) : ns.slice(0, i).reverse()) {
-      if (row?.contains(n)) continue;
+      if (row?.contains(n) || folded(n)) continue;   // a shut fold's lines still have boxes, drawn nowhere
       const r = document.createRange(); r.selectNodeContents(n);
       const lines = () => [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0), rs = lines();
       const k = d > 0 ? rs.findIndex(q => q.top >= rect.bottom - 2) : rs.findLastIndex(q => q.bottom <= rect.top + 2); if (k < 0) continue;
@@ -738,7 +741,7 @@ export class Reader {
     if (this.br) {   // [[ and ]]: your messages before / after
       const b = this.br; this.br = null; if (k !== b) return true;
       const mine = [...this.root!.querySelectorAll('[data-user]')];
-      if (!this.jump(mine, b === '[' ? -1 : 1) && b === ']' && this.mode === 'n') { this.exit(); return true; }
+      if (!this.jump(mine, b === '[' ? -1 : 1) && b === ']' && this.mode === 'n') { this.exit('down'); return true; }
       return settle();
     }
     if (this.z) { this.z = false; if (this.fold(k, this.root!)) return settle(); return true; }
@@ -827,7 +830,7 @@ export class Reader {
       case 'z': this.z = true; return true;
       case '[': case ']': this.br = k; return true;
       case '{': this.jump(this.blocks(), -1); break;
-      case '}': if (!this.jump(this.blocks(), 1) && this.mode === 'n') { this.exit(); return true; } break;
+      case '}': if (!this.jump(this.blocks(), 1) && this.mode === 'n') { this.exit('down'); return true; } break;
       case 'h': case 'left': this.go('backward', 'character'); break;
       case 'l': case 'right': this.go('forward', 'character'); break;
       case 'w': case 'e': case 'b': { const p = this.word(k); if (p && this.ok(p)) this.f = p; break; }
@@ -838,7 +841,7 @@ export class Reader {
         this.still = this.half(k === 'ctrl-d' || k === 'pagedown' ? 1 : -1);
         try { return settle(); } finally { this.still = false; }
       }
-      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit(); return true; } if (!this.on) return true; break;
+      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit('down'); return true; } if (!this.on) return true; break;
       case 'v': case 'V':
         if (this.mode === 'n') this.a = this.f;
         this.mode = this.mode === k ? 'n' : k;
