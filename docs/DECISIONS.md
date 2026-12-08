@@ -89,6 +89,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   system browser. The renderer's CSP is unchanged (a webview is not a frame to it); dev:web adds `frame-src`
   for its `<iframe>` stand-in. Moving the tab to another pane re-creates the page (a webview reloads when it is
   re-parented); switching tabs only hides it.
+- **Hidden tabs stay mounted but hold still** (2026-12-07): a terminal keeps its host and a chat its scroll, but a
+  tab that isn't showing is not drawn again on state or chat changes (`Keep` in `shell/Workspace.tsx`, `Shown` in
+  `state/store.ts`). It catches up when it shows. Typing in one chat costs the same with 1 or 25 tabs open.
 - **Browser keys** follow a terminal (VIM-MODEL rule 11): `i` / `gi` / a click give the page the keys (TERMINAL),
   `esc` takes them back. Keys pressed in a page never reach the window, so the renderer sends main the list it
   keeps (esc, the leader, the terminal's global keys, mod-l) and main's `before-input-event` hands those back

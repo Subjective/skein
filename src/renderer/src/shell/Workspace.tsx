@@ -1,8 +1,8 @@
 // Panes, splits, tab bars and popups for the workspace on screen.
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import * as A from '../state/actions';
 import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
-import { S, thread, update, useApp, ws } from '../state/store';
+import { S, Shown, thread, update, useApp, ws } from '../state/store';
 import { cx, Icon, IconButton, Seg, Spinner } from '../ui/primitives';
 import { hold, ResizeHandle } from '../ui/resize';
 import { log, useChat } from '../views/chat/state';
@@ -107,15 +107,23 @@ function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
       <TabBar g={g} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
-        {g.tabs.map(t => <Keep key={t.id} on={t.id === a.id} live={t.kind === 'browser'}><TabBody t={t} focused={focused && t.id === a.id} /></Keep>)}
+        {g.tabs.map(t => <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
       </div>
     </section>
   );
 }
 /** A hidden tab is display:none, except a Browser tab's: a page under display:none keeps drawing at full rate (its
- *  webview is never told it is hidden), while visibility:hidden stops its frames and keeps its size for coming back. */
-const Keep = ({ on, live, children }: { on: boolean; live?: boolean; children: ReactNode }) =>
-  <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>{children}</div>;
+ *  webview is never told it is hidden), while visibility:hidden stops its frames and keeps its size for coming back.
+ *  It stays mounted (a terminal keeps its host, a chat its scroll) but holds still: it is not drawn again while hidden
+ *  (memo here, Shown for its own subscriptions), and catches up when it shows. */
+const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
+  const live = t.kind === 'browser';
+  return (
+    <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>
+      <Shown.Provider value={on}><TabBody t={t} focused={focused} /></Shown.Provider>
+    </div>
+  );
+}, (a, b) => !a.on && !b.on && a.t === b.t);
 
 // Panes are drawn side by side in .panes, each placed by its box, never nested in its splits: a split, a closed
 // pane, a rotate or zoom only moves them, so no tab's view is mounted again (a chat keeps its scroll, a terminal

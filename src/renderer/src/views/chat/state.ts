@@ -1,8 +1,8 @@
 // Chat state: each thread's events (loaded once, then kept fresh by 'chat' pushes) and each tab's
 // composer (draft, images, quotes, the message being edited). Components read through useChat().
-import { useSyncExternalStore } from 'react';
 import type { ThreadEvent } from '@shared/types';
 import { api } from '../../api';
+import { useStore } from '../../state/store';
 
 interface Log { events: ThreadEvent[]; loaded: boolean; loading?: Promise<void>; answered: Set<string> }
 const logs = new Map<string, Log>();
@@ -11,7 +11,7 @@ const subs = new Set<() => void>();
 export function bump() { version++; for (const f of subs) f(); }
 const subscribe = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
 /** Re-render on any chat change. */
-export function useChat() { useSyncExternalStore(subscribe, () => version); }
+export function useChat() { useStore(subscribe, () => version); }
 
 export function log(thread: string): Log {
   let l = logs.get(thread);
