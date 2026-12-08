@@ -272,9 +272,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   actions. Other threads' tabs are left to ctrl-k.
 - **Side chat and subagent popups** (owner, 2026-11-27): no footer. The duration is in the turn's "Worked for" fold.
   A subagent popup's header has its task beside its type; its composer shows its model, and is locked where it takes
-  no follow-ups (Claude Code; owner, 2026-12-03, like Cursor). In a side chat the selection bar's Add to
-  Chat (`mod-l`) quotes into the parent thread and Add to Side Chat (`mod-shift-s`) into this side chat; a subagent's
-  Add to Chat goes to its thread.
+  no follow-ups (Claude Code; owner, 2026-12-03, like Cursor). In a side chat the selection bar lists Add to
+  Side Chat first, on `mod-l`, quoting into this side chat, then Add to Chat, on `mod-shift-s`, quoting into the parent
+  thread (owner, 2026-12-06); a subagent's Add to Chat goes to its thread.
 - **Managing side chats** (owner, 2026-12-01): `/sidechats` rows carry Rename (`r`), Move to threads (`t`) and
   Delete (`d`). Moving makes it a thread like Fork's: it already is a fork, so it just stops being kept with its
   parent and shows the whole conversation. Deleting archives it, which hides a side chat everywhere (Undo in the
