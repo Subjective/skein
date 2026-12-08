@@ -78,7 +78,9 @@ await test('send: the Thinking line has no time; the Working header counts from 
   await settle(p, 3500);   // the chat has been open a while: a timer started here would be 3s ahead
   await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
   await p.locator('.pane.focus .keep.on .live').waitFor();
-  assert.equal(await p.locator('.pane.focus .keep.on .live').innerText(), 'Thinking');
+  // textContent, not innerText: the new reply is content-visibility: auto, and Chromium leaves it unrendered (innerText '')
+  // for a frame or two after it is added
+  assert.equal(await p.locator('.pane.focus .keep.on .live').textContent(), 'Thinking');
   // "slowly" thinks for 4s, then reads a file: the turn's header takes over, timed from the send
   const h = p.locator('.pane.focus .keep.on .tool.turn > summary .v.shine');
   await h.waitFor({ timeout: 15000 });
