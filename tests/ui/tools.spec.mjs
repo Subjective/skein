@@ -2114,3 +2114,91 @@ await test('file: in the preview, a double click then drag selects word by word 
   assert.ok((await ed(p)).text.includes('\nGone\n'), 'the lines are replaced');
   assert.ok(!(await ed(p)).text.includes('Install pnpm'));
 });
+
+// a file changed on disk while open (an agent's edit): shown at once with nothing unsaved; unsaved text stays, the
+// file is marked, and saving asks (views/tools/buffers.ts, shell/conflict.tsx), as VS Code does
+const agentEdit = (p, rel, text) => p.evaluate(([r, t]) => window.__fakeEdit(r, t), [rel, text]);
+const conflict = p => p.locator('[role=dialog].conflict');
+const ondisk = p => F(p).locator('.disk-note');
+
+await test('on disk: an agent’s edit shows at once in the Markdown preview and the source, keeping the cursor; reopening reads the file again', async p => {
+  await openReadme(p, { source: false });
+  await F(p).locator('.md-live').waitFor();
+  await agentEdit(p, 'README.md', '# Skein\n\nThreads for Claude Code, Codex and Antigravity.\n\n## Build\n\n1. Install pnpm\n2. Run `pnpm dev`\n');
+  await p.waitForFunction(() => /Codex and Antigravity/.test(document.querySelector('.pane.focus .file-v .md-live')?.textContent || ''));
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 0, 'nothing unsaved');
+  assert.equal(await ondisk(p).count(), 0, 'no changed-on-disk mark without unsaved text');
+  // the source: the cursor stays on its line when lines above it change
+  await keys(p, 'g p');
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .file-v .md-live'));
+  await keys(p, 'G');
+  const before = await ed(p);
+  await agentEdit(p, 'README.md', '# Skein\n\nAdded above.\n\nThreads for Claude Code, Codex and Antigravity.\n\n## Build\n\n1. Install pnpm\n2. Run `pnpm dev`\n');
+  await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text.includes('Added above'));
+  const after = await ed(p);
+  assert.equal(after.line, before.line + 2, 'the cursor moved down with its line');
+  // closed, changed, reopened: the new text, not what the closed tab showed
+  await cmd(p, 'q');
+  await agentEdit(p, 'README.md', '# Skein\n\nChanged while closed.\n');
+  await openReadme(p);
+  await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text.includes('Changed while closed'));
+});
+
+await test('on disk: unsaved text stays and is marked; saving asks; Compare, Overwrite and Revert', async p => {
+  await openFile(p, 'package.json');
+  await typeIn(p, 'mine ');
+  await agentEdit(p, 'package.json', '{\n  "name": "skein",\n  "version": "0.2.0"\n}\n');
+  await ondisk(p).waitFor();
+  assert.ok((await ed(p)).text.startsWith('mine '), 'your text stays');
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 1);
+  // :w asks; esc keeps everything as it was
+  await cmd(p, 'w');
+  await conflict(p).waitFor();
+  assert.equal(await conflict(p).locator('h3').innerText(), 'package.json changed on disk');
+  assert.deepEqual(await conflict(p).locator('.af button').allInnerTexts(), ['Revert', 'Cancel', 'Compare', 'Overwrite']);
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Overwrite', 'Overwrite has the keys first');
+  await keys(p, 'Escape');
+  await conflict(p).waitFor({ state: 'detached' });
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 1, 'cancelled: still unsaved');
+  // c: the two compared, the file on disk's lines drawn as removed
+  await cmd(p, 'w');
+  await conflict(p).waitFor();
+  await keys(p, 'c');
+  await conflict(p).waitFor({ state: 'detached' });
+  await F(p).locator('.diffv').waitFor();
+  assert.match(await F(p).locator('.diffv').innerText(), /0\.2\.0/, 'the version on disk shows in the comparison');
+  assert.equal(await ondisk(p).getByRole('button', { name: 'Hide comparison' }).getAttribute('aria-pressed'), 'true');
+  // Overwrite: yours is written, the mark and the comparison go
+  await F(p).getByRole('button', { name: 'Overwrite' }).click();
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
+  assert.equal(await ondisk(p).count(), 0);
+  assert.equal(await F(p).locator('.diffv').count(), 0);
+  assert.equal(await p.evaluate(() => window.__skein.api.fs.read('local', '~/projects/skein/package.json')).then(t => t.startsWith('mine ')), true, 'your text is on disk');
+  // r: the file on disk wins and your edit goes
+  await typeIn(p, 'again ');
+  await agentEdit(p, 'package.json', '{ "agent": true }\n');
+  await ondisk(p).waitFor();
+  await cmd(p, 'w');
+  await conflict(p).waitFor();
+  await keys(p, 'r');
+  await conflict(p).waitFor({ state: 'detached' });
+  await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text === '{ "agent": true }\n');
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 0, 'nothing unsaved');
+});
+
+await test('on disk: the agent writing what you typed is not a conflict; the ⋯ menu compares', async p => {
+  await openReadme(p);
+  await typeIn(p, 'x');
+  const mine = (await ed(p)).text;
+  await agentEdit(p, 'README.md', mine);
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
+  assert.equal(await ondisk(p).count(), 0);
+  await typeIn(p, 'y');
+  await agentEdit(p, 'README.md', 'body {}\n');
+  await ondisk(p).waitFor();
+  await F(p).locator('[data-k=more]').click();
+  await menu(p).getByText('Compare with file on disk').click();
+  await F(p).locator('.diffv').waitFor();
+  await F(p).getByRole('button', { name: 'Revert' }).click();
+  await p.waitForFunction(() => window.__skein.cm('.pane.focus .file-v .src').text === 'body {}\n');
+});

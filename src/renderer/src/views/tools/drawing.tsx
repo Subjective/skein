@@ -8,7 +8,7 @@
 // tool) and, once there is nothing left to cancel, takes the keyboard back (NORMAL), where g p shows the source.
 // ctrl-s / cmd-s saves in either.
 import '@excalidraw/excalidraw/index.css';
-import { Excalidraw, MainMenu, serializeAsJSON } from '@excalidraw/excalidraw';
+import { Excalidraw, MainMenu, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { useEffect, useRef, useState } from 'react';
 import { openCmdline } from '../../shell/overlays';
@@ -84,9 +84,13 @@ export default function Drawing({ tabId, focused, path, text, onEdit, onSource, 
     if (text === ours.current || !api.current) return;
     const sc = parseScene(text);
     if ('error' in sc) return;
-    ours.current = loaded.current = text; base.current = null;
-    if (sc.files) api.current.addFiles(Object.values(sc.files) as never);
-    api.current.updateScene({ elements: sc.elements as never, appState: sc.appState as never });
+    ours.current = loaded.current = text;
+    const a = api.current;
+    if (sc.files) a.addFiles(Object.values(sc.files) as never);
+    // updateScene takes elements as they are: fill in what a file may leave out, as opening one does
+    a.updateScene({ elements: restoreElements(sc.elements as never, null), appState: sc.appState as never });
+    // the new text is the drawing as loaded now, so the next change (a shape drawn) is an edit, not a fit
+    base.current = serializeAsJSON(a.getSceneElements(), a.getAppState(), a.getFiles(), 'local');
   }, [text]);
 
   // the drawing fitted to the pane (never past 100%) when it opens, and again as the pane resizes until it is touched

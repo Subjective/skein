@@ -309,8 +309,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const v = view.current; if (!v || v.state.doc.toString() === p.value) return;
     outside.current = true;
     try {
-      const head = Math.min(v.state.selection.main.head, p.value.length);
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value }, selection: EditorSelection.cursor(head), annotations: Transaction.addToHistory.of(false) });
+      // only the part that differs (the file changed on disk, say): the cursor and the scroll stay with the text
+      const was = v.state.doc.toString(), now = p.value;
+      let a = 0; while (a < was.length && a < now.length && was.charCodeAt(a) === now.charCodeAt(a)) a++;
+      let b = 0; while (b < was.length - a && b < now.length - a && was.charCodeAt(was.length - 1 - b) === now.charCodeAt(now.length - 1 - b)) b++;
+      v.dispatch({ changes: { from: a, to: was.length - b, insert: now.slice(a, now.length - b) }, annotations: Transaction.addToHistory.of(false) });
     } finally { outside.current = false; }
   }, [p.value]);
   useEffect(() => {

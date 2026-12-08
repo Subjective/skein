@@ -206,3 +206,10 @@
 .textLayer.selecting .endOfContent { top: 0; }
 .textLayer mark { color: transparent; background: rgba(226, 165, 60, .38); border-radius: 2px; margin: -1px; padding: 1px; }
 .textLayer mark.now { background: rgba(226, 165, 60, .75); box-shadow: 0 0 0 1px rgba(184, 119, 15, .9); }
+
+/* the file changed on disk under unsaved text (buffers.ts): a notice bar under the header, like the chat's mirror bar */
+.disk-note { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; padding: 5px 6px 5px 12px; border: 1px solid var(--comp-line); border-radius: 10px; background: var(--comp); color: var(--fg-2); font-size: 12.500px; animation: fadeUp .18s ease; }
+.disk-note svg.i { flex: none; color: var(--amber); }
+.disk-note > span:not(.sp) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disk-note b { color: var(--fg); font-weight: 500; }
+.disk-note .btn.sm { flex: none; margin: 0; }

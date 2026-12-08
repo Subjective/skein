@@ -51,6 +51,7 @@ export const COMMANDS: Record<string, string> = {
   filemenu: 'The open file\'s ⋯ menu',
   tabmenu: 'This tab\'s menu (close, split, pop out, …)',
   discard: 'Discard unsaved changes to this file',
+  compare: 'Compare your unsaved changes with the file on disk (it changed under them)',
   reveal: 'Reveal this file in Finder / File Explorer',
   copyfile: 'Copy this file\'s contents',
   copyimage: 'Copy this image (PNG on the clipboard)',

@@ -160,3 +160,21 @@ await test('excalidraw: a file that is not a drawing says so, and Source still o
   await F(p).getByRole('button', { name: 'Source' }).click();
   await F(p).locator('.cm-editor').waitFor();
 });
+
+await test('excalidraw: an agent’s edit to the file loads into the open drawing (buffers.ts)', async p => {
+  await open(p, 'flow.excalidraw', '.draw-v .excalidraw canvas');
+  const scene = JSON.parse(await disk(p, 'docs/flow.excalidraw'));
+  scene.elements[0].x += 333; scene.elements[0].version += 1;
+  await p.evaluate(t => window.__fakeEdit('docs/flow.excalidraw', t), JSON.stringify(scene, null, 2));
+  await settle(p, 400);
+  assert.equal(await p.locator('.pane.focus .tab.on.dirty').count(), 0, 'nothing unsaved');
+  // a shape drawn now joins the drawing as the agent left it
+  await keys(p, 'i');
+  await drawRect(p);
+  await p.locator('.pane.focus .tab.on.dirty').waitFor();
+  await p.keyboard.press(`${mod}+s`);
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .tab.on.dirty'));
+  const saved = JSON.parse(await disk(p, 'docs/flow.excalidraw'));
+  assert.equal(saved.elements.find(e => e.id === scene.elements[0].id).x, scene.elements[0].x, 'the agent’s move is kept');
+  assert.equal(saved.elements.filter(e => !e.isDeleted).length, 6, 'and the new shape is added');
+});

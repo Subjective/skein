@@ -13,6 +13,7 @@ import { setSink } from '../events';
 import { Machines } from '../machines';
 import { Ptys, ptyAvailable } from '../pty';
 import { Store } from '../store';
+import { Watcher } from '../watch';
 
 const has = (p: string) => existsSync(p);
 const runnable = process.platform === 'linux' && has('/usr/sbin/sshd') && has('/usr/bin/ssh-keygen') && has('/usr/bin/ssh');
@@ -100,6 +101,21 @@ describe.skipIf(!runnable).each([['multiplexed (macOS, Linux)', false], ['one co
     if (!up) return ctx.skip();
     const f = await claudeRemote(machines.get('e2e'));
     expect(f.map(x => [x.harness, x.sessionId, x.title])).toEqual([['claude', 'c-e2e', 'Tidy the remote app']]);
+  }, 30000);
+
+  it('watches open files: an edit is reported, and again once the link is back', async ctx => {
+    if (!up) return ctx.skip();
+    const f = join(dir, 'watched plan.md');
+    writeFileSync(f, 'one');
+    const seen: string[] = [];
+    const w = new Watcher(id => machines.get(id), (_m, ps) => seen.push(...ps));
+    try {
+      w.set('e2e', [f]);
+      await new Promise(r => setTimeout(r, 2500));
+      expect(seen).toEqual([]);
+      writeFileSync(f, 'two');
+      await until(() => seen.includes(f), 10000);
+    } finally { w.dispose(); }
   }, 30000);
 
   it('reconnects by itself when the link drops, without asking again', async ctx => {
