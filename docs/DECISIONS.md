@@ -89,6 +89,22 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   keeps (esc, the leader, the terminal's global keys, mod-l) and main's `before-input-event` hands those back
   as `browser.key` events, which go through the one dispatcher. mod-l on a Browser tab edits the address
   instead of quoting a selection.
+- **HTML preview: the Browser tab's webview, on `skein-page://`** (core/pages.ts, views/tools/HtmlView.tsx). Scripts
+  run, so the page lives where Skein can't be reached: its own session (`skein-page`, no permissions), no preload,
+  sandboxed; main attaches it only with that partition. Each project gets a token, and main serves
+  `skein-page://<token>/<path>` from the file's machine (SSH too), the HTML itself being the file view's text
+  (unsaved edits). The page loads the project the way a page from disk does but can't read it: XHR is refused (the
+  scheme has no fetch), every file has its extension's type with nosniff, only pages and SVGs load into frames, and
+  paths can't leave the project. Links to the web open the system browser. dev:web serves the same from
+  scripts/dev-pages.mjs into a sandboxed iframe (`allow-scripts`, never `allow-same-origin`). Keys as a Browser tab.
+- **Excalidraw: the official editor, lazy** (views/tools/drawing.tsx, loaded with its library on the first drawing).
+  Not Vim-first (Josh, 2026-12-06): a click or `i` gives it the keys as a terminal; `esc` cancels in Excalidraw and,
+  with nothing left to cancel, returns to NORMAL. Edits go to the file's unsaved text (settled after 200 ms), so
+  save, the close prompt, SSH and Source are the file view's own; undoing back to the drawing as loaded is no edit.
+  Trimmed: no open / save-as / theme switch / welcome / AI; Export image (PNG, SVG, clipboard) stays. It follows the
+  theme, its UI uses Skein's tokens, and its dark-mode invert is set so the white page lands on `--bg`. Its fonts
+  ship in the build (scripts/excalidraw-assets.mjs); its CDN fallback is dropped from each font face, since the CSP
+  refuses it.
 - **Browser on an SSH machine**: localhost (and 127.0.0.1, ::1, 0.0.0.0) means that machine. Main forwards the
   port with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:<free port>:localhost:<port>` on a connection of its
   own (a ControlMaster would keep the forward after we let go), waits until the local port accepts, and the page

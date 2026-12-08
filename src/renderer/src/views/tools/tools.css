@@ -155,6 +155,28 @@
 .zoomer .pct.fit { color: var(--fg-3); }
 .zoomer .ib[disabled] { opacity: .4; pointer-events: none; }
 /* auto margins centre what fits and let what does not scroll from its edge (a centred grid item would clip) */
+/* An HTML file's Preview (HtmlView.tsx): a Browser tab's page, under the file's own header */
+.file-v .html-page { margin: 0; outline: none; }
+.file-v .html-page .r-empty { gap: 10px; }
+/* A drawing (drawing.tsx): Excalidraw fills the pane in Skein's surfaces, type and accent. Its dark canvas is
+   inverted onto --bg (--draw-filter, set from the theme), and its dialogs (Export image) sit in a container of their own. */
+.draw-v { position: relative; flex: 1; min-height: 0; outline: none; }
+.draw-v > .excalidraw { position: absolute; inset: 0; }
+.draw-v .excalidraw, .draw-v .excalidraw.theme--dark, .excalidraw.excalidraw-modal-container, .excalidraw.excalidraw-modal-container.theme--dark {
+  --ui-font: var(--sans);
+  --color-primary: var(--blue); --color-primary-darker: color-mix(in srgb, var(--blue) 85%, var(--fg)); --color-primary-darkest: color-mix(in srgb, var(--blue) 70%, var(--fg));
+  --color-primary-hover: color-mix(in srgb, var(--blue) 85%, var(--fg)); --color-brand-hover: var(--color-primary-hover); --color-brand-active: var(--color-primary-darkest);
+  --color-primary-light: color-mix(in srgb, var(--blue) 18%, var(--pop)); --color-primary-light-darker: color-mix(in srgb, var(--blue) 26%, var(--pop));
+  --color-surface-primary-container: var(--color-primary-light); --color-on-primary-container: var(--fg);
+  --focus-highlight-color: var(--blue); --select-highlight-color: var(--blue); --link-color: var(--link);
+  --island-bg-color: var(--pop); --popup-bg-color: var(--pop); --default-bg-color: var(--bg); --input-bg-color: var(--bg); --input-hover-bg-color: var(--hover);
+  --input-border-color: var(--line-2); --default-border-color: var(--line); --dialog-border-color: var(--line); --button-hover-bg: var(--hover);
+  --color-surface-lowest: var(--bg); --color-surface-low: var(--bg-2); --color-surface-mid: var(--bg-2); --color-surface-high: var(--active);
+  --color-on-surface: var(--fg); --text-primary-color: var(--fg); --popup-text-color: var(--fg-2); --keybinding-color: var(--fg-3);
+  --color-border-outline-variant: var(--line); --shadow-island: 0 0 0 1px var(--line), var(--comp-shadow);
+  --overlay-bg-color: var(--scrim);
+}
+.draw-v .excalidraw.theme--dark { --theme-filter: var(--draw-filter); }
 .media { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px; outline: none; overscroll-behavior: contain; }
 .media > * { flex: none; margin: auto; }
 .media.img .frame { position: relative; border-radius: 3px; box-shadow: 0 0 0 1px var(--line);

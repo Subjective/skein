@@ -8,7 +8,8 @@
 // Mac too) edit the address, j k ctrl-d ctrl-u gg G scroll. While the page has the keys Skein keeps esc, the
 // leader, alt-hjkl and its modifier shortcuts (main's before-input-event, or a listener in a same-origin iframe).
 import { useEffect, useRef } from 'react';
-import { api, inElectron } from '../../api';
+import { api } from '../../api';
+import { makeFrame, routeKeys, type Events, type Frame } from './pageframe';
 import type { KeyLike } from '../../input/keys';
 import { keyOf } from '../../input/keys';
 import { canon } from '../../input/platform';
@@ -22,26 +23,6 @@ import { display, hostOf, isLocalHost, normalize, portOf, withPort } from './add
 import { registerHooks, tabHook } from './hooks';
 import { ctxOf, viewState } from './repo';
 import { halfPage, useSurface } from './surface';
-import { loadError } from './netErrors';
-
-/** What a page host can do: a <webview> in the app, an <iframe> in a plain browser. */
-interface Frame {
-  el: HTMLElement;
-  load(url: string): void;
-  back(): void;
-  forward(): void;
-  reload(): void;
-  stop(): void;
-  canBack(): boolean;
-  canForward(): boolean;
-  focus(): void;
-  scroll(js: string): void;
-  /** the page's webContents id (webview), for keys main sends back */
-  contents(): number | null;
-  dispose(): void;
-}
-
-interface Events { nav(url: string): void; title(t: string): void; loading(on: boolean): void; fail(text: string, url: string): void; focus(): void; key(e: KeyLike): boolean }
 
 interface BState {
   /** the page has the keyboard (TERMINAL) */
@@ -61,106 +42,7 @@ interface BState {
 }
 
 const frames = new Map<string, Frame>();
-
-/** A click into a page never reaches the window (it goes to the page's own process), but the window loses the
- *  focus to the frame: that is how a click into the page is noticed. */
-function onClickIn(el: HTMLElement, ev: Events) {
-  const blur = () => setTimeout(() => { if (document.activeElement === el) ev.focus(); }, 0);
-  window.addEventListener('blur', blur);
-  return () => window.removeEventListener('blur', blur);
-}
-
-function webviewFrame(ev: Events): Frame {
-  const wv = document.createElement('webview') as HTMLElement & {
-    src: string; loadURL(u: string): Promise<void>; goBack(): void; goForward(): void; reload(): void; stop(): void;
-    canGoBack(): boolean; canGoForward(): boolean; getWebContentsId(): number; executeJavaScript(js: string): Promise<unknown>;
-  };
-  let ready = false;
-  wv.setAttribute('partition', 'persist:skein-browser');
-  wv.addEventListener('dom-ready', () => { ready = true; });
-  // loading starts with a navigation to another document: a same-document one (pushState, replaceState, a #hash)
-  // fires did-start-loading too, but a browser shows no spinner for it (a page that replaceStates as it scrolls
-  // redrew the whole app twice per step)
-  wv.addEventListener('did-start-navigation', e => { if (!(e as unknown as { isInPlace: boolean }).isInPlace) ev.loading(true); });
-  wv.addEventListener('did-stop-loading', () => ev.loading(false));
-  // a page can change its address many times a second (replaceState as it scrolls, a map's hash): the first change
-  // shows at once, the ones after it at most every 100 ms, and the last one always
-  let next: string | null = null, held = false;
-  const inPage = (u: string) => {
-    if (held) { next = u; return; }
-    ev.nav(u);
-    held = true;
-    setTimeout(() => { held = false; if (next !== null) { const n = next; next = null; inPage(n); } }, 100);
-  };
-  wv.addEventListener('did-navigate', e => { next = null; ev.nav((e as unknown as { url: string }).url); });
-  wv.addEventListener('did-navigate-in-page', e => { const x = e as unknown as { url: string; isMainFrame: boolean }; if (x.isMainFrame) inPage(x.url); });
-  wv.addEventListener('page-title-updated', e => ev.title((e as unknown as { title: string }).title));
-  wv.addEventListener('did-fail-load', e => {
-    const x = e as unknown as { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean };
-    if (x.isMainFrame && x.errorCode !== -3) ev.fail(loadError(x.errorDescription), x.validatedURL);
-  });
-  const off = onClickIn(wv, ev);
-  const safe = (f: () => void) => { if (ready) try { f(); } catch { /* not attached yet */ } };
-  return {
-    el: wv,
-    load: u => { if (ready) void wv.loadURL(u).catch(() => {}); else wv.src = u; },
-    back: () => safe(() => wv.goBack()),
-    forward: () => safe(() => wv.goForward()),
-    reload: () => safe(() => wv.reload()),
-    stop: () => safe(() => wv.stop()),
-    canBack: () => { try { return ready && wv.canGoBack(); } catch { return false; } },
-    canForward: () => { try { return ready && wv.canGoForward(); } catch { return false; } },
-    focus: () => wv.focus(),
-    scroll: js => safe(() => void wv.executeJavaScript(js).catch(() => {})),
-    contents: () => { try { return ready ? wv.getWebContentsId() : null; } catch { return null; } },
-    dispose: () => { off(); wv.remove(); },
-  };
-}
-
-/** The plain-browser stand-in. It keeps its own history (a cross-origin frame's is out of reach); a same-origin
- *  page (what UI tests serve) also reports its title, in-page navigation and Skein's keys, like the webview. */
-function iframeFrame(ev: Events): Frame {
-  const f = document.createElement('iframe');
-  f.setAttribute('title', 'Page');
-  let hist: string[] = [], hi = -1;
-  const go = (u: string) => { ev.loading(true); f.src = u; };
-  const off = onClickIn(f, ev);
-  f.addEventListener('load', () => {
-    ev.loading(false);
-    try {
-      const w = f.contentWindow!, href = w.location.href;
-      if (href !== 'about:blank' && href !== hist[hi]) { hist = [...hist.slice(0, hi + 1), href]; hi = hist.length - 1; ev.nav(href); }
-      ev.title(w.document.title);
-      w.addEventListener('keydown', e => { if (ev.key(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
-      w.addEventListener('focus', () => ev.focus());
-    } catch { /* cross-origin: no title, no keys */ }
-  });
-  return {
-    el: f,
-    load: u => { hist = [...hist.slice(0, hi + 1), u]; hi = hist.length - 1; ev.nav(u); go(u); },
-    back: () => { if (hi > 0) { hi--; ev.nav(hist[hi]); go(hist[hi]); } },
-    forward: () => { if (hi < hist.length - 1) { hi++; ev.nav(hist[hi]); go(hist[hi]); } },
-    reload: () => { if (hi >= 0) go(hist[hi]); },
-    stop: () => { try { f.contentWindow?.stop(); } catch { /* */ } ev.loading(false); },
-    canBack: () => hi > 0,
-    canForward: () => hi < hist.length - 1,
-    focus: () => { try { f.contentWindow?.focus(); } catch { /* */ } f.focus(); },
-    scroll: js => { try { (f.contentWindow as unknown as { eval(s: string): unknown }).eval(js); } catch { /* cross-origin */ } },
-    contents: () => null,
-    dispose: () => { off(); f.remove(); },
-  };
-}
-
-// main sends back the keys it kept from a page (webview): find the tab whose page it was
-let listening = false;
-function listen() {
-  if (listening) return;
-  listening = true;
-  api.on(e => {
-    if (e.type !== 'browser.key') return;
-    for (const [tabId, fr] of frames) if (fr.contents() === e.contents) { pageKey(tabId, e.key); return; }
-  });
-}
+const unroute = new Map<string, () => void>();
 
 /** A key Skein keeps, pressed while a page had the keyboard. esc takes the keyboard back (NORMAL); anything else
  *  goes through the dispatcher as if the app had it, and the page keeps the keyboard (like a terminal). */
@@ -221,14 +103,13 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
     } else st.via = undefined;
     st.loaded = target;
     const fr = frames.get(t.id);
-    if (fr) fr.load(target); else makeFrame(target);
+    if (fr) fr.load(target); else newFrame(target);
     update();
   };
 
   // The page host lives as long as the tab (switching tabs only hides it, so the page keeps its state). It is made
   // with its first address: main refuses to attach a webview without an http(s) one.
-  const makeFrame = (url: string) => {
-    listen();
+  const newFrame = (url: string) => {
     const ev: Events = {
       nav: u => {
         if (!/^https?:/i.test(u)) return;
@@ -252,15 +133,16 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
       },
       key: e => { const k = keyOf(e); if (!k || !keptKeys().has(k)) return false; pageKey(t.id, e); return true; },
     };
-    const fr = (inElectron ? webviewFrame : iframeFrame)(ev);
+    const fr = makeFrame(ev);
     frames.set(t.id, fr);
+    unroute.set(t.id, routeKeys(fr, e => pageKey(t.id, e)));
     fr.load(url);
     host.current?.appendChild(fr.el);
   };
   const goRef = useRef(go); goRef.current = go;
   useEffect(() => {
     if (t.url) void goRef.current(t.url);
-    return () => { const fr = frames.get(t.id); fr?.dispose(); frames.delete(t.id); st.loaded = undefined; };
+    return () => { const fr = frames.get(t.id); fr?.dispose(); frames.delete(t.id); unroute.get(t.id)?.(); unroute.delete(t.id); st.loaded = undefined; };
   }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fr = frames.get(t.id);

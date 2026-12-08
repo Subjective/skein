@@ -4,12 +4,14 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { pdfjsAssets } from './scripts/pdfjs-assets.mjs';
+import { excalidrawAssets } from './scripts/excalidraw-assets.mjs';
+import { devPages } from './scripts/dev-pages.mjs';
 const d = import.meta.dirname;
 export default defineConfig({
   root: resolve(d, 'src/renderer'),
   resolve: { alias: { '@shared': resolve(d, 'src/shared'), '@core': resolve(d, 'src/core'), '@': resolve(d, 'src/renderer/src') } },
   // the Browser tab's stand-in is an <iframe> here (the app uses a <webview>), so frames may load any web page
-  plugins: [react(), pdfjsAssets(), { name: 'skein-web-frames', transformIndexHtml: html => html.replace("default-src 'self';", "default-src 'self'; frame-src 'self' http: https:;") }],
+  plugins: [react(), pdfjsAssets(), excalidrawAssets(), devPages(), { name: 'skein-web-frames', transformIndexHtml: html => html.replace("default-src 'self';", "default-src 'self'; frame-src 'self' http: https:;") }],
   server: { port: 5199 },
   build: { outDir: resolve(d, 'out/web'), emptyOutDir: true },
 });
