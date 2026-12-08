@@ -14,6 +14,7 @@ import { Forwards } from '../core/forward';
 import { log } from '../core/log';
 import * as files from '../core/files';
 import * as git from '../core/git';
+import { Pages } from '../core/pages';
 import { toInbox } from '../core/images';
 import { Machines } from '../core/machines';
 import { machineIO, moveBlocked, moveSession } from '../core/move';
@@ -58,6 +59,7 @@ export interface ShellHooks {
 
 export function createServices(store: Store, shell: ShellHooks, harnesses: Harnesses = unimplemented) {
   const machines = new Machines(store);
+  const pages = new Pages((m, p, cap) => files.readBytes(M(m), p, cap));
   const threads = new Threads(store);
   const ptys = new Ptys(id => machines.get(id), { whenUp: id => machines.whenUp(id) });
   // each time an SSH machine comes up, pick up sessions that were started there outside Skein
@@ -259,6 +261,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       areFiles: (m, ps) => files.areFiles(M(m), ps),
       resolve: (m, p) => files.resolve(M(m), p),
       find: (m, d) => files.find(M(m), d),
+      page: async (m, root, rel, text) => pages.url(m, root, rel, text),
       copyFile: async (m, p) => {
         if (!M(m).ssh) return shell.copyFile(files.expandLocal(p));
         // the clipboard holds a path, so a remote file needs a copy here that outlives the paste: kept until the next
@@ -441,5 +444,5 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
     },
   };
-  return { api, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
+  return { api, pages, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
 }

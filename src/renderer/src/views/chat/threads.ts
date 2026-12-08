@@ -184,8 +184,9 @@ export function quoteInto(threadId: string, q: Quote) {
   requestAnimationFrame(() => quoteToTab(tab.id, q));
 }
 
-/** mod-l / mod-shift-s: quote the selection (mouse or reader VISUAL) into the chat, or into a side chat. */
-export function quoteSelection(side: boolean): boolean {
+/** Quote the selection (mouse or reader VISUAL) into the chat, or into a side chat. From a key (mod-l / mod-shift-s), a
+ *  selection in a side chat swaps them: mod-l is this side chat and mod-shift-s the parent thread, as its bar lists. */
+export function quoteSelection(side: boolean, byKey = false): boolean {
   const s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount) return false;
   const r = s.getRangeAt(0), start = r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement;
   const src = start?.closest<HTMLElement>('[data-src]'), host = start?.closest<HTMLElement>('[data-tab]');
@@ -198,6 +199,7 @@ export function quoteSelection(side: boolean): boolean {
   lt?.reader().clear(); s.removeAllRanges();
   const q: Quote = { id: 'q' + Date.now(), text, src: key, ...(src && src.contains(r.endContainer) ? offsetsIn(src, r) : {}) };
   const th = thread(threadId), kind = allTabs(ws()).find(x => x.tab.id === tabId)?.tab.kind;
+  if (byKey && th?.side) side = !side;
   // Add to Chat goes to the thread itself: from a side chat or a subagent popup, the parent thread's composer
   if (!side) {
     if (th?.side && th.parent) quoteInto(th.parent.id, q);
