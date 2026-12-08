@@ -126,7 +126,7 @@ export class Reader {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     if (last) { let n: Node = el; while (n.lastChild) n = n.lastChild; w.currentNode = n; }
     for (let n: Node | null = last ? w.currentNode : w.nextNode(); n; n = last ? w.previousNode() : w.nextNode())
-      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n)) return n as Text;
+      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n) && !folded(n)) return n as Text;
     return null;
   }
   texts(el: Node): Text[] {
@@ -147,7 +147,7 @@ export class Reader {
   /** The first or last character a selection can reach in a message (on the anchor's side of "Worked for"). */
   private edge(el: Element, last: boolean, from: Pt | null = this.a): Pt | null {
     const side = from && el.contains(from.n) ? part(from.n) : undefined;
-    const ns = this.texts(el).filter(n => selectable(n) && (side === undefined || part(n) === side)), n = last ? ns[ns.length - 1] : ns[0]; if (!n) return null;
+    const ns = this.texts(el).filter(n => selectable(n) && !folded(n) && (side === undefined || part(n) === side)), n = last ? ns[ns.length - 1] : ns[0]; if (!n) return null;
     return last ? { n, o: Math.max(0, n.data.trimEnd().length - 1) } : { n, o: n.data.length - n.data.trimStart().length };
   }
 
@@ -168,7 +168,9 @@ export class Reader {
       const p = band && this.lastSeen(ns, band, seen);
       if (p) return rest(p);
     }
-    const n = ns[ns.length - 1];
+    // the last line that shows: a running command's timer, or anything else in a shut fold, is drawn nowhere, so
+    // the cursor would vanish there and j / k could find no line from it; the fold's own row stands for it
+    const n = lastShown(ns);
     this.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) });
     if (where === 'end' && !this.row) this.key('0');
     if (where === 'block') this.key('block-start');
@@ -240,12 +242,13 @@ export class Reader {
     this.seen = new MutationObserver(rs => {
       const f = this.f, a = this.a; if (!this.on || !f || !a) return;
       if (!f.n.isConnected || !a.n.isConnected) { this.lost(); return; }
+      if (this.mode === 'n' && folded(f.n)) { this.shut(f.n); return; }   // a fold shut over it (a turn that ended folds its work)
       if (!rs.some(r => r.target === f.n || r.target === a.n)) return;
       for (const p of [f, a]) p.o = Math.max(0, Math.min(p.o, p.n.data.length - 1));
       if (!this.alive()) return;
       this.still = true; try { this.draw(); } finally { this.still = false; }
     });
-    this.seen.observe(root, { characterData: true, childList: true, subtree: true });
+    this.seen.observe(root, { characterData: true, childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
     // a reply not drawn yet (content-visibility) stands in at an estimated height and takes its real one a few frames
     // after it comes near the screen, moving everything under it: the cursor a key just brought into view is put back
     // in view, before that frame is painted
@@ -272,6 +275,17 @@ export class Reader {
   }
   /** The text under the cursor went away while it was drawn: the same character if its message is still there, else
    *  the conversation's last line; in NORMAL (a selection that lost its end ends), without scrolling. */
+  /** The cursor's line went into a shut fold: it goes to the fold's row, the outermost shut one, without scrolling. */
+  private shut(n: Node) {
+    let d: Element | null = null;
+    for (let e = n.parentElement?.closest('details:not([open])'); e; e = e.parentElement?.closest('details:not([open])') ?? null)
+      if (![...e.children].some(c => c.matches('summary') && c.contains(n))) d = e;
+    const sum = d && [...d.children].find(c => c.matches('summary')), t = sum ? this.texts(sum)[0] : null;
+    if (!t) { this.lost(); return; }
+    const p = { n: t, o: t.data.length - t.data.trimStart().length };
+    Object.assign(this, { f: p, a: p, bound: null });
+    this.still = true; try { this.draw(); } finally { this.still = false; }
+  }
   private lost() {
     const root = this.root; if (!root?.isConnected) return;
     let p: Pt | null = null;
@@ -281,7 +295,7 @@ export class Reader {
       for (const n of ns) { if (off < n.data.length) { p = { n, o: off }; break; } off -= n.data.length; }
       if (!p && ns.length) { const n = ns[ns.length - 1]; p = { n, o: Math.max(0, n.data.trimEnd().length - 1) }; }
     }
-    if (!p) { const ns = this.texts(root), n = ns[ns.length - 1]; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
+    if (!p) { const ns = this.texts(root), n = ns.length ? lastShown(ns) : null; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
     if (!p) return;
     Object.assign(this, { f: p, a: p, mode: 'n', bound: null });
     this.still = true; try { this.draw(); } finally { this.still = false; }
@@ -376,6 +390,7 @@ export class Reader {
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i], r = document.createRange(); r.selectNodeContents(n);
       if (r.getBoundingClientRect().bottom < band.lo) return null;   // everything before is above the screen
+      if (folded(n)) continue;
       const line = [...r.getClientRects()].reverse().find(seen); if (!line) continue;
       const c = document.caretRangeFromPoint?.(line.left + 1, (line.top + line.bottom) / 2);
       const o = c && c.startContainer === n ? c.startOffset : 0;
@@ -883,6 +898,11 @@ export function trimToText(root: Element) {
   if (a[0] === r.startContainer && a[1] === r.startOffset && z[0] === r.endContainer && z[1] === r.endOffset) return;
   const fwd = s.anchorNode === r.startContainer && s.anchorOffset === r.startOffset;
   if (fwd) s.setBaseAndExtent(a[0], a[1], z[0], z[1]); else s.setBaseAndExtent(z[0], z[1], a[0], a[1]);
+}
+/** The last of `ns` not in a shut fold (the first when all are). */
+function lastShown(ns: Text[]): Text {
+  for (let i = ns.length - 1; i >= 0; i--) if (!folded(ns[i])) return ns[i];
+  return ns[0];
 }
 /** Inside a shut fold (and not on the summary that folds it): the browser still gives such text boxes, but it is
  *  not on screen. */

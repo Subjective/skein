@@ -122,7 +122,7 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 19. **Every reader takes counts and searches the same way.** A count repeats a motion (`5j`, `3w`, `2}`) and
     `NG` / `Ngg` go to line N (in a diff, the Nth row; in the chat transcript, which has no line numbers, `G`
     goes to the conversation's true last line, just above the composer: the last reply's action row when it has
-    one, otherwise the start of the last line; `i`, `a`, `esc` or `j` from there go into the composer). Fields take the same counts, before or after an operator (`2d3w`).
+    one, otherwise the start of the last line you can see (a line in a shut fold, like a running command's timer, gives way to the fold's row); `i`, `a`, `esc` or `j` from there go into the composer). Fields take the same counts, before or after an operator (`2d3w`).
     `/` searches forwards and `?` backwards: a prompt opens (the shared menu, prefix `/` or `?`), typing
     highlights every match in the reader and lists them nearest first, `enter` jumps to the one picked. After
     that `n` repeats the search in its direction and `N` the other way, each with a count; going past an end

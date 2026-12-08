@@ -418,6 +418,36 @@ await test('reader: a cursor on a running turn\'s Thinking line stays drawn when
   await keys(p, 'k'); assert.ok((await cursorAt(p))?.on, 'and it moves from there');
 });
 
+/** The reader's cursor: its text, and whether it is drawn where you can see it (not in a shut fold, not off screen). */
+const cursorShows = p => p.evaluate(() => {
+  const h = [...(CSS.highlights.get('vcur') || [])][0], row = document.querySelector('.pane.focus .keep.on .rowcur');
+  const el = row || (h ? h.startContainer.parentElement : null); if (!el) return null;
+  const r = row ? row.getBoundingClientRect() : h.getBoundingClientRect(), s = document.querySelector('.pane.focus .keep.on .thread').getBoundingClientRect();
+  const drawn = el.checkVisibility() && !el.closest('details:not([open]) > :not(summary)') && r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+  return { text: (row ? row.innerText : h.startContainer.data).replace(/\s+/g, ' ').trim().slice(0, 40), drawn };
+});
+await test('reader: G and k while tool calls run land on a row you can see; the cursor stays drawn when the work folds away', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  // "parallel slowly": three tool calls run at once (a running command's timer sits in its shut box) for 4s
+  await composer(p).fill('parallel slowly'); await composer(p).press('Enter');
+  await p.locator('.pane.focus .keep.on .tool.cx .cx-end .spin').first().waitFor({ state: 'attached' });
+  await composer(p).press('Escape'); await keys(p, 'k');
+  let c = await cursorShows(p);
+  assert.ok(c?.drawn, `k: the cursor shows (${JSON.stringify(c)})`);
+  await keys(p, 'g g Shift+G');
+  c = await cursorShows(p);
+  assert.ok(c?.drawn, `G: the cursor shows (${JSON.stringify(c)})`);
+  assert.equal(c.text, 'Ran pnpm test sessions', 'on the running command, the last row');
+  await keys(p, 'k'); assert.ok((await cursorShows(p))?.drawn, 'k moves from there');
+  await keys(p, 'Shift+G');
+  // the calls end and their run folds into one row: the cursor goes to that row
+  await p.locator('.pane.focus .keep.on .tool.run:not([open])').waitFor({ timeout: 15000 }); await settle(p, 100);
+  c = await cursorShows(p);
+  assert.ok(c?.drawn, `after the run folded, the cursor shows (${JSON.stringify(c)})`);
+  assert.match(c.text, /^Read \d files, searched once/, "the run's row");
+  await keys(p, 'k'); assert.ok((await cursorShows(p))?.drawn, 'and moves from there');
+});
+
 await test('reader: closing ctrl-k, ctrl-p, : or the workspace menu puts the reading cursor back (rule 15)', async p => {
   await openChat(p, 'Profile slow orders query');
   await composer(p).press('Escape'); await keys(p, 'k k k w'); await settle(p);
