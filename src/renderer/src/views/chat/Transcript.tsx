@@ -42,7 +42,7 @@ export interface TranscriptCtx {
 // A step's verb and icon: by its tool's name where the name says more than its kind, else by its kind.
 const VERB: Record<string, [string, IconName]> = {
   Write: ['Wrote', 'file'], Glob: ['Listed', 'search'], WebSearch: ['Searched the web', 'globe'], 'Web search': ['Searched the web', 'globe'],
-  'Open page': ['Opened', 'globe'], 'View image': ['Viewed', 'image'], Task: ['Started', 'agent'], TodoWrite: ['Planned', 'check'],
+  'Open page': ['Opened', 'globe'], 'View image': ['Viewed', 'image'], Task: ['Started', 'agent'], TodoWrite: ['Planned', 'check'], AskUserQuestion: ['Asked', 'ask'],
 };
 const KIND: Record<StepKind, [string, IconName]> = {
   read: ['Read', 'file'], search: ['Searched', 'search'], list: ['Listed', 'folder'], command: ['Ran', 'terminal'], web: ['Fetched', 'globe'], mcp: ['', 'plug'], other: ['', 'wrench'],
@@ -332,17 +332,18 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
 function summary(run: Step[]): { text: string; icon: IconName } {
-  const n = { edit: new Set<string>(), read: 0, search: 0, list: 0, command: 0, web: 0, tool: 0, think: 0 };
+  const n = { edit: new Set<string>(), read: 0, search: 0, list: 0, command: 0, web: 0, ask: 0, tool: 0, think: 0 };
   for (const e of run) {
     if (e.t === 'edit') n.edit.add(e.path);
     else if (e.t === 'thinking') n.think++;
+    else if (e.name === 'AskUserQuestion') n.ask += parseInt(e.meta ?? '', 10) || 1;   // its row's meta: "3 questions"
     else { const k = kindOf(e); if (k === 'mcp' || k === 'other') n.tool++; else n[k]++; }
   }
   const files = (x: number) => `${x} file${x > 1 ? 's' : ''}`, times = (x: number) => (x === 1 ? 'once' : x === 2 ? 'twice' : `${x} times`);
   const parts: [number, string, IconName][] = [
     [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
     [n.list, `listed ${n.list} folder${n.list > 1 ? 's' : ''}`, 'folder'], [n.command, `ran ${n.command === 1 ? 'a command' : n.command + ' commands'}`, 'terminal'],
-    [n.web, `fetched ${n.web === 1 ? 'a page' : n.web + ' pages'}`, 'globe'], [n.tool, `used ${n.tool === 1 ? 'a tool' : n.tool + ' tools'}`, 'wrench'], [n.think, 'thought', 'brain'],
+    [n.web, `fetched ${n.web === 1 ? 'a page' : n.web + ' pages'}`, 'globe'], [n.ask, `asked ${n.ask === 1 ? 'a question' : n.ask + ' questions'}`, 'ask'], [n.tool, `used ${n.tool === 1 ? 'a tool' : n.tool + ' tools'}`, 'wrench'], [n.think, 'thought', 'brain'],
   ];
   const on = parts.filter(p => p[0] > 0), t = on.map(p => p[1]).join(', ');
   return { text: t[0].toUpperCase() + t.slice(1), icon: on[0][2] };
@@ -475,8 +476,9 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
       })}</div>;
     case 'image': return <figure className="m-fig" data-src={src}><img src={e.src} alt="" data-zoom onClick={() => openLightbox(e.src)} />{e.cap && <figcaption>{e.cap}</figcaption>}</figure>;
     case 'approval': {
-      const p = pending(c.thread.id);
-      if (p[0]?.id !== e.id) return null;   // one card: the oldest; y / n answer it
+      // questions wait on the composer's top edge (QuestionTray); the rest here, one card: the oldest; y / n answer it
+      const p = pending(c.thread.id).filter(x => x.request.kind !== 'question');
+      if (p[0]?.id !== e.id) return null;
       return <Approval e={e} thread={c.thread} count={p.length} />;
     }
     case 'error': {
@@ -542,7 +544,8 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
   let last = -1; evs.forEach((e, i) => { if (isWork(e)) last = i; });
   if (last < 0) return inOrder(evs, c, f);   // nothing but words: a plain answer
   const lastTodo = evs.filter(e => e.t === 'todo').pop();
-  const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo;
+  // your answers to the agent's questions stay in view, as what you said does
+  const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo || (e.t === 'notice' && e.icon === 'ask');
   const end = live ? evs.length : last + 1;
   const work = evs.slice(0, end).filter(e => !pinned(e) && e.t !== 'todo');
   const nodes: ReactNode[] = [];

@@ -9,8 +9,9 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatSend } from '../../../shared/api';
+import { answeredNote, answerWords } from '../../../shared/questions';
 import { EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, Machine, Question, QuestionAnswer, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
@@ -24,6 +25,8 @@ import type { ListMcpServerStatusResponse } from './protocol/v2/ListMcpServerSta
 import type { McpServerStatus } from './protocol/v2/McpServerStatus';
 import type { QueuedSubmission } from './protocol/v2/QueuedSubmission';
 import type { ThreadItem } from './protocol/v2/ThreadItem';
+import type { ToolRequestUserInputQuestion } from './protocol/v2/ToolRequestUserInputQuestion';
+import type { ToolRequestUserInputResponse } from './protocol/v2/ToolRequestUserInputResponse';
 import type { UserInput } from './protocol/v2/UserInput';
 import { Rpc } from './rpc';
 import { TaskList } from '../tasks';
@@ -584,14 +587,12 @@ export class CodexDriver implements ChatDriver {
     if (this.rpc && this.turn && this.t.sessionId) await this.rpc.request('turn/interrupt', { threadId: this.t.sessionId, turnId: this.turn }).catch(e => log('codex', 'interrupt', e));
   }
 
-  async answer(requestId: string, optionId: string): Promise<void> {
+  async answer(requestId: string, optionId: string, answers?: QuestionAnswer[]): Promise<void> {
     const p = this.approvals.get(requestId);
     if (!p) return;
-    const label = p.req.options.find(o => o.id === optionId)?.label ?? optionId;
     if (p.method === 'item/tool/requestUserInput') {
-      const qs = (p.params.questions as { id: string }[] | undefined) ?? [];
-      if (optionId === 'decline') return this.settle(requestId, p, { answers: {} }, 'Skipped');
-      return this.settle(requestId, p, { answers: { [qs[0]?.id ?? '']: { answers: [label] } } }, `Answered: ${label}`);
+      const qs = p.req.questions ?? [], as = optionId === 'answers' ? answers ?? [] : [];
+      return this.settle(requestId, p, codexAnswers(qs, as), answeredNote(qs, as));
     }
     if (p.method === 'item/permissions/requestApproval') {
       if (optionId === 'decline') return this.settle(requestId, p, { permissions: {}, scope: 'turn' }, 'Denied');
@@ -928,21 +929,36 @@ export class CodexDriver implements ChatDriver {
       case 'item/permissions/requestApproval':
         return { requestId, kind: 'other', title: 'Allow more access?', body: (p.reason as string | null) ?? JSON.stringify(p.permissions, null, 2), options: opts };
       case 'item/tool/requestUserInput': {
-        const q = ((p.questions as { question: string; header?: string; options: { label: string; description: string }[] | null }[]) ?? [])[0];
-        if (!q?.options?.length) return null;
-        return { requestId, kind: 'other', title: q.question, body: q.options.map(o => `${o.label}${o.description ? `: ${o.description}` : ''}`).join('\n'), options: [...q.options.map((o, i) => ({ id: `opt:${i}`, label: o.label, ...(i === 0 ? { primary: true } : {}) })), { id: 'decline', label: 'Skip' }] };
+        const questions = codexQuestions(p.questions as ToolRequestUserInputQuestion[] | undefined);
+        if (!questions.length) return null;
+        return { requestId, kind: 'question', title: questions.length === 1 ? questions[0].text : `Codex has ${questions.length} questions`, body: '', questions, options: [{ id: 'answers', label: 'Submit', primary: true }, { id: 'decline', label: 'Skip' }] };
       }
       default: return null;
     }
   }
 
-  private settle(requestId: string, p: Pending, result: unknown, note: string) {
+  private settle(requestId: string, p: Pending, result: unknown, note: string | { text: string; title?: string; icon?: 'ask' }) {
     if (this.approvals.get(requestId) !== p) return;
     this.approvals.delete(requestId);
-    this.ev({ t: 'notice', id: 'ap-' + requestId, text: note }, true);
+    this.ev({ t: 'notice', id: 'ap-' + requestId, ...(typeof note === 'string' ? { text: note } : note) }, true);
     if (!this.approvals.size && this.turn) this.status('running');
     p.resolve(result);
   }
+}
+
+/** requestUserInput's questions. Codex's own prompt takes notes beside any option, so an answer of your own is
+ *  always open; a question with no options takes only that. */
+export function codexQuestions(raw: ToolRequestUserInputQuestion[] | undefined): Question[] {
+  return (raw ?? []).map(q => ({
+    id: q.id, text: q.question, ...(q.header ? { header: q.header } : {}),
+    options: (q.options ?? []).map(o => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
+    other: true, ...(q.isSecret ? { secret: true } : {}),
+  }));
+}
+
+/** requestUserInput's answers, by question id: the labels picked, then what was typed. A skipped question has none. */
+export function codexAnswers(qs: Question[], as: QuestionAnswer[]): ToolRequestUserInputResponse {
+  return { answers: Object.fromEntries(qs.map((q, i) => [q.id, { answers: answerWords(q, as[i]) ?? [] }])) };
 }
 
 const decline = (method: string, cancel = false): unknown =>

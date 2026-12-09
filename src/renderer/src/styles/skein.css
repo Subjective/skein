@@ -1131,6 +1131,40 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .qtray, .bgtray { --tuck: 22px; --tray-pad: 4px; position: relative; z-index: 0; margin: 0 16px calc(-1 * (var(--tuck) + var(--col-gap, 0px))); padding: var(--tray-pad) 4px calc(var(--tuck) + var(--tray-pad)); border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); }
 .qtray + .comp, .bgtray + .comp { position: relative; z-index: 1; }
 .bgtray + .qtray { z-index: 1; }
+/* questions the agent asks (views/chat/QuestionTray): the same tray shell, nearest the composer */
+.asktray { --tuck: 22px; position: relative; z-index: 2; margin: 0 16px calc(-1 * (var(--tuck) + var(--col-gap, 0px))); padding: 10px 6px calc(var(--tuck) + 8px); border: 1px solid var(--comp-line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--bg-2); overflow: hidden; }
+.asktray + .comp { position: relative; z-index: 3; }
+.ask-h { display: flex; align-items: flex-start; gap: 9px; padding: 0 6px 0 10px; }
+.ask-ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--fg-3); }
+.ask-q { flex: 1; min-width: 0; }
+.ask-k { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; color: var(--fg-3); font-size: 12px; }
+.ask-any { color: var(--fg-4); }
+.ask-t { color: var(--fg); font-size: 14px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-pg { display: flex; align-items: center; gap: 1px; flex: none; margin-top: -2px; }
+.ask-pg .ib { width: 24px; height: 24px; border-radius: 6px; }
+.ask-pg .ib svg.i { width: 14px; height: 14px; }
+.ask-pg .ib:disabled { opacity: .35; }
+.ask-prev svg.i { transform: rotate(180deg); }
+.ask-n { min-width: 42px; text-align: center; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ask-opts { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
+.ask-o { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border-radius: 10px; color: var(--fg); cursor: default; transition: background var(--ease); }
+.ask-o:hover, .ask-o.cur { background: var(--hover); }
+.asktray.kb .ask-o.cur { background: var(--active); }
+.ask-b { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--fg-3); font-size: 11.500px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background var(--ease), color var(--ease), box-shadow var(--ease); }
+.ask-o.on .ask-b { background: var(--fg); box-shadow: none; color: var(--bg); }
+.ask-o .cb { margin: 0 3px; }
+.ask-pen { flex: none; width: 15px; height: 15px; margin: 0 2.500px; color: var(--fg-3); }
+.ask-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ask-lt { font-size: 13.500px; }
+.ask-d { color: var(--fg-3); font-size: 12.500px; line-height: 1.4; }
+.ask-ok { flex: none; width: 15px; height: 15px; color: var(--fg-2); opacity: 0; transition: opacity var(--ease); }
+.ask-o.on .ask-ok { opacity: 1; }
+.ask-other { cursor: text; }
+.ask-f { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; resize: none; background: none; color: var(--fg); font: 13.500px/1.45 var(--sans); }
+.ask-f::placeholder { color: var(--fg-3); }
+.ask-f.secret { -webkit-text-security: disc; }
+.ask-f-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 0 4px; }
+.ask-f-row .btn.sm { margin: 0; }
 .qtray { overflow: hidden; }
 .qrows { max-height: 186px; overflow-y: auto; }
 .qhead { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; color: var(--fg-3); font-size: 12.500px; }

@@ -4,7 +4,7 @@
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { Density, ThreadEvent, ThreadMeta } from '@shared/types';
+import type { Density, QuestionAnswer, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
 import { registerTab, tabSurface } from '../../input/surfaces';
@@ -23,6 +23,7 @@ import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Tran
 import { DENSITY, DENSITY_NAME } from './options';
 import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
 import { QueueTray } from './QueueTray';
+import { QuestionTray } from './QuestionTray';
 import { BgTray } from './BgTray';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
@@ -135,8 +136,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   useEffect(() => { if (t.view === 'chat' && A.backToChat.delete(t.id) && mirror && !outside && !taking) { quietBack.current = true; takeBack(); } }, [t.view]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<string | null>(null);
   const qref = useRef<number | null>(null);
-  const bref = useRef<number | null>(null);
-  const below = useRef<() => boolean>(() => false);   // j off the transcript's last line: the tray or the queue, if any   // the same for the background processes' tray (BgTray)   // the queue row with the keys (QueueTray), for rule 15's place / restore
+  const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)
+  const aref = useRef(false);   // the question tray has the keys (QuestionTray)
+  const below = useRef<() => boolean>(() => false);   // j off the transcript's last line: the tray, the queue or a question, if any
   // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
   // running render, which would hand that render the previous turn's start (or the time the chat opened)
   const [since, setSince] = useState(Date.now);
@@ -151,12 +153,14 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     place: () => {
       if (qref.current != null) return { q: qref.current };
       if (bref.current != null) return { b: bref.current };
+      if (aref.current) return { a: true };
       if (reader.on && reader.root && reader.f) return { root: reader.root, f: { ...reader.f } };
       const s = composer.current?.field()?.state();
       return s ? { ins: s.mode === 'INSERT', pos: s.pos } : null;
     },
     restore: (pl: unknown) => {
-      const r = pl as { root?: HTMLElement; f?: { n: Text; o: number }; ins?: boolean; pos?: number; q?: number; b?: number } | null;
+      const r = pl as { root?: HTMLElement; f?: { n: Text; o: number }; ins?: boolean; pos?: number; q?: number; b?: number; a?: boolean } | null;
+      if (r?.a && toAskRef.current()) return;
       if (r?.q != null) { (document.activeElement as HTMLElement | null)?.blur(); setQcur(r.q); return; }
       if (r?.b != null) { (document.activeElement as HTMLElement | null)?.blur(); setBcur(r.b); return; }
       if (r?.root && r.f && r.root.isConnected && r.f.n.isConnected) { reader.begin(r.root, 'n', r.f); return; }
@@ -198,6 +202,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const answerKey = (yes: boolean) => {
     if (t.kind === 'sub') return false;
     const p = pending(th.id)[0]; if (!p) return false;
+    // questions: y goes to them (they need a choice), n skips them all
+    if (p.request.kind === 'question') { if (yes) toAskRef.current(); else answerReq(th.id, p.request.requestId, p.request.options.at(-1)!.id); return true; }
     const o = p.request.options, pick = yes ? o.find(x => x.primary) || o[0] : o[o.length - 1];
     if (pick) answerReq(th.id, p.request.requestId, pick.id);
     return true;
@@ -253,7 +259,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const by = recentMouse(), listed = !!by?.closest?.('.sc-anchor');
     const u = readingUnder.current, back = u === 'layer' || (u === 'away' && !by && A.steppedInsert() === undefined && !A.justOpened()); if (focused) readingUnder.current = false;
     const onRow = !!(composer.current?.onControls() || editor.current?.onControls());   // its menu closed: the row keeps the keys
-    if (focused && !wasFocused.current && !reader.on && qref.current == null && bref.current == null && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
+    if (focused && !wasFocused.current && !reader.on && qref.current == null && bref.current == null && !aref.current && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
     if (!focused && wasFocused.current) {
       readingUnder.current = reader.on && (S.layers.length ? 'layer' : 'away');
       const el = document.activeElement as HTMLElement | null;
@@ -287,11 +293,12 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   };
   useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit]);
   // the reply also grows without a new event (the Thinking line, the action row under a finished reply, a fold
-  // opening, a picture loading): keep following it
+  // opening, a picture loading), and the thread's own height shrinks as a tray grows over the composer (a question):
+  // keep following it
   useEffect(() => {
     const s = scroller.current, col = read.current; if (!s || !col) return;
     const ro = new ResizeObserver(() => { if (stick.current) s.scrollTop = s.scrollHeight; });
-    ro.observe(col); return () => ro.disconnect();
+    ro.observe(col); ro.observe(s); return () => ro.disconnect();
   }, []);
 
   // ---- sending ----
@@ -367,7 +374,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   useEffect(() => { if (bcur != null && !tasks.length) { setBcur(null); composer.current?.focus(false); } }, [tasks.length]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Onto the tray: from below its last row (its heading while shut), from above (j off the transcript) its heading. */
   const toTray = (top = false) => { if (!tasks.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(null); setBcur(bgOpen && !top ? tasks.length : 0); return true; };
-  below.current = () => toTray(true) || toQueue(0);
+  below.current = () => toTray(true) || toQueue(0) || toAskRef.current();
   const dropQueued = (id: string) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
     void api.chat.dropQueued(th.id, id);
@@ -382,6 +389,23 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       ids.splice(Math.min(i, ids.length), 0, back); void api.chat.orderQueue(th.id, ids);
     };
     toast('Removed from the queue', { icon: 'trash', action: { label: 'Undo', run: () => void undo() } });
+  };
+  // ---- questions the agent asks (QuestionTray), on the composer's top edge ----
+  const ask = t.kind === 'sub' ? undefined : pending(th.id).find(e => e.request.kind === 'question');
+  const [acur, setAcur] = useState(false);
+  aref.current = acur;
+  const toAsk = () => { if (!ask) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(null); setBcur(null); setAcur(true); return true; };
+  const toAskRef = useRef(toAsk); toAskRef.current = toAsk;
+  // a question that comes while nothing is being typed or read takes the keys; else k (or y) goes to it
+  const askId = ask?.request.requestId;
+  useEffect(() => {
+    if (askId && focused && !reader.on && qref.current == null && bref.current == null && !tc.draft.text.trim()) toAsk();
+    if (!askId && aref.current) { setAcur(false); composer.current?.focus(false); }
+  }, [askId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const answerAsk = (answers: QuestionAnswer[] | null) => {
+    if (!ask) return;
+    const r = ask.request;
+    answerReq(th.id, r.requestId, answers ? 'answers' : r.options.at(-1)!.id, answers ?? undefined);
   };
   // ---- edit and resend (G8) ----
   // `insert`: a click on the message, so INSERT with the caret before the clicked character; else the reader's
@@ -688,19 +712,23 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
         ) : (
           <>
           {!!tasks.length && <BgTray tabId={t.id} thread={th.id} tasks={tasks} open={bgOpen} onOpen={setBgOpen} cursor={focused ? bcur : null} onCursor={setBcur}
-            onLeaveDown={() => { setBcur(null); if (!toQueue(0)) composer.current?.focus(false); }}
+            onLeaveDown={() => { setBcur(null); if (!toQueue(0) && !toAsk()) composer.current?.focus(false); }}
             onLeaveUp={() => { setBcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onOpenSub={id => openSub(th, id)} />}
           <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
-            onLeaveDown={() => { setQcur(null); composer.current?.focus(false); }}
+            onLeaveDown={() => { setQcur(null); if (!toAsk()) composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}
             onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
+          {ask && <QuestionTray key={ask.request.requestId} tabId={t.id} req={ask.request} cursor={focused && acur} onCursor={on => { if (on) toAsk(); else setAcur(false); }}
+            onLeaveDown={() => { setAcur(false); composer.current?.focus(false); }}
+            onLeaveUp={() => { setAcur(false); if (toQueue() || toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
+            onAnswer={answerAsk} />}
           <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub ? subName(sub.name) : 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
             showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} model={t.kind === 'sub' ? subTurns.model : undefined} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
-            onLeaveUp={() => { if (toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
-            onFocus={() => { setQcur(null); setBcur(null); }} canContinue={canContinue} />
+            onLeaveUp={() => { if (toAsk() || toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
+            onFocus={() => { setQcur(null); setBcur(null); setAcur(false); }} canContinue={canContinue} />
           </>
         )}
       </div></div>

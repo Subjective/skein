@@ -5,13 +5,14 @@
 import type { ChatSend } from '../shared/api';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from '../shared/commands';
 import type { HarnessOptions } from '../shared/models';
-import type { Harness, Machine, SubHistory, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
+import type { Harness, Machine, QuestionAnswer, SubHistory, TaskOutput, ThreadEvent, ThreadMeta, ViewKind } from '../shared/types';
 import type { Found } from './discover';
 
 export interface ChatDriver {
   send(msg: ChatSend): Promise<void>;
   interrupt(): Promise<void>;
-  answer(requestId: string, optionId: string): Promise<void>;
+  /** `answers`: a question request's, one per question (shared/api chat.answer). */
+  answer(requestId: string, optionId: string, answers?: QuestionAnswer[]): Promise<void>;
   /** Stop driving (handoff to the terminal). Resolves when the harness process has let go of the session. */
   release(): Promise<void>;
   /** The queue (ThreadMeta.queue, filled by send with `queue`): send one now (into the running turn, else as the

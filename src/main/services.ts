@@ -362,7 +362,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         return d.mcp(server, action);
       },
       interrupt: id => driver(id).interrupt(),
-      answer: (id, req, opt) => driver(id).answer(req, opt),
+      answer: (id, req, opt, answers) => driver(id).answer(req, opt, answers),
       drive: async (id, view) => {
         if (view === 'term') {
           handoff.cancel(id);

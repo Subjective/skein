@@ -5,6 +5,7 @@ import { CodexDriver, CodexServers, launchAppServer, type Launch } from './drive
 import { codexHistory, turnEvents } from './history';
 import { commandStep, INIT_PROMPT, itemEvents, unwrap } from './items';
 import { Rpc } from './rpc';
+import type { ThreadEvent } from '../../../shared/types';
 
 const J = (o: object) => JSON.stringify(o);
 
@@ -178,6 +179,39 @@ describe('Codex driver', () => {
     expect(h.view().find(e => e.id === 'ap-cmd1')).toMatchObject({ t: 'notice', text: 'Always allowed: npm test' });
     await d.send({ text: 'also lint' });
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { expectedTurnId: 'turn-1' } });
+  });
+
+  it('asks requestUserInput as a question card (every question, one with no options too) and answers by question id', async () => {
+    const { srv, h, d } = setup({ sessionId: 'cx-1' });
+    await d.send({ text: 'plan it' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    const rid = srv.request('item/tool/requestUserInput', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'ask1', isBlocking: true, questions: [
+      { id: 'db', header: 'Storage', question: 'Which DB?', isOther: false, isSecret: false, options: [{ label: 'Postgres', description: 'Server' }, { label: 'SQLite', description: '' }] },
+      { id: 'name', header: 'Name', question: 'Branch name?', isOther: false, isSecret: false, options: null },
+      { id: 'token', header: 'Token', question: 'API token?', isOther: false, isSecret: true, options: null },
+    ] });
+    await until(() => h.view().some(e => e.t === 'approval'));
+    const card = h.view().find(e => e.t === 'approval') as Extract<ThreadEvent, { t: 'approval' }>;
+    expect(card.request).toMatchObject({ kind: 'question', title: 'Codex has 3 questions', questions: [
+      { id: 'db', header: 'Storage', text: 'Which DB?', options: [{ label: 'Postgres', description: 'Server' }, { label: 'SQLite' }], other: true },
+      { id: 'name', options: [], other: true }, { id: 'token', secret: true }] });
+    await d.answer(card.request.requestId, 'answers', [{ picks: [1] }, { picks: [], text: 'fix/restore' }, null]);
+    await until(() => srv.responses.has(rid));
+    expect(srv.responses.get(rid)).toEqual({ answers: { db: { answers: ['SQLite'] }, name: { answers: ['fix/restore'] }, token: { answers: [] } } });
+    expect(h.view().find(e => e.id === 'ap-ask1')).toMatchObject({ t: 'notice', title: 'Answered 2 of 3 questions' });
+  });
+
+  it('skips a whole requestUserInput with no answers', async () => {
+    const { srv, h, d } = setup({ sessionId: 'cx-1' });
+    await d.send({ text: 'plan it' });
+    srv.notify('turn/started', { threadId: 'cx-1', turn: { id: 'turn-1' } });
+    const rid = srv.request('item/tool/requestUserInput', { threadId: 'cx-1', turnId: 'turn-1', itemId: 'ask2', isBlocking: true, questions: [
+      { id: 'db', header: 'Storage', question: 'Which DB?', isOther: true, isSecret: false, options: [{ label: 'Postgres', description: '' }] }] });
+    await until(() => h.view().some(e => e.t === 'approval'));
+    await d.answer('ask2', 'decline');
+    await until(() => srv.responses.has(rid));
+    expect(srv.responses.get(rid)).toEqual({ answers: { db: { answers: [] } } });
+    expect(h.view().find(e => e.id === 'ap-ask2')).toMatchObject({ t: 'notice', text: 'Skipped the question' });
   });
 
   it('edit and resend while a reply streams: the stopped turn ends first, then it goes from the chat with the message', async () => {

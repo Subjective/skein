@@ -381,9 +381,12 @@ export class ClaudeFold {
       e = ev;
     } else {
       e = { t: 'tool', id, name: toolName(name), arg: toolArg(name, input), status: 'running', kind: stepKind(name), at };
+      // a question: the row says how many ("Asked 3 questions"); the questions and your answers are on the composer,
+      // then in the answers' own block
+      if (name === 'AskUserQuestion') { const n = Array.isArray(input.questions) ? input.questions.length : 1; Object.assign(e, { arg: '', meta: n === 1 ? '1 question' : `${n} questions` }); }
       const desc = name === 'Bash' && typeof input.description === 'string' ? input.description.trim() : '';
       if (desc) e.desc = desc;
-      const params = name === 'Bash' ? undefined : paramsOf(input);
+      const params = name === 'Bash' || name === 'AskUserQuestion' ? undefined : paramsOf(input);
       if (params) e.params = params;
     }
     this.tools.set(id, e);
@@ -412,6 +415,8 @@ export class ClaudeFold {
     if (bg && !isError) { this.update(id, { status: 'running', bg } as Partial<ToolEvent>); return; }
     let text = resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
     const ms = e.at != null ? { ms: Math.max(0, at - e.at) } : {};
+    // questions you skipped come back as an error, but nothing failed
+    if (e.name === 'AskUserQuestion') { this.update(id, { status: 'done', out: clip(text), ...ms } as Partial<ToolEvent>); return; }
     if (e.kind !== 'command') { this.update(id, { status, out: clip(text), ...ms } as Partial<ToolEvent>); return; }
     // a command: how long it ran, and the exit code a failed one leads its output with ("Exit code 1")
     const code = isError ? /^Exit code (\d+)\n?/.exec(text) : null;

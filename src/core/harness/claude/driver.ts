@@ -8,8 +8,9 @@ import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import type { CanUseTool, FastModeDisabledReason, FastModeState, McpServerStatus, Options, PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatSend } from '../../../shared/api';
+import { answeredNote, answerWords } from '../../../shared/questions';
 import { CLAUDE_FAST, EFFORTS, effortId, modelId, modelLabel, PERMS, permId } from '../../../shared/models';
-import type { ApprovalRequest, BgTask, Machine, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
+import type { ApprovalRequest, BgTask, Machine, Question, QuestionAnswer, Queued, TaskOutput, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
@@ -395,7 +396,7 @@ export class ClaudeDriver implements ChatDriver {
     if (this.q && this.running) await this.q.interrupt().catch(e => log('claude', 'interrupt', e));
   }
 
-  async answer(requestId: string, optionId: string): Promise<void> {
+  async answer(requestId: string, optionId: string, answers?: QuestionAnswer[]): Promise<void> {
     const p = this.approvals.get(requestId);
     if (!p) return;
     const allow = (extra: Partial<Extract<PermissionResult, { behavior: 'allow' }>> = {}): PermissionResult => ({ behavior: 'allow', updatedInput: p.input, ...extra });
@@ -407,10 +408,11 @@ export class ClaudeDriver implements ChatDriver {
       this.q?.setPermissionMode(mode).catch(e => log('claude', 'mode', e));
       return this.settle(requestId, p, allow(), 'Plan approved');
     }
-    if (optionId.startsWith('opt:')) {
-      const label = p.req.options.find(o => o.id === optionId)?.label ?? '';
-      const question = String(((p.input.questions as { question?: string }[] | undefined) ?? [])[0]?.question ?? '');
-      return this.settle(requestId, p, allow({ updatedInput: { ...p.input, answers: { [question]: label } } }), `Answered: ${label}`);
+    if (p.req.kind === 'question') {
+      const qs = p.req.questions ?? [], as = optionId === 'answers' ? answers ?? [] : [];
+      // nothing answered: Claude carries on without the answers rather than stopping (Cursor's Skip)
+      if (!qs.some((q, i) => answerWords(q, as[i]))) return this.settle(requestId, p, { behavior: 'deny', message: SKIPPED }, answeredNote(qs, []));
+      return this.settle(requestId, p, allow({ updatedInput: { ...p.input, answers: claudeAnswers(qs, as) } }), answeredNote(qs, as));
     }
     if (optionId === 'deny') return this.settle(requestId, p, { behavior: 'deny', message: 'The user declined this. Wait for their instructions.', interrupt: true }, `Denied: ${p.arg}`);
     if (optionId === 'always') return this.settle(requestId, p, allow({ updatedPermissions: p.suggestions as never }), `Always allowed: ${p.arg}`);
@@ -784,14 +786,24 @@ export class ClaudeDriver implements ChatDriver {
     this.status('wait');
   });
 
-  private settle(requestId: string, p: Pending, r: PermissionResult, note: string) {
+  private settle(requestId: string, p: Pending, r: PermissionResult, note: string | { text: string; title?: string; icon?: 'ask' }) {
     if (this.approvals.get(requestId) !== p) return;
     this.approvals.delete(requestId);
     if (r.behavior === 'deny' && r.interrupt) this.interrupted = true;
-    this.ev({ t: 'notice', id: 'ap-' + requestId, text: note }, true);
+    this.ev({ t: 'notice', id: 'ap-' + requestId, ...(typeof note === 'string' ? { text: note } : note) }, true);
     if (!this.approvals.size && this.running) this.status('running');
     p.done(r);
   }
+}
+
+/** A question request's two answers: send what was answered, or skip it all. */
+export const QUESTION_OPTIONS = [{ id: 'answers', label: 'Submit', primary: true }, { id: 'deny', label: 'Skip' }];
+const SKIPPED = 'The user skipped these questions without answering. Carry on with your best judgment, and say what you assumed.';
+
+/** AskUserQuestion's answers: each question's text to its picks and what was typed, joined as Claude Code joins a
+ *  multi-select's. A skipped one says so, so Claude doesn't read a missing answer as an oversight. */
+export function claudeAnswers(qs: Question[], as: QuestionAnswer[]): Record<string, string> {
+  return Object.fromEntries(qs.map((q, i) => [q.text, answerWords(q, as[i])?.join(', ') ?? '(skipped: the user chose not to answer)']));
 }
 
 type StreamEv = { type: string; index?: number; message?: { id?: string }; content_block?: { type?: string }; delta?: { type?: string; text?: string; thinking?: string } };
@@ -809,9 +821,14 @@ export function approvalFor(tool: string, input: Record<string, unknown>, reques
     options: [{ id: 'accept-edits', label: 'Yes, accept edits', primary: true }, { id: 'approve', label: 'Yes, ask before edits' }, { id: 'deny', label: 'Keep planning' }],
   };
   if (tool === 'AskUserQuestion') {
-    const q = ((input.questions as { question?: string; options?: { label?: string; description?: string }[] }[] | undefined) ?? [])[0];
-    const choices = (q?.options ?? []).map((c, i) => ({ id: `opt:${i}`, label: String(c.label ?? ''), ...(i === 0 ? { primary: true } : {}) }));
-    return { requestId, kind: 'other', title: String(q?.question ?? 'Claude has a question'), body: (q?.options ?? []).map(c => `${c.label}${c.description ? `: ${c.description}` : ''}`).join('\n'), options: [...choices, { id: 'deny', label: 'Skip' }] };
+    const raw = (input.questions as { question?: string; header?: string; multiSelect?: boolean; options?: { label?: string; description?: string }[] }[] | undefined) ?? [];
+    // Claude Code's own prompt always takes an answer of your own too ("Type something")
+    const questions: Question[] = raw.map((q, i) => ({
+      id: String(i), text: String(q.question ?? ''), ...(q.header ? { header: String(q.header) } : {}),
+      options: (q.options ?? []).map(o => ({ label: String(o.label ?? ''), ...(o.description ? { description: String(o.description) } : {}) })),
+      ...(q.multiSelect ? { multi: true } : {}), other: true,
+    }));
+    return { requestId, kind: 'question', title: questions.length === 1 ? questions[0].text : `Claude has ${questions.length} questions`, body: '', questions, options: QUESTION_OPTIONS };
   }
   if (tool === 'Bash') return { requestId, kind: 'command', title: 'Run this command?', body: String(input.command ?? ''), detail: (input.description as string | undefined) ?? o.decisionReason, options: opts(always) };
   if (tool === 'Edit' || tool === 'Write' || tool === 'MultiEdit' || tool === 'NotebookEdit') {
