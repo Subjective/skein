@@ -33,7 +33,7 @@ import { useToolSel } from './mousesel';
 import { baseName, langOf } from './highlight';
 import { registerHooks } from './hooks';
 import { fileAction, numbersOn, openCopyMenu, openFileMenu, registerFile, treeItems, wrapOn } from './fileactions';
-import { bufText, docs, dropBuf, fileKey, isDirty, recheck, saveKey, setBuf, tell, watchKey, type Doc } from './buffers';
+import { bufText, docs, dropBuf, fileKey, fromDisk, isDirty, recheck, saveKey, setBuf, tell, watchKey, type Doc } from './buffers';
 import { diffLines, toHunks } from './linediff';
 import { linkTarget, slugger, type LinkTarget } from './mdlinks';
 import { fileNav, openFile, readText, splitClick, splitKey } from './open';
@@ -95,7 +95,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     const next: Doc = { ...(d || {}), gen: re.gen, loading: true };
     docs.set(key, next);
     void readText(ctx, path).then(r => {
-      Object.assign(next, { loading: false, err: 'error' in r ? r.error : undefined, binary: 'binary' in r, disk: 'text' in r ? r.text : undefined });
+      const t = 'text' in r ? fromDisk(r.text) : undefined;
+      Object.assign(next, { loading: false, err: 'error' in r ? r.error : undefined, binary: 'binary' in r, disk: t?.text, eol: t?.eol });
       tell();
       update();
     });

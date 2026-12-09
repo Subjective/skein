@@ -15,9 +15,17 @@ import { fileNav } from './open';
 
 /** `disk`: the file's text as last read or saved, what unsaved text was typed over. `newer`: the file's text now,
  *  when it changed on disk under unsaved text (cleared once that is saved, reverted or the same again). */
-export interface Doc { disk?: string; newer?: string; err?: string; binary?: boolean; gen: number; base?: string | null; baseGen?: number; loading?: boolean }
+export interface Doc { disk?: string; newer?: string; eol?: '\r\n'; err?: string; binary?: boolean; gen: number; base?: string | null; baseGen?: number; loading?: boolean }
 export const docs = new Map<string, Doc>();
 const bufs = new Map<string, string>();
+
+/** Text as the editor holds it: CodeMirror keeps every line break as \n, so a CRLF file (Windows) is held with \n
+ *  and written back with \r\n. Comparing raw CRLF text with the editor's left an edit-then-undo "unsaved" for good. */
+export function fromDisk(text: string): { text: string; eol?: '\r\n' } {
+  const i = text.indexOf('\n');
+  return i > 0 && text[i - 1] === '\r' ? { text: text.replace(/\r\n/g, '\n'), eol: '\r\n' } : { text };
+}
+const toDisk = (text: string, d?: Doc) => (d?.eol ? text.replace(/\n/g, d.eol) : text);
 
 export const fileKey = (machine: string, dir: string, path: string) => `${machine}\u0000${dir}\u0000${path}`;
 const parts = (key: string) => { const [machine, dir, path] = key.split('\u0000'); return { machine, dir, path }; };
@@ -68,7 +76,7 @@ export async function saveKey(key: string, o: { quiet?: boolean; compare?: () =>
     const d = docs.get(key);
     // what is on disk now: a change the watcher has not reported yet counts too
     if (!rc && d && !o.force) {
-      const cur = await api.fs.read(machine, join(dir, path)).catch(() => undefined);
+      const cur = await api.fs.read(machine, join(dir, path)).then(t => fromDisk(t).text, () => undefined);
       if (cur != null && cur !== d.disk && cur !== now) {
         d.newer = cur; update();
         const a = await askConflict(key, !!o.compare);
@@ -77,7 +85,7 @@ export async function saveKey(key: string, o: { quiet?: boolean; compare?: () =>
         if (a === 'cancel') return false;
       }
     }
-    if (rc) await writeVimrc(now); else await api.fs.write(machine, join(dir, path), now);
+    if (rc) await writeVimrc(now); else await api.fs.write(machine, join(dir, path), toDisk(now, d));
     if (d) { d.disk = now; d.newer = undefined; }
     dropBuf(key);
     const errs = rc ? parseVimrc(now).errors : [];
@@ -120,8 +128,10 @@ export function recheck(key: string): Promise<void> {
   if (!d || d.disk == null || d.loading) return Promise.resolve();
   const busy = reading.get(key); if (busy) return busy;
   const { machine, dir, path } = parts(key);
-  const p = api.fs.read(machine, join(dir, path)).then(text => {
-    if (text.slice(0, 8000).includes('\u0000')) return;
+  const p = api.fs.read(machine, join(dir, path)).then(raw => {
+    if (raw.slice(0, 8000).includes('\u0000')) return;
+    const { text, eol } = fromDisk(raw);
+    d.eol = eol;
     if (takeDisk(d, key, text)) { tell(); update(); }
   }, () => {}).finally(() => reading.delete(key));
   reading.set(key, p);
