@@ -335,6 +335,12 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       else push(thread, sent(m));
       // say "background" and the agent starts background processes (tests/ui background)
       if (/\bbackground\b/i.test(m.text)) background(thread);
+      // say "parallel" and three tool calls run at once (a folded run with a spinner) and end with the turn (tests/ui chat "G while tool calls run")
+      if (/\bparallel\b/i.test(m.text)) {
+        const x = /\bslowly\b/i.test(m.text) ? 8 : 1, ts = [tool('Read', 'sessions/restore.ts'), tool('Grep', 'lastActive'), tool('Shell', 'pnpm test sessions')];
+        later(thread, 200 * x, () => ts.forEach(t => push(thread, { ...t, status: 'running' } as ThreadEvent)));
+        later(thread, 700 * x, () => ts.forEach(t => push(thread, t, true)));
+      }
       if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
       // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
       // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)

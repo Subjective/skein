@@ -195,3 +195,11 @@ await test('looks: the picked option and the keys\' row use the theme tokens in 
     assert.equal(row, active, `${theme}: the keys' row`);
   }
 });
+
+await test('focus: k past the first row reads the thread, and j off its last line comes back to the question', async p => {
+  await ask(p);
+  await keys(p, 'k');   // past the first row: the thread
+  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .asktray .ask-o.cur'));
+  await keys(p, 'Shift+G j');
+  assert.equal(await cur(p), 0, 'the question has the keys again, on its first row');
+});

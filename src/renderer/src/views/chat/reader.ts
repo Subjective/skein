@@ -28,7 +28,8 @@ interface Pt { n: Text; o: number }
 export interface ReaderHost {
   tabId: string;
   /** Back to the composer: 'normal' keeps NORMAL, 'insert' types, 'end' puts the cursor on its last line. */
-  exit(how: 'normal' | 'insert' | 'end'): void;
+  /** 'down': j (or } / ]]) past the last line, on to what is below the transcript (background processes, the queue, the composer). */
+  exit(how: 'normal' | 'insert' | 'end' | 'down'): void;
   /** Edit one of your messages, with the cursor at `offset` in its text, then run `key` there. */
   edit(eventId: string, offset: number, key: string): void;
   /** j / k reached the open edit box: its text takes the keys ('above': j from the reader above it, on its first line),
@@ -70,6 +71,8 @@ export class Reader {
   f: Pt | null = null;
   /** Where the cursor was when the reader last let go of the keys. */
   private mem: Pt | null = null;
+  /** Where it was left before a send forgot it: leader [ still goes back there; k reads from the newest lines. */
+  private kept: Pt | null = null;
   /** The next draw leaves the scroll where it is ('view' entry). */
   private still = false;
   row: HTMLElement | null = null;
@@ -126,7 +129,7 @@ export class Reader {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     if (last) { let n: Node = el; while (n.lastChild) n = n.lastChild; w.currentNode = n; }
     for (let n: Node | null = last ? w.currentNode : w.nextNode(); n; n = last ? w.previousNode() : w.nextNode())
-      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n)) return n as Text;
+      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n) && !folded(n)) return n as Text;
     return null;
   }
   texts(el: Node): Text[] {
@@ -147,7 +150,7 @@ export class Reader {
   /** The first or last character a selection can reach in a message (on the anchor's side of "Worked for"). */
   private edge(el: Element, last: boolean, from: Pt | null = this.a): Pt | null {
     const side = from && el.contains(from.n) ? part(from.n) : undefined;
-    const ns = this.texts(el).filter(n => selectable(n) && (side === undefined || part(n) === side)), n = last ? ns[ns.length - 1] : ns[0]; if (!n) return null;
+    const ns = this.texts(el).filter(n => selectable(n) && !folded(n) && (side === undefined || part(n) === side)), n = last ? ns[ns.length - 1] : ns[0]; if (!n) return null;
     return last ? { n, o: Math.max(0, n.data.trimEnd().length - 1) } : { n, o: n.data.length - n.data.trimStart().length };
   }
 
@@ -159,7 +162,8 @@ export class Reader {
     this.root = root;
     const ns = this.texts(root);
     if (!ns.length) return false;
-    const mem = this.mem && this.mem.n.isConnected && root.contains(this.mem.n) && this.inside(this.mem.n) ? this.mem : null;
+    const m = this.mem ?? (where === 'back' ? this.kept : null);
+    const mem = m && m.n.isConnected && root.contains(m.n) && this.inside(m.n) && !folded(m.n) ? m : null;
     if (where === 'back' && mem) { this.begin(root, 'n', mem); return true; }
     if (where === 'view') {
       const rest = (p: Pt) => { this.still = true; this.begin(root, 'n', p); this.still = false; return true; };
@@ -168,7 +172,9 @@ export class Reader {
       const p = band && this.lastSeen(ns, band, seen);
       if (p) return rest(p);
     }
-    const n = ns[ns.length - 1];
+    // the last line that shows: a running command's timer, or anything else in a shut fold, is drawn nowhere, so
+    // the cursor would vanish there and j / k could find no line from it; the fold's own row stands for it
+    const n = lastShown(ns);
     this.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) });
     if (where === 'end' && !this.row) this.key('0');
     if (where === 'block') this.key('block-start');
@@ -240,12 +246,13 @@ export class Reader {
     this.seen = new MutationObserver(rs => {
       const f = this.f, a = this.a; if (!this.on || !f || !a) return;
       if (!f.n.isConnected || !a.n.isConnected) { this.lost(); return; }
+      if (this.mode === 'n' && folded(f.n)) { this.shut(f.n); return; }   // a fold shut over it (a turn that ended folds its work)
       if (!rs.some(r => r.target === f.n || r.target === a.n)) return;
       for (const p of [f, a]) p.o = Math.max(0, Math.min(p.o, p.n.data.length - 1));
       if (!this.alive()) return;
       this.still = true; try { this.draw(); } finally { this.still = false; }
     });
-    this.seen.observe(root, { characterData: true, childList: true, subtree: true });
+    this.seen.observe(root, { characterData: true, childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
     // a reply not drawn yet (content-visibility) stands in at an estimated height and takes its real one a few frames
     // after it comes near the screen, moving everything under it: the cursor a key just brought into view is put back
     // in view, before that frame is painted
@@ -272,6 +279,17 @@ export class Reader {
   }
   /** The text under the cursor went away while it was drawn: the same character if its message is still there, else
    *  the conversation's last line; in NORMAL (a selection that lost its end ends), without scrolling. */
+  /** The cursor's line went into a shut fold: it goes to the fold's row, the outermost shut one, without scrolling. */
+  private shut(n: Node) {
+    let d: Element | null = null;
+    for (let e = n.parentElement?.closest('details:not([open])'); e; e = e.parentElement?.closest('details:not([open])') ?? null)
+      if (![...e.children].some(c => c.matches('summary') && c.contains(n))) d = e;
+    const sum = d && [...d.children].find(c => c.matches('summary')), t = sum ? this.texts(sum)[0] : null;
+    if (!t) { this.lost(); return; }
+    const p = { n: t, o: t.data.length - t.data.trimStart().length };
+    Object.assign(this, { f: p, a: p, bound: null });
+    this.still = true; try { this.draw(); } finally { this.still = false; }
+  }
   private lost() {
     const root = this.root; if (!root?.isConnected) return;
     let p: Pt | null = null;
@@ -281,7 +299,7 @@ export class Reader {
       for (const n of ns) { if (off < n.data.length) { p = { n, o: off }; break; } off -= n.data.length; }
       if (!p && ns.length) { const n = ns[ns.length - 1]; p = { n, o: Math.max(0, n.data.trimEnd().length - 1) }; }
     }
-    if (!p) { const ns = this.texts(root), n = ns[ns.length - 1]; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
+    if (!p) { const ns = this.texts(root), n = ns.length ? lastShown(ns) : null; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
     if (!p) return;
     Object.assign(this, { f: p, a: p, mode: 'n', bound: null });
     this.still = true; try { this.draw(); } finally { this.still = false; }
@@ -290,7 +308,7 @@ export class Reader {
     this.seen?.disconnect(); this.seen = null;
     this.sized?.disconnect(); this.sized = null;
     if (!this.on) return;
-    this.mem = this.f;   // where k from the field below (or leader [) comes back to
+    this.mem = this.f; this.kept = null;   // where k from the field below (or leader [) comes back to
     this.ghostOn();
     HL?.delete('vcur');
     this.root?.querySelectorAll('.rowcur, .kcur').forEach(x => x.classList.remove('rowcur', 'kcur'));
@@ -327,6 +345,8 @@ export class Reader {
     this.ghost = { el, at, host, ro, mo, redraw };
     this.ghostDraw();
   }
+  /** A new turn was sent: k from the field below reads from the newest lines on screen, not from where you last read. */
+  forget() { if (this.on) return; if (this.mem) this.kept = this.mem; this.mem = null; this.unghost(); }
   /** Take the ghost away (the reader has the keys again, or the transcript is going). */
   unghost() {
     const g = this.ghost; if (!g) return;
@@ -337,7 +357,7 @@ export class Reader {
   private ghostDraw() {
     const g = this.ghost, m = this.mem, root = this.root; if (!g) return;
     let box: DOMRect | null = null;
-    if (!this.on && m && root && m.n.isConnected && root.contains(m.n) && this.inside(m.n)) {
+    if (!this.on && m && root && m.n.isConnected && root.contains(m.n) && this.inside(m.n) && !folded(m.n)) {
       const c = document.createRange(); c.setStart(m.n, m.o); c.setEnd(m.n, Math.min(m.o + 1, m.n.data.length));
       const r = c.getBoundingClientRect(), band = this.band();
       const lit = g.at ? (g.at.isConnected ? g.at : null) : m.n.parentElement;
@@ -358,7 +378,7 @@ export class Reader {
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0, shiftKey: split }));
     if (this.on && this.alive()) this.draw();
   }
-  exit(how: 'normal' | 'insert' | 'end' = 'normal') { this.clear(); getSelection()?.removeAllRanges(); this.host.exit(how); }
+  exit(how: 'normal' | 'insert' | 'end' | 'down' = 'normal') { this.clear(); getSelection()?.removeAllRanges(); this.host.exit(how); }
   /** The node under the cursor went away (the transcript changed): start again at the end. */
   private alive() { return !!this.f && this.f.n.isConnected && !!this.root?.isConnected; }
 
@@ -376,6 +396,7 @@ export class Reader {
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i], r = document.createRange(); r.selectNodeContents(n);
       if (r.getBoundingClientRect().bottom < band.lo) return null;   // everything before is above the screen
+      if (folded(n)) continue;
       const line = [...r.getClientRects()].reverse().find(seen); if (!line) continue;
       const c = document.caretRangeFromPoint?.(line.left + 1, (line.top + line.bottom) / 2);
       const o = c && c.startContainer === n ? c.startOffset : 0;
@@ -565,7 +586,7 @@ export class Reader {
       xs.sort((p, q) => Math.abs(p - x) - Math.abs(q - x));
       for (const px of xs) {
         const c = caretAt(px, y);
-        if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim()) continue;
+        if (!c || c.startContainer.nodeType !== 3 || !this.inside(c.startContainer) || !(c.startContainer as Text).data.trim() || folded(c.startContainer)) continue;
         // a blank line in a code block has no character to draw the cursor on: go on to the line beyond it
         if (blank(c.startContainer as Text, c.startOffset)) continue;
         if (row && row.contains(c.startContainer)) continue;
@@ -596,7 +617,7 @@ export class Reader {
   private across(d: number, rect: DOMRect, x: number, row: HTMLElement | null, sc: HTMLElement): boolean {
     const ns = this.texts(this.root!), i = ns.indexOf(this.f!.n); if (i < 0) return false;
     for (const n of d > 0 ? ns.slice(i + 1) : ns.slice(0, i).reverse()) {
-      if (row?.contains(n)) continue;
+      if (row?.contains(n) || folded(n)) continue;   // a shut fold's lines still have boxes, drawn nowhere
       const r = document.createRange(); r.selectNodeContents(n);
       const lines = () => [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0), rs = lines();
       const k = d > 0 ? rs.findIndex(q => q.top >= rect.bottom - 2) : rs.findLastIndex(q => q.bottom <= rect.top + 2); if (k < 0) continue;
@@ -723,7 +744,7 @@ export class Reader {
     if (this.br) {   // [[ and ]]: your messages before / after
       const b = this.br; this.br = null; if (k !== b) return true;
       const mine = [...this.root!.querySelectorAll('[data-user]')];
-      if (!this.jump(mine, b === '[' ? -1 : 1) && b === ']' && this.mode === 'n') { this.exit(); return true; }
+      if (!this.jump(mine, b === '[' ? -1 : 1) && b === ']' && this.mode === 'n') { this.exit('down'); return true; }
       return settle();
     }
     if (this.z) { this.z = false; if (this.fold(k, this.root!)) return settle(); return true; }
@@ -812,7 +833,7 @@ export class Reader {
       case 'z': this.z = true; return true;
       case '[': case ']': this.br = k; return true;
       case '{': this.jump(this.blocks(), -1); break;
-      case '}': if (!this.jump(this.blocks(), 1) && this.mode === 'n') { this.exit(); return true; } break;
+      case '}': if (!this.jump(this.blocks(), 1) && this.mode === 'n') { this.exit('down'); return true; } break;
       case 'h': case 'left': this.go('backward', 'character'); break;
       case 'l': case 'right': this.go('forward', 'character'); break;
       case 'w': case 'e': case 'b': { const p = this.word(k); if (p && this.ok(p)) this.f = p; break; }
@@ -823,7 +844,7 @@ export class Reader {
         this.still = this.half(k === 'ctrl-d' || k === 'pagedown' ? 1 : -1);
         try { return settle(); } finally { this.still = false; }
       }
-      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit(); return true; } if (!this.on) return true; break;
+      case 'j': case 'down': if (!this.vert(1) && this.mode === 'n') { this.exit('down'); return true; } if (!this.on) return true; break;
       case 'v': case 'V':
         if (this.mode === 'n') this.a = this.f;
         this.mode = this.mode === k ? 'n' : k;
@@ -883,6 +904,11 @@ export function trimToText(root: Element) {
   if (a[0] === r.startContainer && a[1] === r.startOffset && z[0] === r.endContainer && z[1] === r.endOffset) return;
   const fwd = s.anchorNode === r.startContainer && s.anchorOffset === r.startOffset;
   if (fwd) s.setBaseAndExtent(a[0], a[1], z[0], z[1]); else s.setBaseAndExtent(z[0], z[1], a[0], a[1]);
+}
+/** The last of `ns` not in a shut fold (the first when all are). */
+function lastShown(ns: Text[]): Text {
+  for (let i = ns.length - 1; i >= 0; i--) if (!folded(ns[i])) return ns[i];
+  return ns[0];
 }
 /** Inside a shut fold (and not on the summary that folds it): the browser still gives such text boxes, but it is
  *  not on screen. */

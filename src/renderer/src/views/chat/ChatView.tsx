@@ -137,7 +137,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const [sel, setSel] = useState<string | null>(null);
   const qref = useRef<number | null>(null);
   const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)
-  const aref = useRef(false);   // the question tray has the keys (QuestionTray)   // the queue row with the keys (QueueTray), for rule 15's place / restore
+  const aref = useRef(false);   // the question tray has the keys (QuestionTray)
+  const below = useRef<() => boolean>(() => false);   // j off the transcript's last line: the tray, the queue or a question, if any
   // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
   // running render, which would hand that render the previous turn's start (or the time the chat opened)
   const [since, setSince] = useState(Date.now);
@@ -174,6 +175,8 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const reader = useMemo(() => new Reader({
     tabId: t.id,
     exit: how => {
+      // the column reads top to bottom as k climbs it: transcript, background processes, queue, composer
+      if (how === 'down' && below.current()) return;
       if (!composer.current) { idle(); return; }
       composer.current.focus(how === 'insert');
       if (how === 'end') { const f = composer.current.field(); const s = f?.state(); if (f && s) f.set(s.text); }
@@ -304,9 +307,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const send = (alt?: boolean) => {
     if (tc.queued) { saveQueued(); return; }
     const d = tc.draft, text = outgoing(d);
-    if (!text && !d.images.length) { if (canContinue) { stick.current = true; void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) }); } return; }
+    if (!text && !d.images.length) { if (canContinue) { stick.current = true; reader.forget(); void api.chat.send(th.id, { text: '', resume: true, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) }); } return; }
+    // a new turn: k from here reads from the newest lines, not from where you last read (Josh, 2026-12-08)
     stick.current = true;
     const queue = running && t.kind !== 'sub' && ((S.settings.followUp ?? 'queue') === 'queue') !== !!alt;
+    if (!queue) reader.forget();
     const sent = t.kind === 'sub' ? api.chat.send(th.id, { text, images: d.images, sub: t.sub })
       : api.chat.send(th.id, { text, images: d.images, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th), ...(queue ? { queue } : {}) });
     // refused (the terminal is mid-turn, another process has the thread): the message comes back to the composer
@@ -367,7 +372,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const [bcur, setBcur] = useState<number | null>(null);
   bref.current = bcur;
   useEffect(() => { if (bcur != null && !tasks.length) { setBcur(null); composer.current?.focus(false); } }, [tasks.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toTray = () => { if (!tasks.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(null); setBcur(bgOpen ? tasks.length : 0); return true; };
+  /** Onto the tray: from below its last row (its heading while shut), from above (j off the transcript) its heading. */
+  const toTray = (top = false) => { if (!tasks.length) return false; (document.activeElement as HTMLElement | null)?.blur(); setQcur(null); setBcur(bgOpen && !top ? tasks.length : 0); return true; };
+  below.current = () => toTray(true) || toQueue(0) || toAskRef.current();
   const dropQueued = (id: string) => {
     const i = queue.findIndex(x => x.id === id), m = queue[i]; if (!m) return;
     void api.chat.dropQueued(th.id, id);
@@ -492,7 +499,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const resend = () => {
     const ed = tc.edit; if (!ed) return;
     const text = outgoing(ed.draft); if (!text && !ed.draft.images.length) return;
-    rewindTo(th.id, ed.event); rememberQuotes(ed.draft);
+    rewindTo(th.id, ed.event); rememberQuotes(ed.draft); reader.forget();
     void api.chat.send(th.id, { text, images: ed.draft.images, rewind: ed.event, model: th.model, effort: th.effort, perm: th.perm, ...sessionFor(th) });
     tc.edit = undefined; bump(); stick.current = true; composer.current?.focus(true);
   };
