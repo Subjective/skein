@@ -71,6 +71,8 @@ export class Reader {
   f: Pt | null = null;
   /** Where the cursor was when the reader last let go of the keys. */
   private mem: Pt | null = null;
+  /** Where it was left before a send forgot it: leader [ still goes back there; k reads from the newest lines. */
+  private kept: Pt | null = null;
   /** The next draw leaves the scroll where it is ('view' entry). */
   private still = false;
   row: HTMLElement | null = null;
@@ -160,7 +162,8 @@ export class Reader {
     this.root = root;
     const ns = this.texts(root);
     if (!ns.length) return false;
-    const mem = this.mem && this.mem.n.isConnected && root.contains(this.mem.n) && this.inside(this.mem.n) && !folded(this.mem.n) ? this.mem : null;
+    const m = this.mem ?? (where === 'back' ? this.kept : null);
+    const mem = m && m.n.isConnected && root.contains(m.n) && this.inside(m.n) && !folded(m.n) ? m : null;
     if (where === 'back' && mem) { this.begin(root, 'n', mem); return true; }
     if (where === 'view') {
       const rest = (p: Pt) => { this.still = true; this.begin(root, 'n', p); this.still = false; return true; };
@@ -305,7 +308,7 @@ export class Reader {
     this.seen?.disconnect(); this.seen = null;
     this.sized?.disconnect(); this.sized = null;
     if (!this.on) return;
-    this.mem = this.f;   // where k from the field below (or leader [) comes back to
+    this.mem = this.f; this.kept = null;   // where k from the field below (or leader [) comes back to
     this.ghostOn();
     HL?.delete('vcur');
     this.root?.querySelectorAll('.rowcur, .kcur').forEach(x => x.classList.remove('rowcur', 'kcur'));
@@ -343,7 +346,7 @@ export class Reader {
     this.ghostDraw();
   }
   /** A new turn was sent: k from the field below reads from the newest lines on screen, not from where you last read. */
-  forget() { if (this.on) return; this.mem = null; this.unghost(); }
+  forget() { if (this.on) return; if (this.mem) this.kept = this.mem; this.mem = null; this.unghost(); }
   /** Take the ghost away (the reader has the keys again, or the transcript is going). */
   unghost() {
     const g = this.ghost; if (!g) return;

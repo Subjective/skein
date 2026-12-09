@@ -51,8 +51,8 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
    reader's last line goes back down the same way `k` came up: the background processes, then the queue, then the
    field. An open edit box is a stop for the reader's `j` / `k` like any line: `j` from above lands on its first line, `k` from below on its controls, and `j` from its controls reads the line below it. `esc` out of an edit box goes back to where it was opened from: reading that message when the reader opened it (or `j` / `k` brought you in), else the composer. `gg` / `G` in a field stay in its text, as in Vim. Lists stop at their ends; they do not wrap. `k` (or up) from a field
    never scrolls the reader above it: the cursor lands where the reader left it if that is still on screen, else on
-   the bottom line on screen. Sending a new turn forgets where the reader was left, so `k` then reads from the
-   newest lines. The reader's cursor never stands in a shut fold (a closed command box, a folded run): those lines
+   the bottom line on screen. Sending a new turn makes `k` read from the newest lines; leader `[` still goes back
+   to where you were reading. The reader's cursor never stands in a shut fold (a closed command box, a folded run): those lines
    are passed over, and a fold that shuts over the cursor takes it to the fold's row. Leader `[` goes back to where the reader left its cursor, scrolling to it (the
    conversation's last line the first time). The same holds for every field under a reader: the composer, a side
    chat's and a subagent popup's. Each side keeps a hollow ghost of its cursor while the other has the keys: the

@@ -462,16 +462,23 @@ await test('reader: j from a shut command\'s row passes over the lines folded in
   await keys(p, 'k'); assert.equal((await cursorShows(p))?.text, 'Ran pytest tests/queue -x -q');
 });
 
-await test('reader: after you send, k reads from the newest lines, not from where you last read', async p => {
+await test('reader: after you send, k reads from the newest lines; leader [ still goes back to where you were reading', async p => {
   await openChat(p, 'Profile slow orders query');
   await composer(p).press('Escape'); await keys(p, 'k k k k');
   const old = (await cursorShows(p))?.text;
   assert.ok(old && !/ago$/.test(old), 'reading a line of the last reply');
-  await keys(p, 'i'); await p.keyboard.insertText('hello'); await keys(p, 'Enter');
-  assert.equal(await p.locator('.pane.focus .keep.on .rghost:not([hidden])').count(), 0, 'no ghost of the old spot');
-  await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).waitFor();
-  await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
-  await keys(p, 'Escape k');
+  const send = async text => {
+    await keys(p, 'i'); await p.keyboard.insertText(text); await keys(p, 'Enter');
+    assert.equal(await p.locator('.pane.focus .keep.on .rghost:not([hidden])').count(), 0, 'no ghost of the old spot');
+    await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).nth(text === 'hello' ? 0 : 1).waitFor();
+    await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+    await keys(p, 'Escape');
+  };
+  await send('hello');
+  await keys(p, 'Control+Space [');
+  assert.equal((await cursorShows(p))?.text, old, 'leader [: the old spot');
+  await keys(p, 'Escape'); await send('again');
+  await keys(p, 'k');
   const c = await cursorShows(p);
   assert.ok(c?.drawn && c.text !== old, `k: not the old spot (${JSON.stringify(c)})`);
   assert.equal(c.text, 'just now', 'the new reply\'s actions, the bottom line');
