@@ -12,6 +12,7 @@ import type { ComposerHandle } from './Composer';
 import type { Reader } from './reader';
 import { bump, offsetsIn, reload, saveDraft, syncQuotes, tabChat, tokenOf, type Quote } from './state';
 import { termOf } from '../terminal/TerminalView';
+import { selDone, selOf } from '../../input/selection';
 
 // ---- chat tabs on screen, so quotes can find their composer ----
 interface Live { thread: string; draft: string; composer: { current: ComposerHandle | null }; /** The box editing a sent message, while one is open. */ editor?: { current: ComposerHandle | null }; reader: () => Reader; /** Leader `[`: into the reader where its cursor was left, scrolled to (the end the first time). */ enter?: () => boolean }
@@ -187,17 +188,28 @@ export function quoteInto(threadId: string, q: Quote) {
 /** Quote the selection (mouse or reader VISUAL) into the chat, or into a side chat. From a key (mod-l / mod-shift-s), a
  *  selection in a side chat swaps them: mod-l is this side chat and mod-shift-s the parent thread, as its bar lists. */
 export function quoteSelection(side: boolean, byKey = false): boolean {
-  const s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount) return false;
-  const r = s.getRangeAt(0), start = r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement;
-  const src = start?.closest<HTMLElement>('[data-src]'), host = start?.closest<HTMLElement>('[data-tab]');
-  const text = s.toString().replace(/\s+/g, ' ').trim();
-  if (!text || !host) return false;
-  const key = src?.dataset.src || '';
-  const tabId = host.dataset.tab!;
+  const s = getSelection();
+  let text = '', key = '', tabId = '', rect: DOMRect | null = null, offs = {};
+  if (s && !s.isCollapsed && s.rangeCount) {
+    const r = s.getRangeAt(0), start = r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement;
+    const src = start?.closest<HTMLElement>('[data-src]'), host = start?.closest<HTMLElement>('[data-tab]');
+    text = s.toString().replace(/\s+/g, ' ').trim();
+    if (text && host) {
+      key = src?.dataset.src || ''; tabId = host.dataset.tab!; rect = r.getBoundingClientRect();
+      if (src && src.contains(r.endContainer)) offs = offsetsIn(src, r);
+    }
+  }
+  // a code editor's Vim VISUAL, when the page selection does not hold it (input/selection)
+  if (!tabId) {
+    const at = A.currentTab(), p = at && selOf(at.id);
+    const t = p?.text.replace(/\s+/g, ' ').trim();
+    if (!p || !t) return false;
+    text = t; key = p.src; tabId = at.id; rect = p.rect;
+  }
   const lt = live.get(tabId);
   const threadId = lt?.thread || allTabs(ws()).find(x => x.tab.id === tabId)?.tab.thread || quoteTarget()?.thread;
-  lt?.reader().clear(); s.removeAllRanges();
-  const q: Quote = { id: 'q' + Date.now(), text, src: key, ...(src && src.contains(r.endContainer) ? offsetsIn(src, r) : {}) };
+  lt?.reader().clear(); selDone(tabId); s?.removeAllRanges();
+  const q: Quote = { id: 'q' + Date.now(), text, src: key, ...offs };
   const th = thread(threadId), kind = allTabs(ws()).find(x => x.tab.id === tabId)?.tab.kind;
   if (byKey && th?.side) side = !side;
   // Add to Chat goes to the thread itself: from a side chat or a subagent popup, the parent thread's composer
@@ -212,7 +224,6 @@ export function quoteSelection(side: boolean, byKey = false): boolean {
   // Add to Side Chat in a side chat is this side chat; elsewhere it picks one of the thread's (or a new one)
   if (th.side) { if (lt) quoteToTab(tabId, q); return true; }
   const at = /^ev:[^:]+:(.+)$/.exec(key)?.[1];
-  const rect = r.getBoundingClientRect();
-  chooseSide(th, rect, at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
+  chooseSide(th, rect ?? new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0), at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
   return true;
 }

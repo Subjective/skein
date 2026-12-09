@@ -1,14 +1,16 @@
 // The mouse on text in a tool view (the file view, a Changes diff), as in a thread (VIM-MODEL rule 10): a double
 // click selects the word and a drag selects what it covers (VISUAL), a triple click the line (V-LINE), each with the
 // thread's Add to Chat bar (views/chat/SelBar). Each view maps the selection onto its own cursor model; this holds
-// the bar and lets it go as the chat's does: a mousedown anywhere but the bar, or the selection going.
+// the bar and lets it go as the chat's does: a mousedown anywhere but the bar, or the selection going. A Vim VISUAL or
+// V-LINE in a code editor shows the same bar, over the selection the editor draws, until VISUAL ends.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Tab } from '../../state/layout';
 import { SelBar } from '../chat/SelBar';
 
 export interface ToolSel {
-  /** Show the bar over the page's current selection (its text), or hide it (null). */
-  show(text: string | null): void;
+  /** Show the bar over the page's current selection (its text), or over `rect` (a Vim VISUAL the editor draws
+   *  itself), or hide it (null). */
+  show(text: string | null, rect?: () => DOMRect | null): void;
   on: boolean;
   bar: ReactNode;
 }
@@ -16,6 +18,7 @@ export interface ToolSel {
 /** `onClear`: the view drops its VISUAL (the bar went with a click elsewhere, esc, or a quote). */
 export function useToolSel(t: Tab, onClear: () => void): ToolSel {
   const [sel, setSel] = useState<string | null>(null);
+  const at = useRef<(() => DOMRect | null) | undefined>(undefined);
   const clear = useRef(onClear); clear.current = onClear;
   useEffect(() => {
     if (!sel) return;
@@ -25,15 +28,16 @@ export function useToolSel(t: Tab, onClear: () => void): ToolSel {
       if (e.button === 2) { setSel(null); return; }
       setSel(null); getSelection()?.removeAllRanges(); clear.current();
     };
-    const gone = () => { const g = getSelection(); if (!g || g.isCollapsed) { setSel(null); clear.current(); } };
+    // a VISUAL by keys goes when its editor says so (CodeEditor onSel), not with the page selection
+    const gone = () => { const g = getSelection(); if (!at.current && (!g || g.isCollapsed)) { setSel(null); clear.current(); } };
     document.addEventListener('mousedown', away, true);
     document.addEventListener('selectionchange', gone);
     return () => { document.removeEventListener('mousedown', away, true); document.removeEventListener('selectionchange', gone); };
   }, [sel]);
   return {
-    show: x => setSel(x && x.trim() ? x : null),
+    show: (x, rect) => { const on = !!x && !!x.trim(); at.current = on ? rect : undefined; setSel(on ? x : null); },
     on: !!sel,
-    bar: sel ? <SelBar tab={t} text={sel} onDone={() => { setSel(null); clear.current(); }} /> : null,
+    bar: sel ? <SelBar tab={t} text={sel} rect={at.current} onDone={() => { setSel(null); clear.current(); }} /> : null,
   };
 }
 
