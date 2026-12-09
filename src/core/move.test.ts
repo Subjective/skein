@@ -91,6 +91,36 @@ describe('moveSession: Claude Code', () => {
     expect(f.calls).toEqual([]);
     expect(r.patch).toEqual({});
   });
+  describe('a fork with no message of its own yet', () => {
+    const fork = thread('claude', { id: 't2', sessionId: 'fork-1', parent: { id: 't1', at: 'm3' } });
+    const parent = { t: thread('claude'), m: local };
+    it('takes its parent’s transcript and folder to the other machine, for the first message to fork from', async () => {
+      const f = fakeIO({ local: { [src]: 'P', '/home/local/.claude/projects/-w-app/abc-123/tool-results/r.txt': 'R' }, box: { '/home/me/app/x': '' } });
+      const r = await moveSession(fork, local, box, '/home/me/app', f.io, parent);
+      expect(f.calls).toEqual([
+        `send local:${src} -> box:/home/me/.claude/projects/-home-me-app/abc-123.jsonl`,
+        'send local:/home/local/.claude/projects/-w-app/abc-123 -> box:/home/me/.claude/projects/-home-me-app/abc-123 (folder)',
+      ]);
+      expect(f.fs.box['/home/me/.claude/projects/-home-me-app/abc-123/tool-results/r.txt']).toBe('R');
+      expect(r.patch).toEqual({});
+    });
+    it('reads the parent from the machine the parent is on', async () => {
+      const f = fakeIO({ local: { '/w/app/x': '' }, box: { '/home/me/.claude/projects/-home-me-app/abc-123.jsonl': 'P', '/home/me/app/x': '' } });
+      await moveSession({ ...fork, machine: 'box', dir: '/home/me/app' }, box, local, '/w/app', f.io, { t: thread('claude', { machine: 'box' }), m: box });
+      expect(f.calls).toEqual([`send box:/home/me/.claude/projects/-home-me-app/abc-123.jsonl -> local:${join('/home/local/.claude/projects/-w-app/abc-123.jsonl')}`]);
+    });
+    it('copies the parent into a new folder’s project on the same machine', async () => {
+      const f = fakeIO({ local: { [src]: 'P', '/w/b/x': '' } });
+      await moveSession(fork, local, local, '/w/b', f.io, parent);
+      expect(f.calls).toEqual([`copy local ${src} -> ${join('/home/local/.claude/projects/-w-b/abc-123.jsonl')}`]);
+    });
+    it('copies only its own transcript once it has one', async () => {
+      const own = '/home/local/.claude/projects/-w-app/fork-1.jsonl';
+      const f = fakeIO({ local: { [src]: 'P', [own]: 'F' }, box: { '/home/me/app/x': '' } });
+      await moveSession(fork, local, box, '/home/me/app', f.io, parent);
+      expect(f.calls).toEqual([`send local:${own} -> box:/home/me/.claude/projects/-home-me-app/fork-1.jsonl`]);
+    });
+  });
   it('fails when the folder is not there', async () => {
     const f = fakeIO({ local: { [src]: 'T' }, box: {} });
     await expect(moveSession(thread('claude'), local, box, '/home/me/nope', f.io)).rejects.toThrow(/doesn’t exist on box/);

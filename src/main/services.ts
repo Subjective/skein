@@ -327,7 +327,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         harnesses.forget?.(id);
         follows.forget(id);
         await ptys.killThread(id);
-        const r = await moveSession(t, from, to, abs, { ...machineIO, log });
+        // a fork that hasn't forked yet takes its parent's transcript along (core/move)
+        const pt = t.parent ? threads.list().find(x => x.id === t.parent!.id) : undefined;
+        const r = await moveSession(t, from, to, abs, { ...machineIO, log }, pt && { t: pt, m: M(pt.machine) });
         log('move', id, `${from.id}:${t.dir} -> ${to.id}:${abs}`, r.copied.map(c => c.join(' -> ')).join('; ') || 'nothing copied');
         return threads.update(id, { ...r.patch, machine: to.id, dir: abs, status: 'idle' });
       },
