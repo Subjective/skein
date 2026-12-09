@@ -418,6 +418,72 @@ await test('reader: a cursor on a running turn\'s Thinking line stays drawn when
   await keys(p, 'k'); assert.ok((await cursorAt(p))?.on, 'and it moves from there');
 });
 
+/** The reader's cursor: its text, and whether it is drawn where you can see it (not in a shut fold, not off screen). */
+const cursorShows = p => p.evaluate(() => {
+  const h = [...(CSS.highlights.get('vcur') || [])][0], row = document.querySelector('.pane.focus .keep.on .rowcur');
+  const el = row || (h ? h.startContainer.parentElement : null); if (!el) return null;
+  const r = row ? row.getBoundingClientRect() : h.getBoundingClientRect(), s = document.querySelector('.pane.focus .keep.on .thread').getBoundingClientRect();
+  const drawn = el.checkVisibility() && !el.closest('details:not([open]) > :not(summary)') && r.height > 0 && r.top >= s.top && r.bottom <= s.bottom;
+  return { text: (row ? row.innerText : h.startContainer.data).replace(/\s+/g, ' ').trim().slice(0, 40), drawn };
+});
+await test('reader: G and k while tool calls run land on a row you can see; the cursor stays drawn when the work folds away', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  // "parallel slowly": three tool calls run at once (a running command's timer sits in its shut box) for 4s
+  await composer(p).fill('parallel slowly'); await composer(p).press('Enter');
+  await p.locator('.pane.focus .keep.on .tool.cx .cx-end .spin').first().waitFor({ state: 'attached' });
+  await composer(p).press('Escape'); await keys(p, 'k');
+  let c = await cursorShows(p);
+  assert.ok(c?.drawn, `k: the cursor shows (${JSON.stringify(c)})`);
+  await keys(p, 'g g Shift+G');
+  c = await cursorShows(p);
+  assert.ok(c?.drawn, `G: the cursor shows (${JSON.stringify(c)})`);
+  assert.equal(c.text, 'Ran pnpm test sessions', 'on the running command, the last row');
+  await keys(p, 'k'); assert.ok((await cursorShows(p))?.drawn, 'k moves from there');
+  await keys(p, 'Shift+G');
+  // the calls end and their run folds into one row: the cursor goes to that row
+  await p.locator('.pane.focus .keep.on .tool.run:not([open])').waitFor({ timeout: 15000 }); await settle(p, 100);
+  c = await cursorShows(p);
+  assert.ok(c?.drawn, `after the run folded, the cursor shows (${JSON.stringify(c)})`);
+  assert.match(c.text, /^Read \d files, searched once/, "the run's row");
+  await keys(p, 'k'); assert.ok((await cursorShows(p))?.drawn, 'and moves from there');
+});
+
+await test('reader: j from a shut command\'s row passes over the lines folded in it; the ghost and k come back to the row', async p => {
+  await openChat(p, 'Refactor queue worker');   // ends on a running command, its box shut
+  await composer(p).press('Escape'); await keys(p, 'k');
+  let c = await cursorShows(p);
+  assert.ok(c?.drawn, `k: the cursor shows (${JSON.stringify(c)})`);
+  assert.equal(c.text, 'Ran pytest tests/queue -x -q');
+  await keys(p, 'k j'); assert.equal((await cursorShows(p))?.text, 'Ran pytest tests/queue -x -q');
+  await keys(p, 'j');
+  assert.ok(await composer(p).evaluate(el => el === document.activeElement), 'j from the last row: the composer, not into the shut box');
+  const ghost = await p.evaluate(() => { const g = document.querySelector('.pane.focus .keep.on .rghost'), r = document.querySelector('.pane.focus .keep.on .tool.cx > summary').getBoundingClientRect(); if (!g || g.hidden) return null; const q = g.getBoundingClientRect(); return Math.abs(q.top - r.top) <= 4 && q.width > 100; });
+  assert.ok(ghost, 'the ghost rings the row');
+  await keys(p, 'k'); assert.equal((await cursorShows(p))?.text, 'Ran pytest tests/queue -x -q');
+});
+
+await test('reader: after you send, k reads from the newest lines; leader [ still goes back to where you were reading', async p => {
+  await openChat(p, 'Profile slow orders query');
+  await composer(p).press('Escape'); await keys(p, 'k k k k');
+  const old = (await cursorShows(p))?.text;
+  assert.ok(old && !/ago$/.test(old), 'reading a line of the last reply');
+  const send = async text => {
+    await keys(p, 'i'); await p.keyboard.insertText(text); await keys(p, 'Enter');
+    assert.equal(await p.locator('.pane.focus .keep.on .rghost:not([hidden])').count(), 0, 'no ghost of the old spot');
+    await p.locator('.pane.focus .keep.on .m-asst', { hasText: 'browser preview' }).nth(text === 'hello' ? 0 : 1).waitFor();
+    await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+    await keys(p, 'Escape');
+  };
+  await send('hello');
+  await keys(p, 'Control+Space [');
+  assert.equal((await cursorShows(p))?.text, old, 'leader [: the old spot');
+  await keys(p, 'Escape'); await send('again');
+  await keys(p, 'k');
+  const c = await cursorShows(p);
+  assert.ok(c?.drawn && c.text !== old, `k: not the old spot (${JSON.stringify(c)})`);
+  assert.equal(c.text, 'just now', 'the new reply\'s actions, the bottom line');
+});
+
 await test('reader: closing ctrl-k, ctrl-p, : or the workspace menu puts the reading cursor back (rule 15)', async p => {
   await openChat(p, 'Profile slow orders query');
   await composer(p).press('Escape'); await keys(p, 'k k k w'); await settle(p);
