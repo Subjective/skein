@@ -3,7 +3,7 @@
 // a running turn with subagents, approvals (1 of 3), a terminal-driven mirror, errors, side chats.
 import type { ChatSend, NewThread, SkeinEvent } from '@shared/api';
 import type { Harness, Question, QuestionAnswer, Queued, ThreadEvent, ThreadMeta } from '@shared/types';
-import { answeredNote } from '@shared/questions';
+import { answeredNote, answerWords } from '@shared/questions';
 import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer } from '@shared/commands';
 import { SettingsNotices } from '@shared/models';
 
@@ -310,7 +310,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
         const questions = /\bname\b/i.test(m.text) ? [ASK_NAME] : ASK;
         later(thread, 400, () => {
           const rid = 'q' + id();
-          push(thread, tool('AskUserQuestion', questions.map(q => q.text).join(' · '), { status: 'running' }));
+          push(thread, tool('AskUserQuestion', '', { status: 'running', meta: questions.length === 1 ? '1 question' : `${questions.length} questions`, out: '' }));
           push(thread, { t: 'approval', id: 'ap-' + rid, request: { requestId: rid, kind: 'question', title: questions.length === 1 ? questions[0].text : `${th(thread).harness === 'codex' ? 'Codex' : 'Claude'} has ${questions.length} questions`, body: '', questions, options: [{ id: 'answers', label: 'Submit', primary: true }, { id: 'deny', label: 'Skip' }] } });
           status(thread, 'wait');
         });
@@ -364,7 +364,10 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (a.request.kind === 'question') {
         const qs = a.request.questions ?? [];
         const row = [...list].reverse().find(x => x.t === 'tool' && x.name === 'AskUserQuestion' && x.status === 'running');
-        if (row?.t === 'tool') push(thread, { ...row, status: 'done' }, true);
+        // what Claude Code gives back (claudeAnswers)
+        const got = optionId === 'answers' ? answers ?? [] : [];
+        const out = got.some(Boolean) ? `User has answered your questions: ${qs.map((q, i) => `"${q.text}"="${answerWords(q, got[i])?.join(', ') ?? '(skipped)'}"`).join(', ')}. You can now continue with the user's answers in mind.` : 'The user skipped these questions without answering.';
+        if (row?.t === 'tool') push(thread, { ...row, status: 'done', out }, true);
         push(thread, { t: 'notice', id: a.id, ...answeredNote(qs, optionId === 'answers' ? answers ?? [] : []) }, true);
         reply(thread, 'Thanks. I will go with that.');
         return;

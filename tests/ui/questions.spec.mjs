@@ -108,7 +108,7 @@ await test('skip: s passes over one (it reads skipped), S skips them all', async
   await keys(p, 's');
   await tray(p).waitFor({ state: 'detached' });
   const note = await answered(p).innerText();
-  assert.ok(note.includes('Answered 1 of 3 questions') && note.includes('skipped'), note);
+  assert.ok(note.includes('Answered 1 of 3 questions') && note.includes('Skipped') && note.includes('Where should restored sessions keep their state?'), note);
   await composer(p).fill('ask again'); await composer(p).press('Enter');
   await tray(p).waitFor(); await settle(p, 200);
   await keys(p, 'S');
@@ -177,7 +177,8 @@ await test('a question with no options takes only your answer', async p => {
   await keys(p, 'Enter'); await p.keyboard.type('fix/restore-race');
   await keys(p, 'Enter');
   await tray(p).waitFor({ state: 'detached' });
-  assert.equal(await answered(p).innerText(), 'Answered: fix/restore-race');
+  const note = await answered(p).innerText();
+  assert.ok(note.includes('Answered 1 question') && note.includes('What should the new branch be called?') && note.includes('fix/restore-race'), note);
 });
 
 await test('looks: the picked option and the keys\' row use the theme tokens in light and dark', async p => {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Machine, ThreadEvent } from '../../../shared/types';
 import { approvalFor, claudeAnswers, ClaudeDriver, contextParts, usageInfo, type QueryFn } from './driver';
-import { userText } from './fold';
+import { ClaudeFold, userText } from './fold';
 import { createHarnesses } from '..';
 import { claudeContextUsed, claudeSubHistory, currentChain, parseClaudeTranscript } from './history';
 import { workedMs } from '../../../shared/duration';
@@ -500,6 +500,16 @@ describe('Claude driver', () => {
     await d.release();
   });
 
+  it('shows AskUserQuestion as an Asked row with how many questions; skipping them is not a failure', () => {
+    const ev: ThreadEvent[] = [];
+    const g = new ClaudeFold((e, rep) => { const i = ev.findIndex(x => x.id === e.id); if (i >= 0) ev[i] = e; else ev.push(e); void rep; }, () => 0);
+    g.assistant({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'A?' }, { question: 'B?' }] } }] } } as never);
+    expect(ev[0]).toMatchObject({ t: 'tool', name: 'AskUserQuestion', arg: '', meta: '2 questions', status: 'running' });
+    expect((ev[0] as { params?: unknown }).params).toBeUndefined();
+    g.user({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', is_error: true, content: 'The user skipped these questions.' }] } } as never);
+    expect(ev[0]).toMatchObject({ status: 'done', out: 'The user skipped these questions.' });
+  });
+
   it('asks AskUserQuestion as a question card: answers go back in updatedInput; Skip lets Claude carry on', async () => {
     const decisions: unknown[] = [];
     const input = { questions: [
@@ -520,7 +530,7 @@ describe('Claude driver', () => {
     await d.answer(id, 'answers', [{ picks: [1] }, { picks: [0], text: 'Lint' }]);
     await until(() => h.thread('t1').status === 'idle');
     expect(decisions[0]).toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Which DB?': 'SQLite', 'Which checks?': 'Unit, Lint' } } });
-    expect(h.view().find(e => e.id === 'ap-' + id)).toMatchObject({ t: 'notice', icon: 'ask', title: 'Answered 2 questions', text: '- **Storage** SQLite\n- **Checks** Unit, Lint' });
+    expect(h.view().find(e => e.id === 'ap-' + id)).toMatchObject({ t: 'notice', icon: 'ask', title: 'Answered 2 questions', text: '- Which DB?  \n  **SQLite**\n- Which checks?  \n  **Unit, Lint**' });
     // skipped whole: denied without stopping the turn
     await d.send({ text: 'again' });
     await until(() => h.view().filter(e => e.t === 'approval').length === 1);
