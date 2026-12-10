@@ -38,7 +38,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   CodeMirror intends. A quote in a composer is a chip: an atomic range, and a change that touches it takes it whole.
   A composer draws inline Markdown (code, bold, italics, links) and quote lines rendered, Obsidian style (owner,
   2026-12-03): a span's marks show while the cursor touches it (a quote's `>` on its line), so Vim acts on the text
-  as typed and the text sent is that Markdown. Headings, lists, fences and tables stay raw (`markdown` inlinePreview).
+  as typed and the text sent is that Markdown. Since 2026-12-09 (owner) `#` headings and lists draw too: a bullet, a
+  number or a task box (a click ticks it) in place of the marker, which shows as typed while the cursor touches it,
+  and wrapped lines hang under the item's text. `enter` on an item starts the next (the next number) and on an empty
+  item ends the list instead of sending; NORMAL `o` on an item opens the next. Fences, tables and Setext headings stay
+  raw (`markdown` inlinePreview).
   `vimtext` / `VimField` remain for the small fields (menu search, dialogs).
 - Markdown images (`![alt](src)`) draw in a file's Preview and in replies (owner, 2026-12-03). `ui/images` reads a path
   from the file's or thread's machine (SSH too): relative to the file's folder (a leading `/` is the project, as for

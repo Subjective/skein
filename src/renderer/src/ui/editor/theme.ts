@@ -71,6 +71,15 @@ export const skeinTheme = EditorView.theme({
   '.md-quote': { marginLeft: '22px', borderLeft: '2px solid var(--line-2)', paddingLeft: '10px !important', color: 'var(--fg-2)' },
   // a composer's quote line (inlinePreview): the bar at the text's edge, as in a sent message
   '&.md-inline .md-quote': { marginLeft: '2px' },
+  // a composer's heading: the reply's scale, no gap above (it is a prompt's line, not a document's section)
+  '&.md-inline .cm-line.md-h': { paddingTop: '0 !important' },
+  '&.md-inline .md-h1': { lineHeight: '1.4' },
+  // a composer's list item (inlinePreview): the marker in a box --hang wide (set per line), wrapped lines under the text
+  '&.md-inline .cm-line.md-cli': { paddingLeft: 'calc(2px + var(--hang))', textIndent: 'calc(-1 * var(--hang))' },
+  '.md-lh': { display: 'inline-block', width: 'var(--hang)', boxSizing: 'border-box', textIndent: '0', whiteSpace: 'nowrap', userSelect: 'none' },
+  '.md-lh .md-bullet': { width: 'auto', paddingLeft: '.35em' },
+  '.md-num': { color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' },
+  '.md-lh .md-check': { margin: '0 0 -1px .1em' },
   '.md-rule': { display: 'inline-block', width: '100%', borderTop: '1px solid var(--line)', verticalAlign: 'middle' },
   // code: a chat reply's code block (.cblk), its box on the text's left edge and the code inset in it
   '.md-fence': { font: 'var(--mono-w) 12px/1.6 var(--mono)', backgroundColor: 'var(--bg-2) !important', margin: '0 22px', padding: '0 12px !important' },

@@ -18,7 +18,7 @@ import { S, toast, update } from '../../state/store';
 import { KEEPS } from '../VimField';
 import { lineClicks } from './mouse';
 import { route } from './route';
-import { inlinePreview } from './markdown';
+import { inlinePreview, listEnter, listOpen } from './markdown';
 import { skeinTheme } from './theme';
 import { cmOf, feed, idle, keepBridge, modeOf, setupVim, vimKey, typeHere } from './vim';
 
@@ -62,8 +62,9 @@ export interface CodeFieldProps {
   chips?: { re: RegExp; lead?: string; hot: number };
   /** The cursor moved or the text changed. */
   onCursor?(): void;
-  /** Draw inline Markdown (code, bold, italics, links) and quote lines rendered, marks shown where the cursor is
-   *  (editor/markdown.ts inlinePreview). The text stays as typed. */
+  /** Draw inline Markdown (code, bold, italics, links), quote lines, headings and lists rendered, marks shown where
+   *  the cursor is (editor/markdown.ts inlinePreview); enter (and o) on a list item continues the list. The text stays
+   *  as typed. */
   markdown?: boolean;
 }
 
@@ -185,18 +186,24 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
         if (c && m === 'NORMAL' && !idle(c)) feed(c, '<Esc>');
         held.current = ''; return true;
       }
+      // enter on a list item continues the list (or ends it on an empty item) before it sends
+      const list = () => !!props.current.markdown && listEnter(v, props.current.chips?.re);
       if (!S.settings.vim || !c) {
+        if (k === 'enter' && list()) return true;
         if (k === 'enter' && props.current.onEnter) { props.current.onEnter(); return true; }
         if (k === 'esc') { props.current.onLeave?.(); return true; }
         return v.hasFocus ? 'native' : false;
       }
       if (m === 'INSERT') {
+        if (k === 'enter' && list()) return true;
         if (k === 'enter' && props.current.onEnter) { props.current.onEnter(); return true; }
         return native(k, e, m);
       }
       if (m === 'NORMAL' && still) {
         if (k === 'enter' && props.current.onEnter) { props.current.onEnter(); return true; }
         if (k === 'esc') { props.current.onLeave?.(); return true; }
+        // o on a list item opens the next item, as enter does while typing
+        if (k === 'o' && props.current.markdown && listOpen(v, props.current.chips?.re)) { feed(c, 'A'); return true; }
         const { n, last } = lineOf();
         if ((k === 'k' || k === 'up') && n === 1 && props.current.onLeaveUp) { props.current.onLeaveUp(); return true; }
         if ((k === 'j' || k === 'down') && n === last && props.current.onLeaveDown) { props.current.onLeaveDown(); return true; }

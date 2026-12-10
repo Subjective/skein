@@ -405,13 +405,96 @@ export function mdHeadings(state: EditorState): { pos: number; text: string }[] 
 }
 
 // ---------- a composer's light preview ----------
-// Inline marks only (inline code, bold, italic, strikethrough, links) and quote lines, drawn as a chat reply draws
-// them; headings, lists, fences and tables stay as typed, since prompts are short and those get in the way. A mark's
-// syntax shows while the cursor (or a selection) touches that span, not the whole line: a prompt is mostly one line,
-// and it would never read rendered. A quote's `>` shows while the cursor is on its line. Hidden marks are still the
-// text, so Vim's motions, the register and the text sent are the Markdown as typed.
+// Inline marks (inline code, bold, italic, strikethrough, links), quote lines, `#` headings and lists, drawn as a chat
+// reply draws them; fences, tables and Setext headings stay as typed. A mark's syntax shows while the cursor (or a
+// selection) touches that span, not the whole line: a prompt is mostly one line, and it would never read rendered. A
+// quote's `>` shows while the cursor is on its line. A list item's marker (`- `, `1. `, `- [ ] `, with its indent) is
+// drawn as a bullet, a number or a task box, its wrapped lines hung under the text; it shows as typed while the cursor
+// is on it. Hidden marks are still the text, so Vim's motions, the register and the text sent are the Markdown as typed.
 const INLINE = new Set(['Emphasis', 'StrongEmphasis', 'Strikethrough', 'InlineCode', 'Link']);
-const SKIP = /^(FencedCode|CodeBlock|HTMLBlock|Table|ATXHeading\d|SetextHeading\d|CommentBlock|ProcessingInstructionBlock)$/;
+const SKIP = /^(FencedCode|CodeBlock|HTMLBlock|Table|SetextHeading\d|CommentBlock|ProcessingInstructionBlock)$/;
+
+/** A list item's start on its line: its indent, its marker (`-`, `*`, `+`, `1.`, `1)`), the spaces after it and a task
+ *  box (`[ ] `); `end` is where the item's own text starts. */
+const ITEM = /^([ \t]*)([-*+]|(\d{1,9})([.)]))( +|\t|$)(\[[ xX]\](?: |$))?/;
+interface Item { indent: string; mark: string; num: number | null; delim: string; task: string; end: number }
+function itemOf(text: string): Item | null {
+  const m = ITEM.exec(text);
+  if (!m) return null;
+  return { indent: m[1], mark: m[2], num: m[3] ? Number(m[3]) : null, delim: m[4] ?? '', task: m[6] ?? '', end: m[0].length };
+}
+/** How far a list item's text sits from the line's edge (em): its indent, then the marker's box. */
+function hangOf(it: Item): { indent: number; hang: number } {
+  const cols = [...it.indent].reduce((n, ch) => n + (ch === '\t' ? 4 : 1), 0), indent = cols * 0.75;
+  const box = it.num == null || it.task ? 1.5 : 0.9 + 0.6 * String(it.num).length;
+  return { indent, hang: indent + box };
+}
+
+/** A list item's marker, drawn: a bullet, its number, or a task box (a click ticks it, one character of the text). */
+class ItemHead extends WidgetType {
+  constructor(readonly kind: 'bullet' | 'num' | 'task', readonly label: string, readonly indent: number, readonly at: number) { super(); }
+  eq(o: ItemHead) { return o.kind === this.kind && o.label === this.label && o.indent === this.indent && o.at === this.at; }
+  toDOM(view: EditorView) {
+    const w = document.createElement('span'); w.className = 'md-lh'; w.style.paddingLeft = `${this.indent}em`;
+    const m = document.createElement('span');
+    if (this.kind === 'task') {
+      const on = this.label === 'x';
+      m.className = 'md-check' + (on ? ' on' : '');
+      m.setAttribute('role', 'checkbox'); m.setAttribute('aria-checked', String(on));
+      m.onmousedown = e => {
+        if (e.button !== 0) return;
+        e.preventDefault(); e.stopPropagation();
+        view.dispatch({ changes: { from: this.at, to: this.at + 1, insert: on ? ' ' : 'x' } });
+      };
+    } else { m.className = this.kind === 'num' ? 'md-num' : 'md-bullet'; m.textContent = this.kind === 'num' ? this.label : '•'; }
+    w.append(m);
+    return w;
+  }
+  ignoreEvent(e: Event) { return (e.target as Element).classList?.contains('md-check') ?? false; }
+}
+
+/** Inside fenced or indented code, where a `- ` is the code's own text. */
+function inCode(st: EditorState, pos: number) {
+  for (let x: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(st).resolveInner(pos, 1); x; x = x.parent)
+    if (x.name === 'FencedCode' || x.name === 'CodeBlock') return true;
+  return false;
+}
+/** The list item the cursor's line starts with (not in code, not in a chip). */
+function itemAt(view: EditorView, skip?: RegExp) {
+  const st = view.state, ln = st.doc.lineAt(st.selection.main.head), it = itemOf(ln.text);
+  if (!it || inCode(st, ln.from + it.indent.length)) return null;
+  if (skip) {
+    const g = new RegExp(skip.source, 'g'), t = st.doc.toString();
+    for (let m; (m = g.exec(t));) { if (m.index < ln.to && m.index + m[0].length > ln.from) return null; if (!m[0].length) g.lastIndex++; }
+  }
+  return { ln, it };
+}
+/** The marker the next item takes: the next number, a bullet like this one, an empty task box. */
+const nextMark = (it: Item) => it.indent + (it.num == null ? it.mark : `${it.num + 1}${it.delim}`) + ' ' + (it.task ? '[ ] ' : '');
+
+/** enter on a list item, as a notes app does: the next item, its text the rest of the line; on an empty item the list
+ *  ends there (its marker goes). False where enter does its own thing (sends). */
+export function listEnter(view: EditorView, skip?: RegExp): boolean {
+  const sel = view.state.selection.main;
+  if (!sel.empty) return false;
+  const at = itemAt(view, skip); if (!at) return false;
+  const { ln, it } = at;
+  if (!ln.text.slice(it.end).trim()) {
+    view.dispatch({ changes: { from: ln.from, to: ln.to }, selection: { anchor: ln.from }, scrollIntoView: true, userEvent: 'delete' });
+    return true;
+  }
+  const from = Math.max(sel.head, ln.from + it.end), ins = '\n' + nextMark(it);
+  view.dispatch({ changes: { from, insert: ins }, selection: { anchor: from + ins.length }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
+/** Vim's o on a list item: a new item under it (the caller then types at its end). */
+export function listOpen(view: EditorView, skip?: RegExp): boolean {
+  const at = itemAt(view, skip); if (!at) return false;
+  const ins = '\n' + nextMark(at.it);
+  view.dispatch({ changes: { from: at.ln.to, insert: ins }, selection: { anchor: at.ln.to + ins.length }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
 
 function buildInline(view: EditorView, skip: () => RegExp | undefined): DecorationSet {
   const st = view.state, doc = st.doc, out: Range<Decoration>[] = [];
@@ -431,6 +514,36 @@ function buildInline(view: EditorView, skip: () => RegExp | undefined): Decorati
         if (n.name === 'Blockquote') {
           if (inChip(n.from, n.to)) return false;
           for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) out.push(line('md-quote').range(doc.line(l).from));
+          return;
+        }
+        const h = /^ATXHeading(\d)$/.exec(n.name);
+        if (h) {
+          if (inChip(n.from, n.to)) return false;
+          out.push(line('md-h md-h' + h[1]).range(doc.lineAt(n.from).from));
+          return;
+        }
+        if (n.name === 'HeaderMark') {
+          // the leading #s and their space; closing #s on their own
+          const ln = doc.lineAt(n.from), lead = n.from - ln.from === ln.text.length - ln.text.trimStart().length;
+          const to = lead ? Math.min(ln.to, n.to + 1) : n.to;
+          hideOr(n.from, to, touched(n.from, to));
+          return;
+        }
+        if (n.name === 'ListItem') {
+          const ln = doc.lineAt(n.from), it = itemOf(ln.text);
+          if (!it || ln.from + it.indent.length !== n.from || inChip(ln.from, ln.from + it.end)) return;
+          const { indent, hang } = hangOf(it), end = ln.from + it.end;
+          // wrapped lines hang under the item's text, not its marker
+          out.push(Decoration.line({ class: 'md-cli', attributes: { style: `--hang:${hang}em` } }).range(ln.from));
+          if (touched(ln.from, end)) {
+            const m = ln.from + it.indent.length;
+            out.push(cls('md-dim').range(m, m + it.mark.length));
+            if (it.task) { const b = end - it.task.length; out.push(cls('md-dim').range(b, b + 3)); }
+          } else {
+            const kind = it.task ? 'task' : it.num == null ? 'bullet' : 'num';
+            const label = it.task ? (/x/i.test(it.task) ? 'x' : '') : it.num == null ? '' : `${it.num}${it.delim}`;
+            out.push(Decoration.replace({ widget: new ItemHead(kind, label, indent, end - it.task.length + 1) }).range(ln.from, end));
+          }
           return;
         }
         if (n.name === 'QuoteMark') {
