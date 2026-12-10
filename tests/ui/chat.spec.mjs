@@ -797,7 +797,7 @@ await test('edit from the reader: keys typed before the edit box shows (c w, i Z
 await test('edit from the reader and a double-click: the cursor lands on the same character in the Markdown source', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).fill('Intro line\n- **bold** item');
-  await composer(p).press('Enter');
+  await composer(p).press(`${mod}+Enter`);   // enter on a list item would start the next one
   const mine = p.locator('.pane.focus .keep.on .m-user', { hasText: 'Intro line' });
   await mine.waitFor();
   await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
@@ -3875,4 +3875,52 @@ await test('composer Markdown: inline marks draw rendered, their syntax shows wh
   await keys(p, 'Escape g g');
   assert.equal(await c.locator('.md-quote').innerText(), '> quoted', 'and shows on it');
   assert.equal(await c.inputValue(), '> quoted\n\nplain');
+});
+
+await test('composer Markdown: lists draw as bullets, numbers and task boxes, enter and o continue them, headings draw large', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await composer(p).click();
+  const c = composer(p);
+  // enter on an item starts the next one (the next number); enter on an empty item ends the list without sending
+  await p.keyboard.type('1. first'); await p.keyboard.press('Enter');
+  await p.keyboard.type('second'); await p.keyboard.press('Enter');
+  assert.equal(await c.inputValue(), '1. first\n2. second\n3. ', 'enter numbers the next item');
+  await p.keyboard.press('Enter');
+  assert.equal(await c.inputValue(), '1. first\n2. second\n', 'enter on an empty item ends the list, and sends nothing');
+  await p.keyboard.type('- a bullet'); await p.keyboard.press('Enter');
+  await p.keyboard.type('[ ] a task'); await p.keyboard.press('Enter');
+  assert.equal(await c.inputValue(), '1. first\n2. second\n- a bullet\n- [ ] a task\n- [ ] ', 'a task item continues as a task');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('# Heading');
+  // the markers draw rendered off the cursor
+  assert.deepEqual(await c.locator('.md-num').allInnerTexts(), ['1.', '2.']);
+  assert.equal(await c.locator('.md-bullet').count(), 1);
+  assert.equal(await c.locator('.md-check').count(), 1);
+  assert.ok(!(await c.innerText()).includes('- a bullet'), 'the bullet\'s - is hidden');
+  assert.equal(await c.locator('.md-h1').innerText(), 'Heading', 'a heading draws large, its # hidden while you type its text');
+  await keys(p, 'Escape 0');
+  assert.equal(await c.locator('.md-h1').innerText(), '# Heading', 'and shown with the cursor on it');
+  // o on an item opens the next one; the cursor on a marker shows it as typed
+  await keys(p, 'g g');
+  assert.equal(await c.locator('.cm-line').first().textContent(), '1. first');
+  assert.equal(await c.locator('.md-num').count(), 1, 'the cursor\'s item shows its marker as typed');
+  await keys(p, 'o'); await p.keyboard.type('between');
+  assert.equal(await c.inputValue(), '1. first\n2. between\n2. second\n- a bullet\n- [ ] a task\n# Heading', 'o opens the next item');
+  assert.equal(await mode(p), 'INSERT');
+  // a click on a task box ticks it
+  await c.locator('.md-check').click();
+  assert.match(await c.inputValue(), /- \[x\] a task/);
+  // wrapped item lines hang under the text, not the marker
+  await keys(p, 'Escape G'); await keys(p, 'o');
+  await p.keyboard.type('- ' + 'word '.repeat(60));
+  await p.locator('.pane.focus .keep.on .chat .col[data-read]').click(); await settle(p);
+  const edge = await c.locator('.md-cli').last().evaluate(el => {
+    const r = document.createRange(); r.setStartAfter(el.querySelector('.md-lh')); r.setEnd(el, el.childNodes.length);
+    const rs = [...r.getClientRects()].filter(x => x.width > 0), top = rs[0].top;
+    return { first: rs[0].left, wrapped: Math.min(...rs.filter(x => x.top > top + 4).map(x => x.left)) };
+  });
+  assert.ok(Number.isFinite(edge.wrapped), 'the item wraps');
+  assert.ok(Math.abs(edge.wrapped - edge.first) < 2, `a wrapped line starts under the text (${edge.first} vs ${edge.wrapped})`);
+  assert.equal(await c.locator('.md-dim').count(), 0, 'no marker shows without the focus');
+  assert.equal(await c.locator('.md-h1').innerText(), 'Heading');
 });
