@@ -430,7 +430,7 @@ function hangOf(it: Item): { indent: number; hang: number } {
   return { indent, hang: indent + box };
 }
 
-/** A list item's marker, drawn: a bullet, its number, or a task box (a click ticks it, one character of the text). */
+/** A list item's marker, drawn: a bullet (`label` its level's shape), its number, or a task box (a click ticks it, one character of the text). */
 class ItemHead extends WidgetType {
   constructor(readonly kind: 'bullet' | 'num' | 'task', readonly label: string, readonly indent: number, readonly at: number) { super(); }
   eq(o: ItemHead) { return o.kind === this.kind && o.label === this.label && o.indent === this.indent && o.at === this.at; }
@@ -446,7 +446,9 @@ class ItemHead extends WidgetType {
         e.preventDefault(); e.stopPropagation();
         view.dispatch({ changes: { from: this.at, to: this.at + 1, insert: on ? ' ' : 'x' } });
       };
-    } else { m.className = this.kind === 'num' ? 'md-num' : 'md-bullet'; m.textContent = this.kind === 'num' ? this.label : '•'; }
+    } else if (this.kind === 'num') { m.className = 'md-num'; m.textContent = this.label; }
+    // a bullet's shape tells its level: a dot, a ring, a square, then again (as a browser draws nested lists)
+    else m.className = 'md-bullet md-b' + this.label;
     w.append(m);
     return w;
   }
@@ -541,7 +543,9 @@ function buildInline(view: EditorView, skip: () => RegExp | undefined): Decorati
             if (it.task) { const b = end - it.task.length; out.push(cls('md-dim').range(b, b + 3)); }
           } else {
             const kind = it.task ? 'task' : it.num == null ? 'bullet' : 'num';
-            const label = it.task ? (/x/i.test(it.task) ? 'x' : '') : it.num == null ? '' : `${it.num}${it.delim}`;
+            let depth = 0;
+            for (let x = n.node.parent; x; x = x.parent) if (x.name === 'ListItem') depth++;
+            const label = it.task ? (/x/i.test(it.task) ? 'x' : '') : it.num == null ? String(depth % 3) : `${it.num}${it.delim}`;
             out.push(Decoration.replace({ widget: new ItemHead(kind, label, indent, end - it.task.length + 1) }).range(ln.from, end));
           }
           return;

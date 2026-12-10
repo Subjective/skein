@@ -77,7 +77,10 @@ export const skeinTheme = EditorView.theme({
   // a composer's list item (inlinePreview): the marker in a box --hang wide (set per line), wrapped lines under the text
   '&.md-inline .cm-line.md-cli': { paddingLeft: 'calc(2px + var(--hang))', textIndent: 'calc(-1 * var(--hang))' },
   '.md-lh': { display: 'inline-block', width: 'var(--hang)', boxSizing: 'border-box', textIndent: '0', whiteSpace: 'nowrap', userSelect: 'none' },
-  '.md-lh .md-bullet': { width: 'auto', paddingLeft: '.35em' },
+  // a composer's bullet by its level: a dot, a ring, a square (then again), drawn so each is the same size in any font
+  '.md-lh .md-bullet': { width: '.34em', height: '.34em', margin: '0 0 .14em .45em', verticalAlign: 'middle', boxSizing: 'border-box', borderRadius: '50%', backgroundColor: 'var(--fg-3)' },
+  '.md-lh .md-b1': { backgroundColor: 'transparent', border: '1.2px solid var(--fg-3)' },
+  '.md-lh .md-b2': { borderRadius: '1px' },
   '.md-num': { color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' },
   '.md-lh .md-check': { margin: '0 0 -1px .1em' },
   '.md-rule': { display: 'inline-block', width: '100%', borderTop: '1px solid var(--line)', verticalAlign: 'middle' },
