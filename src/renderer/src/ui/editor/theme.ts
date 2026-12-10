@@ -15,6 +15,10 @@ export const skeinTheme = EditorView.theme({
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--fg)' },
   '.cm-fat-cursor': { background: 'var(--fg) !important', color: 'var(--bg) !important', borderRadius: '1px', outline: 'none !important' },
   '&:not(.cm-focused) .cm-fat-cursor': { background: 'none !important', outline: '1px solid var(--fg-4) !important', color: 'inherit !important' },
+  // over a selection (v, V) the block gives way to the mouse's look: its character in the selection colour, the thin
+  // caret at the selection's moving end (after the character going forward, before it going back)
+  '&.has-sel.cm-focused .cm-fat-cursor': { background: 'none !important', color: 'transparent !important', borderRadius: '0', boxShadow: 'inset -1.2px 0 0 var(--fg)' },
+  '&.has-sel.sel-back.cm-focused .cm-fat-cursor': { boxShadow: 'inset 1.2px 0 0 var(--fg)' },
   // one selection colour in v, V and with the mouse
   '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': { background: 'var(--sel) !important' },
   '.cm-content ::selection': { background: 'transparent !important' },

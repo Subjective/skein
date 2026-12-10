@@ -196,6 +196,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       const v = view.current; if (!v) return false;
       const cm = cmOf(v); if (!cm) return false;
       keepBridge();
+      visualRef.current();
       const m = mode(), still = idle(cm) && !held.current;
       if (props.current.onKey?.(k, { mode: m, idle: still && m === 'NORMAL', held: held.current })) { held.current = ''; return true; }
       if (!S.settings.vim) return v.hasFocus ? 'native' : false;
@@ -266,7 +267,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       cmKeymap.of([...defaultKeymap, ...historyKeymap]),
       skeinTheme, skeinHighlight,
       comp.lang.of([]), comp.marks.of([]), comp.find.of([]), comp.diff.of([]),
-      EditorView.editorAttributes.compute(['selection'], s => ({ class: s.selection.ranges.some(r => !r.empty) ? 'has-sel' : '' })),
+      EditorView.editorAttributes.compute(['selection'], s => {
+        const m = s.selection.main;
+        return { class: s.selection.ranges.some(r => !r.empty) ? (m.head < m.anchor ? 'has-sel sel-back' : 'has-sel') : '' };
+      }),
       EditorView.contentAttributes.of({ 'aria-label': props.current.path, spellcheck: 'false', 'data-input': '' }),
       EditorView.updateListener.of(u => {
         if (u.docChanged && !outside.current) props.current.onChange(u.state.doc.toString());
@@ -279,13 +283,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     const v = new EditorView({ state, parent: el });
     view.current = v;
     const cm = cmOf(v);
-    // a Vim VISUAL / V-LINE offers Add to Chat as a mouse selection does, following the selection as keys move it
-    let vis = false;
-    const visual = () => {
+    // a Vim VISUAL / V-LINE offers Add to Chat as a mouse selection does, following the selection as keys move it.
+    // Read once the key is done: Vim sets the selection and the mode in either order, and the listener above is lost
+    // when the Vim extension is swapped (Vim keys toggled), so every key and selection change asks again.
+    let vis = false, soon = false;
+    const check = () => {
+      soon = false; if (view.current !== v) return;
       const m = S.settings.vim ? modeOf(cmOf(v)) : 'INSERT', s = v.state.selection.main;
       if ((m === 'VISUAL' || m === 'V-LINE') && !s.empty) { vis = true; props.current.onSel?.(v.state.sliceDoc(s.from, s.to), () => selRect(v)); }
       else if (vis) { vis = false; props.current.onSel?.(null); }
     };
+    const visual = () => { if (!soon) { soon = true; setTimeout(check, 0); } };
     visualRef.current = visual;
     cm?.on('vim-mode-change', () => { update(x => { x.tick++; }); visual(); });
     // the mouse (VIM-MODEL rule 10): a click types where it lands, as in the composer, so a mouse selection (drag,
