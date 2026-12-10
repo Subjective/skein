@@ -1768,6 +1768,12 @@ await test('file: v and V offer Add to Chat as a mouse selection does, following
   assert.ok(await bar(p).isVisible(), 'Add to Chat bar over VISUAL');
   const at = await bar(p).boundingBox(), line = await F(p).locator('.cm-line').nth(1).boundingBox();
   assert.ok(at.y + at.height <= line.y + 1, 'the bar sits above the selected line');
+  // drawn as the mouse draws it: the cursor's character in the selection colour, a thin caret after it (before it going back)
+  const cur = () => F(p).locator('.cm-fat-cursor').evaluate(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.boxShadow]; });
+  assert.equal((await cur())[0], 'rgba(0, 0, 0, 0)', 'no block over the selection');
+  assert.match((await cur())[1], /-1\.2px 0px 0px/, 'the caret on the right going forward');
+  await keys(p, 'b b');
+  assert.match((await cur())[1], /\b1\.2px 0px 0px/, 'on the left going back');
   await keys(p, 'Escape');
   assert.equal(await bar(p).count(), 0, 'esc lets it go');
   // V-LINE: the bar follows j; its Add to Chat quotes the lines and ends V-LINE

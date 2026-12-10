@@ -263,7 +263,10 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       comp.chips.of(chipsExt(chipCfg(props.current.chips))),
       props.current.markdown ? inlinePreview(() => props.current.chips?.re) : [],
       EditorView.contentAttributes.of({ spellcheck: 'false', 'data-input': '', 'aria-multiline': 'true', role: 'textbox' }),
-      EditorView.editorAttributes.compute(['selection'], s => ({ class: s.selection.ranges.some(r => !r.empty) ? 'has-sel' : '' })),
+      EditorView.editorAttributes.compute(['selection'], s => {
+        const m = s.selection.main;
+        return { class: s.selection.ranges.some(r => !r.empty) ? (m.head < m.anchor ? 'has-sel sel-back' : 'has-sel') : '' };
+      }),
       EditorView.domEventHandlers({ paste: e => { props.current.onPaste?.(e); return e.defaultPrevented; } }),
       // shift-enter (and enter with no owner to send) is a newline, in INSERT
       cmKeymap.of([{ key: 'Shift-Enter', run: v => { v.dispatch(v.state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' }); return true; } }]),
