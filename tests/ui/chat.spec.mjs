@@ -3877,6 +3877,19 @@ await test('composer Markdown: inline marks draw rendered, their syntax shows wh
   assert.equal(await c.inputValue(), '> quoted\n\nplain');
 });
 
+await test('composer Markdown: a nested bullet\'s shape tells its level (dot, ring, square, then again); numbers stay numbers', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  const c = composer(p);
+  await c.fill('- one\n  - two\n    - three\n      - four\n        1. five\n- back');
+  await p.locator('.pane.focus .keep.on .chat .col[data-read]').click(); await settle(p);
+  assert.deepEqual(await c.locator('.md-bullet').evaluateAll(els => els.map(e => e.className)),
+    ['md-bullet md-b0', 'md-bullet md-b1', 'md-bullet md-b2', 'md-bullet md-b0', 'md-bullet md-b0']);
+  assert.deepEqual(await c.locator('.md-num').allInnerTexts(), ['1.']);
+  const look = await c.locator('.md-bullet').evaluateAll(els => els.slice(0, 3).map(e => { const s = getComputedStyle(e); return [s.borderRadius, s.backgroundColor === 'rgba(0, 0, 0, 0)']; }));
+  assert.deepEqual(look.map(x => x[1]), [false, true, false], 'the ring is hollow, the dot and square filled');
+  assert.equal(look[2][0], '1px', 'the third level is a square');
+});
+
 await test('composer Markdown: lists draw as bullets, numbers and task boxes, enter and o continue them, headings draw large', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).click();
