@@ -474,8 +474,8 @@ function itemAt(view: EditorView, skip?: RegExp) {
 /** The marker the next item takes: the next number, a bullet like this one, an empty task box. */
 const nextMark = (it: Item) => it.indent + (it.num == null ? it.mark : `${it.num + 1}${it.delim}`) + ' ' + (it.task ? '[ ] ' : '');
 
-/** enter on a list item, as a notes app does: the next item, its text the rest of the line; on an empty item the list
- *  ends there (its marker goes). False where enter does its own thing (sends). */
+/** shift-enter on a list item, as a notes app's enter: the next item, its text the rest of the line; on an empty item
+ *  the list ends there (its marker goes). False where it is a plain newline. */
 export function listEnter(view: EditorView, skip?: RegExp): boolean {
   const sel = view.state.selection.main;
   if (!sel.empty) return false;

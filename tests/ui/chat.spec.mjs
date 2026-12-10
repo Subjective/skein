@@ -797,7 +797,7 @@ await test('edit from the reader: keys typed before the edit box shows (c w, i Z
 await test('edit from the reader and a double-click: the cursor lands on the same character in the Markdown source', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).fill('Intro line\n- **bold** item');
-  await composer(p).press(`${mod}+Enter`);   // enter on a list item would start the next one
+  await composer(p).press('Enter');   // enter sends, from a list item too
   const mine = p.locator('.pane.focus .keep.on .m-user', { hasText: 'Intro line' });
   await mine.waitFor();
   await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
@@ -3890,20 +3890,20 @@ await test('composer Markdown: a nested bullet\'s shape tells its level (dot, ri
   assert.equal(look[2][0], '1px', 'the third level is a square');
 });
 
-await test('composer Markdown: lists draw as bullets, numbers and task boxes, enter and o continue them, headings draw large', async p => {
+await test('composer Markdown: lists draw as bullets, numbers and task boxes, shift-enter and o continue them, headings draw large', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).click();
   const c = composer(p);
-  // enter on an item starts the next one (the next number); enter on an empty item ends the list without sending
-  await p.keyboard.type('1. first'); await p.keyboard.press('Enter');
-  await p.keyboard.type('second'); await p.keyboard.press('Enter');
-  assert.equal(await c.inputValue(), '1. first\n2. second\n3. ', 'enter numbers the next item');
-  await p.keyboard.press('Enter');
-  assert.equal(await c.inputValue(), '1. first\n2. second\n', 'enter on an empty item ends the list, and sends nothing');
-  await p.keyboard.type('- a bullet'); await p.keyboard.press('Enter');
-  await p.keyboard.type('[ ] a task'); await p.keyboard.press('Enter');
+  // shift-enter on an item starts the next one (the next number); on an empty item it ends the list
+  await p.keyboard.type('1. first'); await p.keyboard.press('Shift+Enter');
+  await p.keyboard.type('second'); await p.keyboard.press('Shift+Enter');
+  assert.equal(await c.inputValue(), '1. first\n2. second\n3. ', 'shift-enter numbers the next item');
+  await p.keyboard.press('Shift+Enter');
+  assert.equal(await c.inputValue(), '1. first\n2. second\n', 'shift-enter on an empty item ends the list');
+  await p.keyboard.type('- a bullet'); await p.keyboard.press('Shift+Enter');
+  await p.keyboard.type('[ ] a task'); await p.keyboard.press('Shift+Enter');
   assert.equal(await c.inputValue(), '1. first\n2. second\n- a bullet\n- [ ] a task\n- [ ] ', 'a task item continues as a task');
-  await p.keyboard.press('Enter');
+  await p.keyboard.press('Shift+Enter');
   await p.keyboard.type('# Heading');
   // the markers draw rendered off the cursor
   assert.deepEqual(await c.locator('.md-num').allInnerTexts(), ['1.', '2.']);
