@@ -14,6 +14,8 @@ import { knownDirs, openFolderPicker, openMenu } from './overlays';
 import { base, projectName } from './meta';
 import { threadDrag, type PaneDrag } from './tabdrag';
 import * as A from '../state/actions';
+import type { Tab } from '../state/layout';
+import { newPlace, placeNew } from './Launcher';
 
 type Place = 'top-start' | 'bottom-start';
 
@@ -25,20 +27,32 @@ const projectsOn = (m: string) => [...new Set(S.threads.filter(t => t.machine ==
 /** Can't go to that machine at all (offline, no CLI): the dialog says why rather than a folder picker. */
 const machineBlocked = (t: ThreadMeta, mid: string) => { const m = machine(mid); return !m || (m.ssh && m.link !== 'up') || !m.has.includes(t.harness); };
 
-/** Where can this thread go: every project on every machine, and any other folder. */
-export function moveMenu(id: string, anchor: HTMLElement, place: Place = 'bottom-start') {
-  const t = thread(id); if (!t) return;
+/** Every project on every machine, and any other folder (through the folder menu); `here` is left out. */
+function placeMenu(anchor: HTMLElement, place: Place, here: { m: string; d: string }, pick: (m: string, d: string) => void,
+  o: { search: string; other: (m: string) => void }) {
   openMenu<{ m: string; d?: string }>({
-    anchor: anchor.getBoundingClientRect(), place, width: 320, className: 'move-to', search: { placeholder: 'Move to a project or folder' },
+    anchor: anchor.getBoundingClientRect(), place, width: 320, className: 'move-to', search: { placeholder: o.search },
     items: S.machines.flatMap(m => [
       { head: true, label: m.name, icon: <Icon name={m.ssh ? 'host' : 'laptop'} /> },
-      ...projectsOn(m.id).filter(d => !(m.id === t.machine && d === t.dir)).map(d => ({ label: projectName(m.id, d), hint: d, icon: <Icon name="folder" />, data: { m: m.id, d } })),
+      ...projectsOn(m.id).filter(d => !(m.id === here.m && d === here.d)).map(d => ({ label: projectName(m.id, d), hint: d, icon: <Icon name="folder" />, data: { m: m.id, d } })),
       { label: 'Other folder…', hint: m.name, icon: <Icon name="folderOpen" />, data: { m: m.id } },
     ]),
-    onPick: it => {
-      const to = it.data!;
-      if (to.d) openMove(id, to.m, to.d); else pickFolder(id, to.m, anchor, place);
-    },
+    onPick: it => { const to = it.data!; if (to.d) pick(to.m, to.d); else o.other(to.m); },
+  });
+}
+
+/** Where can this thread go. */
+export function moveMenu(id: string, anchor: HTMLElement, place: Place = 'bottom-start') {
+  const t = thread(id); if (!t) return;
+  placeMenu(anchor, place, { m: t.machine, d: t.dir }, (m, d) => openMove(id, m, d), { search: 'Move to a project or folder', other: m => pickFolder(id, m, anchor, place) });
+}
+
+/** Where a new tab starts its thread: the same menu, and a pick just sets the tab's machine and folder. */
+function startMenu(t: Tab, anchor: HTMLElement) {
+  const { m, dir } = newPlace(t), here = { m: m?.id || 'local', d: dir };
+  placeMenu(anchor, 'top-start', here, (mid, d) => placeNew(t, mid, d), {
+    search: 'Start in a project or folder',
+    other: mid => openFolderPicker(mid, anchor.getBoundingClientRect(), d => placeNew(t, mid, d), { place: 'top-start', width: 320, current: mid === here.m ? dir : undefined, recent: true }),
   });
 }
 
@@ -50,12 +64,17 @@ export function pickFolder(id: string, mid: string, anchor: HTMLElement, place: 
   openFolderPicker(mid, anchor.getBoundingClientRect(), d => openMove(id, mid, d), { place, width: 320, exclude: d => mid === t.machine && d === t.dir });
 }
 
-/** The status bar's machine and folder, `:moveto`, leader m: the same menu for the focused tab's thread, above the bar. */
+/** The status bar's machine and folder, `:moveto`, leader m: the same menu for the focused tab's thread, above the
+ *  bar. On a new tab, where its thread will start. */
 export function moveHere() {
   const t = A.currentTab(), th = thread(t.thread);
-  if (!th || th.side || th.archived) { toast('Only a thread can move'); return; }
+  const fresh = t.kind === 'new';
+  if (!fresh && (!th || th.side || th.archived)) { toast('Only a thread can move'); return; }
   // a frame first: from the leader, the bar is still drawing the leader's keys in place of the folder
-  requestAnimationFrame(() => { const at = document.querySelector<HTMLElement>('#status .sb-loc') || document.getElementById('status'); if (at) moveMenu(th.id, at, 'top-start'); });
+  requestAnimationFrame(() => {
+    const at = document.querySelector<HTMLElement>('#status .sb-loc') || document.getElementById('status'); if (!at) return;
+    if (fresh) startMenu(t, at); else moveMenu(th!.id, at, 'top-start');
+  });
 }
 
 /** A thread dropped on a machine heading: a folder there with the same repo name goes straight to the dialog

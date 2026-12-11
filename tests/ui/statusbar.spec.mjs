@@ -99,8 +99,39 @@ test('status bar: the machine and folder open the move menu above them, by click
   assert.match(await locBtn(p).innerText(), /linux[\s\S]*~\/repo\/trade-ticker/);
 });
 
-test('status bar: a tab with no thread has no move button, and leader m says why', async p => {
+test('status bar: on a new tab the machine and folder pick where the thread starts, by click or leader m', async p => {
   // the app opens on a new-thread tab
+  const machineChip = p.locator('.newp .under .chip').first(), pathChip = p.locator('.newp .under .path');
+  assert.equal(await locBtn(p).count(), 1);
+  assert.equal((await locBtn(p).innerText()).replace(/\s+/g, ''), (await machineChip.innerText() + await pathChip.innerText()).replace(/\s+/g, ''));
+  await locBtn(p).click();
+  await settle(p, 300);
+  assert.equal(await p.locator('.menu.move-to').count(), 1);
+  await above(p, locBtn(p));
+  assert.equal(await p.locator('.menu input').getAttribute('placeholder'), 'Start in a project or folder');
+  await keys(p, 'Escape Escape');
+  assert.equal(await p.locator('.menu').count(), 0);
+  // leader m: the same menu; a pick sets the tab's machine and folder, with no move dialog
+  await p.locator('#status').click({ position: { x: 1000, y: 13 } });
+  await keys(p, 'Control+Space m');
+  await settle(p, 300);
+  assert.equal(await p.locator('.menu.move-to').count(), 1);
+  await p.keyboard.type('trade');
+  await keys(p, 'Enter');
+  await settle(p, 500);
+  assert.equal(await p.locator('[role=dialog].mv').count(), 0);
+  assert.match(await locBtn(p).innerText(), /linux[\s\S]*~\/repo\/trade-ticker/);
+  assert.match(await machineChip.innerText(), /linux/);
+  assert.match(await pathChip.innerText(), /~\/repo\/trade-ticker/);
+  // Other folder… opens the folder field for that machine
+  await locBtn(p).click(); await settle(p, 300);
+  await menu(p).locator('.mi', { hasText: 'Other folder' }).first().click(); await settle(p, 300);
+  assert.equal(await p.locator('.menu.dirs').count(), 1);
+});
+
+test('status bar: a tab with no thread to start or move (a shell) has no move button, and leader m says why', async p => {
+  await p.locator('.newp .cards .card', { hasText: 'Shell' }).click();
+  await settle(p, 400);
   assert.equal(await locBtn(p).count(), 0);
   assert.equal(await p.locator('#status span.sb-loc').count(), 1);
   await p.locator('#status').click({ position: { x: 1000, y: 13 } });
