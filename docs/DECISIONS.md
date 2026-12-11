@@ -40,8 +40,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   2026-12-03): a span's marks show while the cursor touches it (a quote's `>` on its line), so Vim acts on the text
   as typed and the text sent is that Markdown. Since 2026-12-09 (owner) `#` headings and lists draw too: a bullet, a
   number or a task box (a click ticks it) in place of the marker, which shows as typed while the cursor touches it,
-  and wrapped lines hang under the item's text. `enter` on an item starts the next (the next number) and on an empty
-  item ends the list instead of sending; NORMAL `o` on an item opens the next. Fences, tables and Setext headings stay
+  and wrapped lines hang under the item's text. `shift-enter` on an item starts the next (the next number) and on an
+  empty item ends the list; `enter` always sends (owner, 2026-12-10); NORMAL `o` on an item opens the next. Fences, tables and Setext headings stay
   raw (`markdown` inlinePreview).
   `vimtext` / `VimField` remain for the small fields (menu search, dialogs).
 - Markdown images (`![alt](src)`) draw in a file's Preview and in replies (owner, 2026-12-03). `ui/images` reads a path

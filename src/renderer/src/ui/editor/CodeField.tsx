@@ -1,6 +1,6 @@
 // A text field on the code editor: CodeMirror 6 with its Vim mode, so a composer's motions, text objects, registers,
 // undo and selection are the file editor's own (VIM-MODEL: Field). It has a field's habits on top: it grows with its
-// text, enter sends (shift-enter is a newline), esc from NORMAL leaves, k on the first line and j on the last move out
+// text, enter sends (shift-enter is a newline, or a list's next item), esc from NORMAL leaves, k on the first line and j on the last move out
 // of it, a click types where it lands, and the mode it was left in comes back when it remounts. Quoted selections
 // (`chips`) are single items: the cursor steps over one, and a change that touches one takes all of it.
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
@@ -63,7 +63,7 @@ export interface CodeFieldProps {
   /** The cursor moved or the text changed. */
   onCursor?(): void;
   /** Draw inline Markdown (code, bold, italics, links), quote lines, headings and lists rendered, marks shown where
-   *  the cursor is (editor/markdown.ts inlinePreview); enter (and o) on a list item continues the list. The text stays
+   *  the cursor is (editor/markdown.ts inlinePreview); shift-enter (and o) on a list item continues the list. The text stays
    *  as typed. */
   markdown?: boolean;
 }
@@ -186,16 +186,12 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
         if (c && m === 'NORMAL' && !idle(c)) feed(c, '<Esc>');
         held.current = ''; return true;
       }
-      // enter on a list item continues the list (or ends it on an empty item) before it sends
-      const list = () => !!props.current.markdown && listEnter(v, props.current.chips?.re);
       if (!S.settings.vim || !c) {
-        if (k === 'enter' && list()) return true;
         if (k === 'enter' && props.current.onEnter) { props.current.onEnter(); return true; }
         if (k === 'esc') { props.current.onLeave?.(); return true; }
         return v.hasFocus ? 'native' : false;
       }
       if (m === 'INSERT') {
-        if (k === 'enter' && list()) return true;
         if (k === 'enter' && props.current.onEnter) { props.current.onEnter(); return true; }
         return native(k, e, m);
       }
@@ -275,8 +271,9 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
         return { class: s.selection.ranges.some(r => !r.empty) ? (m.head < m.anchor ? 'has-sel sel-back' : 'has-sel') : '' };
       }),
       EditorView.domEventHandlers({ paste: e => { props.current.onPaste?.(e); return e.defaultPrevented; } }),
-      // shift-enter (and enter with no owner to send) is a newline, in INSERT
-      cmKeymap.of([{ key: 'Shift-Enter', run: v => { v.dispatch(v.state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' }); return true; } }]),
+      // shift-enter (and enter with no owner to send) is a newline, in INSERT; on a list item it starts the next item
+      // (or ends the list on an empty one), so enter always sends (Josh, 2026-12-10)
+      cmKeymap.of([{ key: 'Shift-Enter', run: v => { if (props.current.markdown && listEnter(v, props.current.chips?.re)) return true; v.dispatch(v.state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' }); return true; } }]),
       EditorView.updateListener.of(u => {
         if (u.docChanged && !outside.current) props.current.onChange(u.state.doc.toString());
         if (u.focusChanged && u.view.hasFocus) own();
