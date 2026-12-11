@@ -2142,6 +2142,35 @@ await test('quotes stay linked: the source lights up, hover brightens it, x remo
   assert.deepEqual(await hl(), [0, 0]);
 });
 
+await test('quotes: typing does not search the page for their sources on every key, and they stay lit', async p => {
+  await openChat(p, 'Walk through the backlog');
+  const n = await p.evaluate(() => document.querySelectorAll('.pane.focus .keep.on .m-asst p').length);
+  for (let i = 0; i < Math.min(6, n); i++) {
+    await p.evaluate(i => {
+      const el = [...document.querySelectorAll('.pane.focus .keep.on .m-asst p')].filter(x => x.firstChild?.nodeType === 3 && x.firstChild.data.length >= 8)[i];
+      const r = document.createRange(); r.setStart(el.firstChild, 0); r.setEnd(el.firstChild, 8); getSelection().removeAllRanges(); getSelection().addRange(r);
+    }, i);
+    await p.keyboard.press(`${mod}+l`);
+    await settle(p, 60);
+  }
+  const lit = () => p.evaluate(() => CSS.highlights.get('note')?.size ?? 0);
+  const quotes = await p.locator('.pane.focus .keep.on .compw .cm-content .tok').count();
+  assert.ok(quotes >= 2, 'several quotes wait');
+  assert.equal(await lit(), quotes, 'each source is lit');
+  await settle(p, 400);
+  await p.evaluate(() => {
+    window.__scans = 0;
+    const q = Document.prototype.querySelectorAll;
+    Document.prototype.querySelectorAll = function (s) { if (String(s).includes('data-src')) window.__scans++; return q.call(this, s); };
+  });
+  await p.keyboard.type('while typing');
+  assert.equal(await p.evaluate(() => window.__scans), 0, 'no page-wide search while typing');
+  assert.equal(await lit(), quotes, 'the sources stay lit');
+  await settle(p, 450);
+  assert.equal(await p.evaluate(() => window.__scans), 1, 'one look once typing pauses');
+  assert.equal(await lit(), quotes);
+});
+
 await test('images open in the viewer: composer thumbnails and sent ones; esc or a click closes', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await pasteImage(composer(p));

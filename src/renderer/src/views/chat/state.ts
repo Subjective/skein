@@ -230,13 +230,33 @@ export function offsetsIn(el: Element, range: Range): { start: number; len: numb
 }
 function* allQuotes(): Generator<Quote> { for (const t of tabs.values()) { yield* t.draft.quotes; if (t.edit) yield* t.edit.draft.quotes; } }
 let hotQuote: string | null = null, flash: string | null = null;
-export function paintQuotes() {
+/** What was last painted: the quotes (with the hot one) and the ranges drawn for them. */
+let painted = '', drawn: Range[] = [], later = 0;
+const live = (r: Range) => r.startContainer.isConnected && r.endContainer.isConnected;
+/** Light up every waiting quote's source. Composers call this on every render, so it does the page-wide work only
+ *  when the quotes, the hot one or a lit source changed; otherwise it looks again once typing pauses (a source that
+ *  appeared since, such as a thread opened in another pane). */
+export function paintQuotes(force = false) {
   if (!HL) return;
-  const norm = new Highlight(), hot = new Highlight();
-  for (const q of allQuotes()) {
-    if (!q.src || q.start == null || q.len == null) continue;
-    document.querySelectorAll(srcSel(q.src)).forEach(el => { const r = rangeIn(el, q.start!, q.len!); if (r) (q.id === hotQuote || q.id === flash ? hot : norm).add(r); });
+  const qs = [...allQuotes()].filter(q => q.src && q.start != null && q.len != null);
+  const key = `${hotQuote}|${flash}|` + qs.map(q => `${q.id}:${q.src}:${q.start}:${q.len}`).join(',');
+  if (!force && key === painted && drawn.every(live)) {
+    if (qs.length) { clearTimeout(later); later = window.setTimeout(() => paintQuotes(true), 300); }
+    return;
   }
+  clearTimeout(later);
+  const norm = new Highlight(), hot = new Highlight(), ranges: Range[] = [];
+  // one pass over the page for all the sources, not one per quote
+  const want = new Set(qs.map(q => q.src!)), els = new Map<string, Element[]>();
+  if (want.size) for (const el of document.querySelectorAll('[data-src]')) {
+    const k = el.getAttribute('data-src')!;
+    if (want.has(k)) { const l = els.get(k); if (l) l.push(el); else els.set(k, [el]); }
+  }
+  for (const q of qs) for (const el of els.get(q.src!) ?? []) {
+    const r = rangeIn(el, q.start!, q.len!);
+    if (r) { (q.id === hotQuote || q.id === flash ? hot : norm).add(r); ranges.push(r); }
+  }
+  painted = key; drawn = ranges;
   HL.set('note', norm); HL.set('note-hot', hot);
 }
 /** The quote under the pointer (null when none). */
