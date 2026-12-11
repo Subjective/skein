@@ -1281,6 +1281,35 @@ await test('images: j and k cross a tall image to the text on its other side', a
   assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'still reading');
 });
 
+await test('code blocks: fences are coloured in their language in the composer, your message and replies, light and dark', async p => {
+  await openChat(p, 'Profile slow orders query');
+  const sx = k => p.evaluate(k => { const d = document.createElement('i'); d.style.color = `var(--sx-${k})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, k);
+  const colour = (scope, text) => scope.locator('span', { hasText: new RegExp(`^${text}$`) }).first().evaluate(e => getComputedStyle(e).color);
+  // a reply's SQL, by the same grammar as the Markdown preview
+  const reply = p.locator('.pane.focus .keep.on .m-asst', { hasText: 'sequential scan' });
+  assert.equal(await colour(reply.locator('pre'), 'CREATE'), await sx('k'));
+  // the composer colours a fence's code as you type it; its Markdown stays as typed
+  await composer(p).click();
+  await p.keyboard.insertText('Apply this:\n\n```python\ndef handle(job):\n    return 3\n```\n\n```diff\n-retries = 3\n+retries = 5\n```');
+  const field = p.locator('.pane.focus .keep.on .compw .cm-content');
+  await p.waitForFunction(c => [...document.querySelectorAll('.pane.focus .keep.on .compw .cm-line span')].some(e => e.textContent === 'def' && getComputedStyle(e).color === c), await sx('k'));
+  assert.equal(await colour(field, '3'), await sx('n'));
+  assert.equal(await field.locator('.cm-line').first().locator('span').count(), 0, 'its prose is not coloured');
+  // sent, your message draws the same colours; diff, which the small highlighter doesn't know, by its grammar
+  await p.keyboard.press('Enter');
+  const mine = p.locator('.pane.focus .keep.on .mt.prose', { hasText: 'Apply this' });
+  await mine.locator('.cblk').nth(1).waitFor();
+  assert.deepEqual(await mine.locator('.cb-head').evaluateAll(h => h.map(e => e.dataset.lang)), ['Python', 'diff']);
+  await mine.locator('pre .sx-d').first().waitFor();
+  assert.equal(await mine.locator('pre .sx-d').first().innerText(), '-retries = 3');
+  assert.equal(await mine.locator('pre .sx-s').first().innerText(), '+retries = 5');
+  assert.equal(await colour(mine, 'def'), await sx('k'));
+  // light: the light theme's tokens
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  assert.equal(await colour(mine, 'def'), await sx('k'));
+  assert.equal(await mine.locator('pre .sx-d').first().evaluate(e => getComputedStyle(e).color), await p.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--red)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }));
+});
+
 await test('diagrams: a reply\'s mermaid fence draws as a diagram in the theme\'s colours; one that can\'t be drawn shows its code and why', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   await composer(p).fill('Draw a diagram');
