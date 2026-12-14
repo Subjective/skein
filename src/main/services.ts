@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import type { SkeinApi } from '../shared/api';
 import { bundledCommands } from '../shared/commands';
 import { bundledOptions, SettingsNotices } from '../shared/models';
-import type { Machine, Settings } from '../shared/types';
+import type { Machine, Settings, ThreadMeta } from '../shared/types';
 import { unimplemented, type ChatDriver, type Harnesses } from '../core/chat';
 import { emit } from '../core/events';
 import { Watcher } from '../core/watch';
@@ -18,7 +18,7 @@ import * as git from '../core/git';
 import { Pages } from '../core/pages';
 import { toInbox } from '../core/images';
 import { Machines } from '../core/machines';
-import { machineIO, moveBlocked, moveSession } from '../core/move';
+import { machineIO, moveBlocked, moveSession, sidesOf } from '../core/move';
 import { Ptys, ptyAvailable } from '../core/pty';
 import { Handoff } from '../core/handoff';
 import { claudeSessionOf, cwdOf, harnessOf, harnessUnder, listProcs, treeOf } from '../core/detect';
@@ -317,21 +317,33 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         return harnesses.subHistory ? harnesses.subHistory(t, M(t.machine), sub) : { events: [] };
       },
       move: async (id, machine, dir) => {
-        const t = threads.get(id), from = M(t.machine), to = M(machine);
+        const t = threads.get(id), to = M(machine);
         const abs = await files.resolve(to, dir).catch(() => dir);
-        const why = moveBlocked(t, to, abs);
+        // its side chats go along: they run where it runs, and one left behind starts on the old machine
+        const sides = sidesOf(threads.list(), id);
+        const why = moveBlocked(t, to, abs, sides);
         if (why) throw new Error(why);
-        // let go of the old place first: the chat driver, and any terminal running the harness there
-        const d = drivers.get(id);
-        if (d) { await d.release(); drivers.delete(id); }
-        harnesses.forget?.(id);
-        follows.forget(id);
-        await ptys.killThread(id);
-        // a fork that hasn't forked yet takes its parent's transcript along (core/move)
-        const pt = t.parent ? threads.list().find(x => x.id === t.parent!.id) : undefined;
-        const r = await moveSession(t, from, to, abs, { ...machineIO, log }, pt && { t: pt, m: M(pt.machine) });
-        log('move', id, `${from.id}:${t.dir} -> ${to.id}:${abs}`, r.copied.map(c => c.join(' -> ')).join('; ') || 'nothing copied');
-        return threads.update(id, { ...r.patch, machine: to.id, dir: abs, status: 'idle' });
+        const moveOne = async (x: ThreadMeta, parent?: ThreadMeta) => {
+          const from = M(x.machine);
+          // let go of the old place first: the chat driver, and any terminal running the harness there
+          const d = drivers.get(x.id);
+          if (d) { await d.release(); drivers.delete(x.id); }
+          harnesses.forget?.(x.id);
+          follows.forget(x.id);
+          await ptys.killThread(x.id);
+          // a fork that hasn't forked yet takes its parent's transcript along (core/move)
+          const pt = parent ?? (x.parent ? threads.list().find(y => y.id === x.parent!.id) : undefined);
+          const r = await moveSession(x, from, to, abs, { ...machineIO, log }, pt && { t: pt, m: M(pt.machine) });
+          log('move', x.id, `${from.id}:${x.dir} -> ${to.id}:${abs}`, r.copied.map(c => c.join(' -> ')).join('; ') || 'nothing copied');
+          return threads.update(x.id, { ...r.patch, machine: to.id, dir: abs, status: 'idle' });
+        };
+        const moved = await moveOne(t);
+        // the thread is already there, so an unsent side chat forks from its copy at the new place
+        for (const sc of sides) {
+          if (sc.machine === to.id && sc.dir === abs) continue;
+          await moveOne(sc, moved).catch(e => log('move', sc.id, 'side chat stayed behind:', (e as Error).message));
+        }
+        return moved;
       },
     },
     chat: {
