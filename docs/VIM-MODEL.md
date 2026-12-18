@@ -142,7 +142,7 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     on top of itself. Any other global chord or the leader (alt-h j k l, the leader, mod-k / mod-p on a Mac, where the
     list uses ctrl) closes a menu first and then runs, as in VS Code and Vim: leaving a popup by moving away is
     natural. A dialog that holds your input (the commit message, Settings, a sign-in) keeps every chord until you
-    close it, so nothing is lost by accident. ctrl-tab always passes, so the workspace switcher keeps cycling.
+    close it, so nothing is lost by accident. ctrl-tab and ctrl-` always pass, so the tab and workspace switchers keep cycling.
     Popped-out tabs are panes, not menus: every global works in them as usual. (`input/dispatcher.ts`: a surface
     marked `local`, with `dismiss` for a menu; `shell/keyboard.ts` marks every overlay local; `ui/Menu.tsx` dismisses.
     `input/keyclash.test.ts` fails on a key bound twice, a global a menu can't keep, a dialog that lets a chord through,
@@ -151,7 +151,7 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
     menu, the model picker, thread move, the folder picker, the commit filter and go-to-file all start with the caret
     in the field, so typing filters at once. `ctrl-n` / `ctrl-p` and the arrows move the selection while typing,
     `esc` drops the field to NORMAL for `j` / `k`, and a second `esc` closes. A popup without a field (a row's ⋯
-    menu, the ctrl-tab switcher while ctrl is held) has nothing to type into and is a plain list. One rule in
+    menu, the ctrl-tab and ctrl-` switchers while ctrl is held) has nothing to type into and is a plain list. One rule in
     `ui/Menu.tsx`, not a per-popup choice.
 22. **`/` is always a search where you are, never the palette.** In the chat reader, a file, a diff and the
     terminal scrollback it searches the text (`?` backwards, `n` / `N` step). In the sidebar, Files or any list it
@@ -201,7 +201,7 @@ Vim's own name for a `:terminal` window that has the keys; leaving it is the sam
 | Settings | List (two: sections, then the section's rows) | NORMAL | The section list has the keys first: `j` / `k` move over sections (the page follows), `l`, `enter` or `tab` go into its rows. In the rows `j` / `k` move, `h` / `l` lower and raise a row's value (a choice, a switch), `enter` presses; `esc`, `shift-tab`, or `h` on a row with no value go back to the sections; `esc` there closes, `q` closes from either. `H` / `L` mean tabs everywhere and do nothing in this dialog. The cursor (a ring on the section, a filled row) shows while the keys are in use and hides when the pointer moves, so a click leaves nothing outlined; the next key brings it back where it was. |
 | Folder fields (workspace menu, a machine's +, a new thread's directory) | List + Field | INSERT | known folders and the machines to browse; type a path (`~/...`, `/...`, or in the workspace menu `machine:~/...`) to list that folder; `tab` (or `l` / right in NORMAL) goes into the folder under the cursor (on a row with nothing to go into, `tab` moves on), `h` back up, `enter` chooses it |
 | Sidebar | List (a pane) | NORMAL | leader `h` / `alt-h` from the leftmost pane focuses it (opening it if hidden); `j` `k` move over sections, projects and threads; `h` / `l` fold and unfold (`h` on a thread goes to its project); `enter` / `o` opens in the last pane, `shift-enter` / `O` in a split; `c` new thread in the project, `p` pin (a thread or a project), `r` rename, `u` mark unread or read, `x` archive, `J` / `K` move a pinned thread, or a project within its group (pinned or not), down or up, as dragging it does; `.` / `shift-f10` / the menu key the row's menu (as a right-click: a letter picks a row), `m` move to another project or machine (a menu of projects on every machine plus Other folder…, then a confirm dialog whose buttons are a row, rule 16; the mouse drags the row onto a project or a machine heading); `l`, leader `l` or `esc` back to the panes. A click in the sidebar gives it the keys (opening a thread hands them to the thread); a click in the panes takes them back. In app NORMAL with nothing to type into, `j` / `k` (and the arrows) move its cursor among threads without focusing it and `enter` / `o` (`O` in a split) open the thread there, as the mockup; a chat's own app-NORMAL keys (`k` reader, `enter` composer, `y` / `n`) come first. Switching workspace clears the cursor |
-| Workspaces (a whole layout per project) | Layout | any | `ctrl-tab` most recent first, release to switch; leader `w` or `:workspace` to search, create, rename (`r`), close (`d`) |
+| Workspaces (a whole layout per project) | Layout | any | ``ctrl-` `` most recent first, release to switch; leader `w` or `:workspace` to search, create, rename (`r`), close (`d`) |
 | Where the tab runs (status bar) | List (a popup) | any | leader `g` or `:branch` opens the branch picker above the status bar's branch (type to filter or to name a new branch; `:branch name` switches or creates straight away); leader `m` or `:moveto` opens the thread's move menu above its machine and folder, as `m` in the sidebar. A click on either opens the same popup. On a new thread's page leader `g` opens its branch chip's picker instead, whose first row starts the thread in a new worktree |
 | Panes, tabs, popups | Layout | any | `\|` `\` split, `H` `L` tabs, `g t` / `g T` tabs, `g v` chat or terminal, `/` the palette, leader for the rest: `o` focuses each popup in turn then the panes, `d` docks the focused popup as a tab, `r` rotates the split, `<` `>` resize side by side and `+` `-` stacked, `esc` reads a terminal's scrollback (elsewhere: NORMAL), `space` NORMAL. `ctrl-w` in NORMAL arms the leader (`ctrl-w v`, `ctrl-w q` ...); `:only` has no default key. `ctrl-o` from a popup goes back to the pane it came from, leaving it open; `ctrl-i` goes forward to that same popup |
 
@@ -215,8 +215,9 @@ One table, read by the input layer before anything else (`src/renderer/src/input
 | Vim's own ctrl keys: jump list, window prefix, list movement | `ctrl-o` `ctrl-i` `ctrl-w` `ctrl-n/p/j/k` | `⌃O` `⌃I` `⌃W` `⌃N/P/J/K` | they are Vim keys, not app shortcuts; cmd-w keeps its Mac meaning (close tab) |
 | Leader | `ctrl-space` | `⌃Space` | macOS can claim ⌃Space for input sources; Settings offers `ctrl-\` instead |
 | Pane focus | `alt-h/j/k/l` | `⌥H/J/K/L` | read by physical key (`e.code`), since ⌥H types ˙ |
-| Tabs (as well as `H` `L`, in every mode) | `ctrl-pageup` `ctrl-pagedown` | `⌘⇧[` `⌘⇧]` | each OS's usual tab keys; not `ctrl-tab` on Windows, which is the workspace switcher |
-| Workspaces | `ctrl-tab` | `⌃Tab` | |
+| Tabs (as well as `H` `L`, in every mode) | `ctrl-pageup` `ctrl-pagedown` | `⌘⇧[` `⌘⇧]` | each OS's usual tab keys |
+| Tabs, most recent first (release ctrl to pick) | `ctrl-tab` | `⌃Tab` | as VS Code; the popup lists the workspace's tabs |
+| Workspaces, most recent first | ``ctrl-` `` | ``⌃` `` | as ``⌘` `` steps a Mac's windows |
 | Sidebar | leader `b` | leader `b`, `⌘B` | `⌘B` as in Codex and Cursor; not `ctrl-b` on Windows, which is Vim's page up |
 
 The Electron build must also drop the default menu accelerators that would swallow these keys (`ctrl-w`,

@@ -12,6 +12,9 @@ import { keyOf, type KeyLike } from './keys';
 import type { Keymap } from './keymap';
 import { canon } from './platform';
 
+/** The hold-ctrl switchers (shell/switcher): their keys reach them through any popup, the switcher itself included. */
+export const SWITCHERS = new Set(['tabrecent', 'tabrecentprev', 'wsnext', 'wsprev']);
+
 export type Mode = 'NORMAL' | 'INSERT' | 'VISUAL' | 'V-LINE' | 'TERMINAL';
 export type SurfaceKind = 'field' | 'reader' | 'terminal' | 'list' | 'layout';
 
@@ -58,11 +61,11 @@ export class Dispatcher {
     const inTerm = mode === 'TERMINAL';
 
     // A focused popup is modal (as in the mockup): a menu, dialog or the composer's / and @ lists get every key,
-    // and the global bindings and the leader wait until it closes. Only the workspace switcher's ctrl-tab passes.
+    // and the global bindings and the leader wait until it closes. Only the switchers' keys (ctrl-tab, ctrl-`) pass.
     if (s?.local?.()) {
       if (this.leader) this.setLeader(false);
       const g0 = this.keymap.global.get(k), isLeader = k === canon(this.host.leaderKey());
-      if (g0 && (g0.command === 'wsnext' || g0.command === 'wsprev')) { this.host.run(g0.command); return true; }
+      if (g0 && SWITCHERS.has(g0.command)) { this.host.run(g0.command); return true; }
       const r0 = s.key(k, e);
       if (r0 === 'native') { this.clearSeq(); return false; }
       if (r0) { this.clearSeq(); return true; }

@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Dispatcher, type Surface } from './dispatcher';
+import { Dispatcher, SWITCHERS, type Surface } from './dispatcher';
 import { keyOf, type KeyLike } from './keys';
 import { DEFAULTS, Keymap } from './keymap';
 import { canon, type OS } from './platform';
@@ -68,8 +68,7 @@ describe('keymap clashes', () => {
         const pane: Surface = { kind: 'layout', mode: () => 'NORMAL', key: () => false };
         const d = new Dispatcher(km, { surface: () => (open ? menu : pane), run: c => { ran.push(c); }, vim: () => true, leaderKey: () => 'ctrl-space', pending: () => {} });
         const handled = d.handle(e);
-        const ws = b.command === 'wsnext' || b.command === 'wsprev';
-        if (ws) { expect(ran).toEqual([b.command]); expect(open, `${os} ${k}: ctrl-tab keeps the switcher`).toBe(true); continue; }
+        if (SWITCHERS.has(b.command)) { expect(ran).toEqual([b.command]); expect(open, `${os} ${k}: a switcher key keeps the switcher`).toBe(true); continue; }
         expect(seen, `${os} ${k} never reached the menu first`).toEqual([k]);
         if (POPUP_NAV.includes(k)) { expect(ran, `${os} ${k} is the menu's own key`).toEqual([]); expect(open).toBe(true); }
         else { expect(open, `${os} ${k} should close the menu`).toBe(false); expect(ran, `${os} ${k} should run after closing`).toEqual([b.command]); }
@@ -82,7 +81,7 @@ describe('keymap clashes', () => {
       const km = Keymap.build('', os);
       for (const [k, b] of km.global) {
         const e = ev(k);
-        if (keyOf(e) !== k || b.command === 'wsnext' || b.command === 'wsprev') continue;
+        if (keyOf(e) !== k || SWITCHERS.has(b.command)) continue;
         const ran: string[] = [];
         const dialog: Surface = { kind: 'field', mode: () => 'INSERT', key: () => false, local: () => true };
         const d = new Dispatcher(km, { surface: () => dialog, run: c => { ran.push(c); }, vim: () => true, leaderKey: () => 'ctrl-space', pending: () => {} });

@@ -27,6 +27,9 @@ describe('keyOf', () => {
     expect(keyOf(ev('}', 'BracketRight', { meta: true, shift: true }))).toBe('shift-cmd-]');
     expect(keyOf(ev('[', 'BracketLeft', { ctrl: true }))).toBe('ctrl-[');
     expect(keyOf(ev('PageDown', 'PageDown', { ctrl: true }))).toBe('ctrl-pagedown');
+    // the workspace switcher's ctrl-`: shift-` types ~, so ` is read by its physical key too
+    expect(keyOf(ev('~', 'Backquote', { ctrl: true, shift: true }))).toBe('ctrl-shift-`');
+    expect(keyOf(ev('`', 'Backquote', { ctrl: true }))).toBe('ctrl-`');
   });
   it('writes keys per OS', () => {
     expect(kb('mod-shift-a', 'mac')).toBe('⌘⇧A');
@@ -69,7 +72,10 @@ describe('vimrc', () => {
     expect(win.global.get('ctrl-pageup')?.command).toBe('tabprev');
     expect(win.global.get('ctrl-pagedown')?.command).toBe('tabnext');
     expect(win.global.has('ctrl-shift-[')).toBe(false);
-    expect(win.global.get('ctrl-tab')?.command).toBe('wsnext');   // the workspace switcher keeps ctrl-tab
+    expect(win.global.get('ctrl-tab')?.command).toBe('tabrecent');   // most recent first, as VS Code
+    expect(mac.global.get('ctrl-tab')?.command).toBe('tabrecent');
+    expect(win.global.get('ctrl-`')?.command).toBe('wsnext');
+    expect(mac.global.get('ctrl-shift-`')?.command).toBe('wsprev');
   });
 });
 
@@ -91,7 +97,9 @@ describe('dispatcher', () => {
     h.press(' ', 'Space', { ctrl: true }); h.press('v', 'KeyV');
     expect(h.ran).toEqual([]);                                // modal: no palette, no leader behind it
     h.press('Tab', 'Tab', { ctrl: true });
-    expect(h.ran).toEqual(['wsnext']);                        // the workspace switcher still cycles
+    expect(h.ran).toEqual(['tabrecent']);                     // the switchers still cycle
+    h.press('~', 'Backquote', { ctrl: true, shift: true });
+    expect(h.ran).toEqual(['tabrecent', 'wsprev']);
     const plain = harness('INSERT', 'field', ['ctrl-p']);
     plain.press('p', 'KeyP', { ctrl: true });
     expect(plain.ran).toEqual(['find']);

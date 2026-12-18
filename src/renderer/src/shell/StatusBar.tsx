@@ -42,7 +42,7 @@ export function StatusBar() {
   return (
     <div id="status">
       {s.settings.vim && <span className={cx('vim', mode === 'INSERT' && 'ins', mode === 'TERMINAL' && 'trm', mode.startsWith('V') && 'vis')} role="status" aria-live="polite" aria-label={`Mode ${mode}`} data-w={WIDEST}>{mode}</span>}
-      <button className="wsb" title={`Workspaces · ${kb('ctrl-tab')} goes to the last one`} onClick={() => run('workspace')}>{ws().name}{s.workspaces.some(x => x.id !== s.wid && wsWaiting(x)) && <i className="wdot" />}</button>
+      <button className="wsb" title={`Workspaces · ${kb('ctrl-`')} goes to the last one`} onClick={() => run('workspace')}>{ws().name}{s.workspaces.some(x => x.id !== s.wid && wsWaiting(x)) && <i className="wdot" />}</button>
       {s.leader
         ? <span className="lead">{LEADER.map(([k, l]) => <span key={k}><kbd>{k}</kbd>{l}</span>)}</span>
         : <span className="loc">
