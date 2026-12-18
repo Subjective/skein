@@ -167,8 +167,8 @@ export function closeExitedShell(tabId: string) {
   disposeTerm(tabId);
 }
 
-/** Stepping tabs with keys never changes the mode: H / L (NORMAL) land in NORMAL, the leader's n / p from a field
- *  that is typing land typing. steppedInsert() is that mode for the composer the step lands on, else undefined. */
+/** Stepping tabs with keys never changes the mode: H / L (NORMAL) land in NORMAL, ctrl-pageup / pagedown (mod-shift-[ ]
+ *  on a Mac) from a field that is typing land typing. steppedInsert() is that mode for the composer the step lands on, else undefined. */
 let stepped = { at: 0, insert: false };
 export const steppedInsert = (ms = 600): boolean | undefined => (Date.now() - stepped.at < ms ? stepped.insert : undefined);
 export function tabStep(d: number) {

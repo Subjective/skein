@@ -72,15 +72,15 @@ test('command line lists commands and runs one', async p => {
   assert.equal(await panes(p), 2);
 });
 
-/** Two tabs in the pane: the launcher becomes a shell, then ldr c adds a launcher. */
+/** Two tabs in the pane: the launcher becomes a shell, then ldr n adds a launcher. */
 async function twoTabs(p) {
   await p.locator('.pane .card', { hasText: 'Shell' }).click();
-  await ldr(p, 'c');
+  await ldr(p, 'n');
 }
 
 test('leader keys: new tab, split, zoom, close', async p => {
-  await ldr(p, 'c');
-  assert.deepEqual(await tabsIn(p), [2], 'ldr c opens another launcher, even from a launcher');
+  await ldr(p, 'n');
+  assert.deepEqual(await tabsIn(p), [2], 'ldr n opens another launcher, even from a launcher');
   await ldr(p, 'v');
   assert.equal(await panes(p), 2);
   await ldr(p, 'z');
@@ -89,6 +89,8 @@ test('leader keys: new tab, split, zoom, close', async p => {
   assert.equal(await panes(p), 2);
   await ldr(p, 'q');
   assert.equal(await panes(p), 1);
+  await ldr(p, 'c');
+  assert.deepEqual(await tabsIn(p), [1], 'ldr c closes the tab');
 });
 
 test('splitting, zooming and closing panes keep the other tabs mounted (a chat keeps its scroll, nothing loads again)', async p => {
@@ -208,8 +210,8 @@ test('workspaces: create, ctrl-` back and forth', async p => {
 test('tabs: ctrl-tab goes to the last tab used, across panes; held, it walks further back', async p => {
   const cur = () => p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); const walk = n => n.type === 'pane' ? [n] : [...walk(n.a), ...walk(n.b)]; return walk(w.tree).find(x => x.id === w.focus).active; });
   const t0 = await cur();
-  await ldr(p, 'c'); await keys(p, 'Escape'); const t1 = await cur();
-  await ldr(p, 'c'); await keys(p, 'Escape'); const t2 = await cur();
+  await ldr(p, 'n'); await keys(p, 'Escape'); const t1 = await cur();
+  await ldr(p, 'n'); await keys(p, 'Escape'); const t2 = await cur();
   await keys(p, 'Shift+H Shift+H'); await settle(p, 200);
   assert.equal(await cur(), t0);                      // used: t0, t1, t2
   await keys(p, 'Control+Tab');
@@ -915,7 +917,7 @@ test('sidebar: dragging a project shows its folder and name under the pointer', 
 test('tabs: alt-click x pops a tab out and the tab before it becomes active', async p => {
   await twoTabs(p);
   await p.locator('.pane.focus .card', { hasText: 'Shell' }).click();
-  await ldr(p, 'c');
+  await ldr(p, 'n');
   const tabs = p.locator('.pane.focus .tab');
   assert.equal(await tabs.count(), 3);
   const ids = await p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); return w.tree.tabs.map(t => t.id); });
@@ -999,9 +1001,9 @@ test('the tab bar + opens another new-thread tab every time', async p => {
   await settle(p);
   assert.equal(await n(), before + 3, 'three more tabs');
   assert.equal(await mode(p), 'INSERT', 'the newest launcher has the caret');
-  await ldr(p, 'c');
+  await ldr(p, 'n');
   await settle(p);
-  assert.equal(await n(), before + 4, 'ldr c does the same');
+  assert.equal(await n(), before + 4, 'ldr n does the same');
 });
 
 test('archiving a thread closes its tabs and its side chat; Undo brings them back', async p => {
@@ -1109,19 +1111,19 @@ for (const os of ['mac', 'win']) test(`sidebar toggle (${os}): the sidebar and s
   assert.deepEqual(await at(), before, 'many tabs, sidebar hidden: same place');
 }, { os });
 
-test('stepping tabs keeps the mode: H / L land in NORMAL even on a composer left typing, the leader n from INSERT lands typing', async p => {
+test('stepping tabs keeps the mode: H / L land in NORMAL even on a composer left typing, ctrl-pagedown from INSERT lands typing', async p => {
   // a thread, a second thread, then a new tab (a launcher)
   const side = t => p.locator('#side').getByText(t, { exact: true }).first().click().then(() => settle(p, 600));
   const plus = () => p.locator('.pane [aria-label="New tab"]').first().click().then(() => settle(p, 400));
   await side('Fix session-restore race'); await plus(); await side('Tidy PowerShell profile'); await plus();
   assert.equal(await p.locator('.pane .tb .tab').count(), 3);
-  // every composer left in INSERT: type in each, then leave it with the leader's tab key, which works while typing
+  // every composer left in INSERT: type in each, then leave it with ctrl-pagedown, which works while typing
   await p.locator('.pane .tb .tab', { hasText: 'Fix session-restore race' }).click(); await settle(p, 300);
   await p.locator('.pane.focus .comp .cm-content:visible').first().click();
   for (let i = 0; i < 3; i++) {
     await p.keyboard.type('draft ');
     assert.equal(await mode(p), 'INSERT');
-    if (i < 2) { await keys(p, 'Control+Space n'); await settle(p, 300); assert.equal(await mode(p), 'INSERT', "the leader's n from a field that is typing lands typing"); }
+    if (i < 2) { await keys(p, 'Control+PageDown'); await settle(p, 300); assert.equal(await mode(p), 'INSERT', 'ctrl-pagedown from a field that is typing lands typing'); }
   }
   await keys(p, 'Escape'); assert.equal(await mode(p), 'NORMAL');
   for (const k of ['H', 'H', 'L', 'L']) {
@@ -1203,7 +1205,7 @@ test('exit in a shell split closes the pane and the keys go back to its neighbou
 
 test('ctrl-d in a shell tab closes the tab, the pane stays on the tab before it', async p => {
   const before = await activeOf(p);
-  await keys(p, `Control+Space c`);
+  await keys(p, `Control+Space n`);
   await p.locator('.pane.focus .card >> visible=true', { hasText: 'Shell' }).first().click();
   await shellOpen(p);
   assert.deepEqual((await activeOf(p)).kinds, ['new', 'shell']);

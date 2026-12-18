@@ -65,6 +65,12 @@ describe('vimrc', () => {
     expect(win.global.has('ctrl-w')).toBe(false);           // ctrl-w is Vim's window prefix on Windows
     expect(mac.global.get('cmd-w')?.command).toBe('tabclose');
   });
+  it('opens a tab with leader n and closes one with leader c (q too, as ctrl-w q)', () => {
+    const km = Keymap.build('', 'win');
+    expect(km.leader.get('n')?.command).toBe('tabnew');
+    expect(km.leader.get('c')?.command).toBe('tabclose');
+    expect(km.leader.get('q')?.command).toBe('tabclose');
+  });
   it('steps tabs with each OS\'s usual keys, as well as H and L', () => {
     const mac = Keymap.build('', 'mac'), win = Keymap.build('', 'win');
     expect(mac.global.get('shift-cmd-[')?.command).toBe('tabprev');

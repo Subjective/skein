@@ -20,7 +20,7 @@ import type { Mode } from '../input/dispatcher';
 import { run } from './commands';
 import { wsWaiting } from './switcher';
 
-const LEADER: [string, string][] = [['v', 'split →'], ['s', 'split ↓'], ['%', 'shell →'], ['"', 'shell ↓'], ['c', 'new tab'], ['q', 'close tab'], ['t', 'chat ⇄ term'], ['z', 'zoom'], ['w', 'workspaces'], ['g', 'branch'], ['m', 'move'], ['hjkl', 'focus'], ['HJKL', 'move'], ['<>', 'resize'], ['x', 'swap'], ['esc', 'normal']];
+const LEADER: [string, string][] = [['v', 'split →'], ['s', 'split ↓'], ['%', 'shell →'], ['"', 'shell ↓'], ['n', 'new tab'], ['c', 'close tab'], ['t', 'chat ⇄ term'], ['z', 'zoom'], ['w', 'workspaces'], ['g', 'branch'], ['m', 'move'], ['hjkl', 'focus'], ['HJKL', 'move'], ['<>', 'resize'], ['x', 'swap'], ['esc', 'normal']];
 
 // every mode the pill can show (the Record makes a new mode a type error here): the pill keeps the longest name's
 // width (it is set in the mono font), so a pane whose mode is longer (a terminal's TERMINAL) doesn't push the bar along
