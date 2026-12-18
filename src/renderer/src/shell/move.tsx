@@ -4,7 +4,7 @@
 // can't move, if it can't. The dialog's buttons are a row (VIM-MODEL rule 16): h / l move, enter presses, esc cancels.
 import { useEffect, useRef, useState } from 'react';
 import type { ThreadMeta } from '@shared/types';
-import { moveBlocked } from '@shared/move';
+import { moveBlocked, sidesOf } from '@shared/move';
 import { api } from '../api';
 import { machine, openLayer, S, thread, toast, update, useApp } from '../state/store';
 import { Dialog, useDialogSurface } from '../ui/Dialog';
@@ -124,7 +124,7 @@ function MoveDialog({ id, to, dir, close }: { id: string; to: string; dir: strin
   const t = thread(id), m = machine(to);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const block = !t || !m ? 'This thread or machine is gone.' : moveBlocked(t, m, dir);
+  const block = !t || !m ? 'This thread or machine is gone.' : moveBlocked(t, m, dir, sidesOf(S.threads, id));
   const btns = [useRef<HTMLButtonElement>(null), useRef<HTMLButtonElement>(null)];
   const [btn, setBtn] = useState(block ? 0 : 1);
   useEffect(() => { btns[btn].current?.focus(); }, [btn, busy]); // eslint-disable-line react-hooks/exhaustive-deps

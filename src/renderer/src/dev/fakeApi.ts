@@ -2,7 +2,7 @@
 // Data is a small sample; terminals echo what you type.
 import type { SkeinBridge, SkeinEvent } from '@shared/api';
 import type { Harness, Machine, Settings, ThreadMeta } from '@shared/types';
-import { moveBlocked } from '@shared/move';
+import { moveBlocked, sidesOf } from '@shared/move';
 import { fakeEdit, fakeFs, fakeGit, ROOT } from './fakeRepo';
 import { extraThreads, fakeChat } from './fakeChat';
 import { fakeCommands, fakeOptions } from './fakeOptions';
@@ -171,11 +171,11 @@ export const fakeApi: SkeinBridge = {
     // moving copies nothing here: the record follows after a short wait, or the reason it can't comes back
     move: async (id, machine, dir) => {
       const t = threads.find(x => x.id === id)!, m = machines.find(x => x.id === machine)!;
-      const why = moveBlocked(t, m, dir);
+      const sides = sidesOf(threads, id), why = moveBlocked(t, m, dir, sides);
       await new Promise(r => setTimeout(r, 250));
       if (why) throw new Error(why);
-      Object.assign(t, { machine, dir, status: 'idle', updatedAt: Date.now() });
-      emit({ type: 'thread', thread: { ...t } });
+      // its side chats go along (main/services)
+      for (const x of [t, ...sides]) { Object.assign(x, { machine, dir, status: 'idle', updatedAt: Date.now() }); emit({ type: 'thread', thread: { ...x } }); }
       return { ...t };
     },
   },

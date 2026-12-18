@@ -19,7 +19,7 @@ import { sq } from './shell';
  *  becomes a dash (/home/me/my.app -> -home-me-my-app, C:\\work\\app -> C--work-app). */
 export const claudeSlug = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
-export { moveBlocked } from '../shared/move';
+export { moveBlocked, sidesOf } from '../shared/move';
 
 /** What moving touches on the machines. */
 export interface MoveIO {

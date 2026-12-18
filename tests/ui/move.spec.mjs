@@ -129,3 +129,16 @@ test('a machine without the harness is refused, with the reason', async p => {
   assert.match(await dlg.locator('.mv-note').innerText(), /isn’t (connected|installed)/);
   assert.equal(await dlg.locator('button.primary').isDisabled(), true);
 });
+
+test('its side chats move with it, and one that is working holds it', async p => {
+  const api = (fn, ...a) => p.evaluate(([fn, a]) => window.__skein.api.threads[fn](...a).then(() => '', e => e.message), [fn, a]);
+  await api('update', 't1', { status: 'idle' });
+  await api('update', 's1', { status: 'running' });
+  assert.match(await api('move', 't1', 'linux', '~/repo/trade-ticker'), /side chats is working/);
+  await api('update', 's1', { status: 'idle' });
+  assert.equal(await api('move', 't1', 'linux', '~/repo/trade-ticker'), '');
+  await settle(p);
+  assert.deepEqual(await meta(p, 't1'), { machine: 'linux', dir: '~/repo/trade-ticker' });
+  // a side chat left behind would start on the old machine
+  assert.deepEqual(await meta(p, 's1'), { machine: 'linux', dir: '~/repo/trade-ticker' });
+});

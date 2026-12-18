@@ -55,6 +55,12 @@ describe('moveBlocked', () => {
     expect(moveBlocked(thread('claude'), codexOnly, '/x')).toMatch(/Claude Code isn’t installed on cx/);
     expect(moveBlocked(thread('claude'), local, '/w/app')).toMatch(/already there/);
   });
+  it('refuses while one of its side chats is working or waiting (they move with it)', () => {
+    const side = (status: ThreadMeta['status']) => thread('claude', { id: 's1', side: true, parent: { id: 't1' }, status });
+    expect(moveBlocked(thread('claude'), box, '/home/me/app', [side('running')])).toMatch(/side chats is working/);
+    expect(moveBlocked(thread('claude'), box, '/home/me/app', [side('wait')])).toMatch(/side chats is waiting/);
+    expect(moveBlocked(thread('claude'), box, '/home/me/app', [side('idle')])).toBeNull();
+  });
   it('allows an idle or unread thread', () => {
     expect(moveBlocked(thread('claude', { status: 'unread' }), box, '/home/me/app')).toBeNull();
     expect(moveBlocked(thread('codex'), local, '/w/other')).toBeNull();
