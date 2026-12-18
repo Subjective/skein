@@ -111,6 +111,11 @@ function shiftItem(cur: string, step: 1 | -1) {
     return;
   }
   const key = cur.slice(5); if (key.startsWith('h:')) return;
+  if (key.startsWith('g:')) {   // a group moves among the groups
+    const ids = S.groups.map(g => g.id), id = key.slice(2), n = ids[ids.indexOf(id) + step];
+    if (n) void api.groups.move(id, n, edge);
+    return;
+  }
   const m = key.split(':')[0], d = key.slice(m.length + 1), g = dirGroup(m, d), n = g[g.indexOf(d) + step];
   if (n) placeDir(m, d, n, edge);
 }
@@ -370,6 +375,7 @@ const sideSurface: Surface = {
       }
       case 'c': {
         if (isFold && key!.startsWith('g:')) { const g = S.groups.find(x => x.id === key!.slice(2)); if (g) newInGroup(g); return true; }
+        if (isFold && key === 'h:groups') { void newGroup(); return true; }
         const target = t || (key && !key.startsWith('h:') ? { machine: key.split(':')[0], dir: key.slice(key.indexOf(':') + 1) } : null);
         if (target) newIn(target.machine, target.dir); return true;
       }
@@ -497,7 +503,8 @@ const Row = memo(function Row({ t, d, sfx, badge }: { t: ThreadMeta; d?: number;
   );
 });
 
-function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
+/** A section heading. `add`: a + on hover (and its key, c), as a machine's + adds a project. */
+function Head({ k, label, m, add }: { k: string; label: string; m?: Machine; add?: { label: string; run: (el: HTMLElement) => void } }) {
   const s = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const cur = s.sideFocus && s.sideCursor === 'fold:' + k;
@@ -514,6 +521,9 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
       {m && <span className="machine-actions" onClick={e => e.stopPropagation()}>
         <IconButton icon="dots" label={`Actions for ${m.name}`} small onClick={e => machineActions(m.id, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="plus" label={`Add a project on ${m.name}`} small onClick={e => addProject(m.id, e.currentTarget)} />
+      </span>}
+      {add && <span className="machine-actions" onClick={e => e.stopPropagation()}>
+        <IconButton icon="plus" label={add.label} keys="c" small onClick={e => add.run(e.currentTarget)} />
       </span>}
     </div>
   );
@@ -540,14 +550,15 @@ function GroupsView({ now, rest }: { now: number; rest: ThreadMeta[] }) {
   const s = useApp();
   const row = (t: ThreadMeta, d: number) => <Row key={t.id} now={now} t={t} d={d} badge />;
   return <>
-    {s.groups.length > 0 && <><Head k="h:groups" label="Groups" />
+    {s.groups.length > 0 && <><Head k="h:groups" label="Groups" add={{ label: 'New group', run: () => void newGroup() }} />
     <Group k="h:groups">{s.groups.map(g => {
       const ts = rest.filter(t => t.group === g.id), k = 'g:' + g.id, closed = shut(k, s.collapsed);
       const run = ts.some(t => t.status === 'running'), wait = ts.some(t => t.status === 'wait');
       const editing = s.sideEdit === 'group:' + g.id;
       return (
-        <div key={g.id} className="grp" style={grpStyle(g)}>
+        <div key={g.id} className="grp" style={grpStyle(g)} data-grp={g.id}>
           <div className={cx('s-d', 'g-d', closed && 'shut', s.sideFocus && s.sideCursor === 'fold:' + k && 'cur')} data-group={g.id} onClick={() => fold(k)}
+            onMouseDown={e => { if (!editing) startGroupDrag(e, g.id); }}
             onDoubleClick={() => renameRow('group:' + g.id)}
             onContextMenu={e => { e.preventDefault(); sideMenu('fold:' + k, pointAt(e)); }}>
             <span className="t">{editing ? <NameEdit value={g.name} label="Group name" onDone={v => { if (v && v !== g.name) void api.groups.update(g.id, { name: v }); }} /> : <span className="gl">{g.name}</span>}</span>
@@ -594,6 +605,53 @@ function archiveGroup(g: GroupT) {
   });
 }
 /** Put a thread in a group, a new one (named after it, then renamed in place) or none. */
+/** Drag a group's heading to put it elsewhere among the groups: the others slide apart to open its place (as pinned
+ *  threads do, shell/move.tsx), and the drop moves it there. Below 5px of travel it stays a click. */
+function startGroupDrag(e: React.MouseEvent, id: string) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+  const y0 = e.clientY, x0 = e.clientX;
+  const boxes = [...document.querySelectorAll<HTMLElement>('#side .grp[data-grp]')], src = boxes.find(b => b.dataset.grp === id);
+  if (!src || boxes.length < 2) return;
+  const rs = boxes.map(b => b.getBoundingClientRect()), me = boxes.indexOf(src), h = rs[me].height;
+  let on = false, slot = me;
+  const place = (n: number) => {
+    slot = n;
+    boxes.forEach((b, j) => {
+      if (j === me) { const span = n > me ? rs.slice(me + 1, n + 1).reduce((a, r) => a + r.height, 0) : -rs.slice(n, me).reduce((a, r) => a + r.height, 0); b.style.transform = `translateY(${span}px)`; return; }
+      const dy = me < n && j > me && j <= n ? -h : me > n && j >= n && j < me ? h : 0;
+      b.style.transform = dy ? `translateY(${dy}px)` : '';
+    });
+  };
+  const mv = (ev: MouseEvent) => {
+    if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+    if (!on) { on = true; src.classList.add('g-drag'); document.body.classList.add('dragging-thread'); getSelection()?.removeAllRanges(); }
+    // the place: past every group whose middle is above the pointer
+    let n = rs.filter((r, j) => j !== me && ev.clientY > r.top + r.height / 2).length;
+    n = Math.max(0, Math.min(boxes.length - 1, n));
+    if (n !== slot) place(n);
+  };
+  const up = () => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', up, true);
+    if (!on) return;
+    const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+    addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
+    src.classList.remove('g-drag'); document.body.classList.remove('dragging-thread');
+    boxes.forEach(b => { b.style.transition = 'none'; b.style.transform = ''; });
+    requestAnimationFrame(() => boxes.forEach(b => { b.style.transition = ''; }));
+    if (slot === me) return;
+    const others = boxes.filter(b => b !== src).map(b => b.dataset.grp!);
+    void api.groups.move(id, slot < others.length ? others[slot] : others[others.length - 1], slot < others.length ? 'before' : 'after');
+  };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up, true);
+}
+
+/** A new, empty group, named in place (the Groups heading's +, or c on it). */
+async function newGroup() {
+  const g = await api.groups.create('New group');
+  update(s => { s.collapsed = { ...s.collapsed, 'h:groups': false, ['g:' + g.id]: false }; });
+  renameRow('group:' + g.id);
+}
+
 /** "Add to group…": type to filter the groups; a name that no group has offers "Create group “name”", which makes the
  *  group with the thread in it. With nothing typed, New group makes one named after the thread and renames it in place. */
 function groupMenu(t: ThreadMeta, at: HTMLElement) {

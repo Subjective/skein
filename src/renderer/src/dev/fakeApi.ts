@@ -261,6 +261,7 @@ export const fakeApi: SkeinBridge = {
       return g;
     },
     update: async (id, patch) => { const g = { ...groups.find(x => x.id === id)!, ...patch } as Group; setGroups(groups.map(x => (x.id === id ? g : x))); return g; },
+    move: async (id, target, edge) => { const g = groups.find(x => x.id === id), rest = groups.filter(x => x.id !== id), i = rest.findIndex(x => x.id === target); if (!g || i < 0) return; rest.splice(edge === 'before' ? i : i + 1, 0, g); setGroups(rest); },
     remove: async id => { for (const t of threads) if (t.group === id) { t.group = undefined; emit({ type: 'thread', thread: t }); } setGroups(groups.filter(g => g.id !== id)); },
   },
   layout: { answer: (id, result, error) => { (window as unknown as { __layout?: Record<string, unknown> }).__layout = { ...(window as unknown as { __layout?: Record<string, unknown> }).__layout, [id]: error ?? result }; } },

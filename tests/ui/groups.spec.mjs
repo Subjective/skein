@@ -141,3 +141,28 @@ test('page bridge: the group dashboard from the skein-pages skill opens as a Pag
   await fr.locator('.row', { hasText: 'Store, renamed' }).click(); await settle(p, 400);
   assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a row opens its thread');
 });
+
+test('groups: the Groups heading\'s + makes a group named in place; J / K and a drag reorder groups', async p => {
+  await groupsView(p);
+  const names = () => p.locator('#side .g-d .gl').allInnerTexts();
+  assert.deepEqual(await names(), ['Skein: thread groups', 'Trade ticker latency', 'ETL to TOML']);
+  // J on a group moves it down
+  await p.locator('#side .g-d[data-group="ticker"]').click(); await settle(p, 150);
+  await p.evaluate(() => { window.__skein.S.sideCursor = 'fold:g:ticker'; });
+  await keys(p, 'J'); await settle(p, 200);
+  assert.deepEqual(await names(), ['Skein: thread groups', 'ETL to TOML', 'Trade ticker latency']);
+  await keys(p, 'K'); await keys(p, 'K'); await settle(p, 200);
+  assert.deepEqual(await names(), ['Trade ticker latency', 'Skein: thread groups', 'ETL to TOML']);
+  // drag ETL above everything
+  const src = await p.locator('#side .g-d[data-group="etl"]').boundingBox(), top = await p.locator('#side .g-d[data-group="ticker"]').boundingBox();
+  await p.mouse.move(src.x + 40, src.y + src.height / 2); await p.mouse.down();
+  await p.mouse.move(src.x + 40, src.y - 10, { steps: 4 }); await p.mouse.move(top.x + 40, top.y + 2, { steps: 8 }); await settle(p, 100);
+  await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await names(), ['ETL to TOML', 'Trade ticker latency', 'Skein: thread groups']);
+  // the heading's +
+  await p.locator('#side .s-h', { hasText: 'Groups' }).hover();
+  await p.locator('#side .s-h [aria-label="New group"]').click(); await settle(p, 300);
+  assert.ok(await p.locator('#side .g-d input').count(), 'the new group is named in place');
+  await p.keyboard.type('Release'); await keys(p, 'Enter'); await settle(p, 300);
+  assert.deepEqual((await names()).slice(-1), ['Release']);
+});

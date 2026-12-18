@@ -500,6 +500,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       list: async () => groups.list(),
       create: async (name, ids) => { const g = groups.create(name); for (const id of ids ?? []) threads.update(id, { group: g.id }); return g; },
       update: async (id, patch) => groups.update(id, patch),
+      move: async (id, target, edge) => groups.move(id, target, edge),
       remove: async id => { for (const t of threads.list()) if (t.group === id) threads.update(t.id, { group: undefined }); groups.remove(id); },
     },
     layout: {

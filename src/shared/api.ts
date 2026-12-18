@@ -283,6 +283,8 @@ export interface SkeinApi {
     /** A new group; `threads` move into it. */
     create(name: string, threads?: string[]): Promise<Group>;
     update(id: string, patch: Partial<Omit<Group, 'id' | 'createdAt'>>): Promise<Group>;
+    /** Put a group just before or after another: the sidebar's order. */
+    move(id: string, target: string, edge: 'before' | 'after'): Promise<void>;
     /** Remove the group; its threads stay, ungrouped (archiving them is the renderer's, with its Undo). */
     remove(id: string): Promise<void>;
   };
@@ -339,7 +341,7 @@ export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   images: ['toInbox'],
   git: ['status', 'diff', 'stage', 'revert', 'unrevert', 'commit', 'log', 'repo', 'changes', 'counts', 'show', 'commits', 'branches', 'switch', 'push', 'snapshot', 'files', 'webUrl'],
   browser: ['forward', 'keys'],
-  groups: ['list', 'create', 'update', 'remove'],
+  groups: ['list', 'create', 'update', 'move', 'remove'],
   layout: ['answer'],
   harness: ['options', 'commands'],
 };

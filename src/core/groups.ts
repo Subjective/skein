@@ -32,6 +32,14 @@ export class Groups {
     return next;
   }
 
+  /** Put group `id` just before or after `target` (the sidebar's drag, J / K). */
+  move(id: string, target: string, edge: 'before' | 'after') {
+    const g = this.get(id); if (!g || id === target || !this.get(target)) return;
+    const rest = this.list_.filter(x => x.id !== id), i = rest.findIndex(x => x.id === target);
+    rest.splice(edge === 'before' ? i : i + 1, 0, g);
+    this.save(rest);
+  }
+
   remove(id: string) { this.save(this.list_.filter(g => g.id !== id)); }
 
   private save(next: Group[]) { this.list_ = next; this.store.set('groups', next); emit({ type: 'groups', groups: next }); }
