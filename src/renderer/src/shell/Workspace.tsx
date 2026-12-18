@@ -41,7 +41,7 @@ function ViewSeg({ t }: { t: Tab }) {
 }
 
 /** What a tab shows after its title: a thread's state, or a spinner while a subagent runs. */
-function TabState({ t }: { t: Tab }) {
+export function TabState({ t }: { t: Tab }) {
   useChat();
   const th = thread(t.thread);
   if (t.kind === 'thread') return th ? <ThreadStatus t={th} /> : null;
@@ -52,7 +52,7 @@ function TabState({ t }: { t: Tab }) {
   return null;
 }
 /** A tab's icon: a file shows its language badge (TS, CSS...), everything else its kind's icon. */
-const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' && t.path ? <LangBadge path={t.path} /> : <Icon name={icon} />);
+export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' && t.path ? <LangBadge path={t.path} /> : <Icon name={icon} />);
 
 /** A thread tab carries its group's colour (a 2px bar along its foot). */
 const grpOf = (t: Tab) => { const g = t.kind === 'thread' ? S.threads.find(x => x.id === t.thread)?.group : undefined; return g ? S.groups.find(x => x.id === g)?.color : undefined; };

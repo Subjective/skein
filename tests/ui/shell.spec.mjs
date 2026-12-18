@@ -191,17 +191,50 @@ test('tab drag: over its own pane where nothing changes, no preview and the tab 
   assert.equal(await p.locator('.tab.ghost, .tab.lift').count(), 0, 'nothing left behind');
 });
 
-test('workspaces: create, ctrl-tab back and forth', async p => {
+test('workspaces: create, ctrl-` back and forth', async p => {
   await ldr(p, 'v');
   await ldr(p, 'w');
   await p.keyboard.type('review');
   await keys(p, 'Enter');
   assert.equal(await panes(p), 1);
-  await keys(p, 'Control+Tab');
+  await keys(p, 'Control+Backquote');
   assert.equal(await panes(p), 2);
-  await keys(p, 'Control+Tab');
+  await keys(p, 'Control+Backquote');
   assert.equal(await panes(p), 1);
   assert.match(await p.locator('#status').innerText(), /review/);
+});
+
+// Josh, 2026-12-18: ctrl-tab steps tabs most recently used first, as VS Code does; workspaces moved to ctrl-`.
+test('tabs: ctrl-tab goes to the last tab used, across panes; held, it walks further back', async p => {
+  const cur = () => p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); const walk = n => n.type === 'pane' ? [n] : [...walk(n.a), ...walk(n.b)]; return walk(w.tree).find(x => x.id === w.focus).active; });
+  const t0 = await cur();
+  await ldr(p, 'c'); await keys(p, 'Escape'); const t1 = await cur();
+  await ldr(p, 'c'); await keys(p, 'Escape'); const t2 = await cur();
+  await keys(p, 'Shift+H Shift+H'); await settle(p, 200);
+  assert.equal(await cur(), t0);                      // used: t0, t1, t2
+  await keys(p, 'Control+Tab');
+  assert.equal(await cur(), t1, 'a tap flips to the last tab');
+  await keys(p, 'Control+Tab');
+  assert.equal(await cur(), t0, 'and back');
+  // held: the popup lists the tabs most recent first; tab again walks back, letting go of ctrl picks
+  await p.keyboard.down('Control'); await p.keyboard.press('Tab'); await settle(p, 150);
+  const rows = p.locator('.menu.tabsw .mi');
+  assert.equal(await rows.count(), 3);
+  assert.match(await rows.nth(1).getAttribute('class'), /\bsel\b/, 'the first press is on the last tab used');
+  await p.keyboard.press('Tab'); await settle(p, 100);
+  await p.keyboard.up('Control'); await settle(p, 200);
+  assert.equal(await layers(p), 0);
+  assert.equal(await cur(), t2, 'two steps back');   // used: t2, t0, t1
+  // shift walks forward from the end
+  await keys(p, 'Control+Shift+Tab');
+  assert.equal(await cur(), t1, 'ctrl-shift-tab: the least recent');
+  // across panes: a split takes focus, ctrl-tab goes back to the other pane's tab
+  await ldr(p, 'v'); await keys(p, 'Escape'); await settle(p, 200);
+  const pane = () => p.evaluate(() => { const S = window.__skein.S; return S.workspaces.find(x => x.id === S.wid).focus; });
+  const split = await pane();
+  await keys(p, 'Control+Tab'); await settle(p, 150);
+  assert.notEqual(await pane(), split);
+  assert.equal(await cur(), t1);
 });
 
 test('sidebar: leader h focuses it, j moves, esc returns to the panes', async p => {
@@ -922,7 +955,7 @@ test('workspaces: switching clears the sidebar cursor', async p => {
   await ldr(p, 'w'); await p.keyboard.type('review'); await keys(p, 'Enter');
   assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), null);
   await ldr(p, 'h'); await keys(p, 'j Escape');
-  await keys(p, 'Control+Tab');
+  await keys(p, 'Control+Backquote');
   assert.equal(await p.evaluate(() => window.__skein.S.sideCursor), null);
 });
 

@@ -183,6 +183,14 @@ export function activate(paneId: string, tabId: string) {
   save();
 }
 
+/** Focus a tab of this workspace wherever it is: its pane's active tab, or a popup. */
+export function focusTab(id: string) {
+  const w = ws();
+  if (w.pops.some(x => x.tab.id === id)) { update(s => { w.pf = id; s.sideFocus = false; s.tick++; }); save(); return; }
+  const p = leaves(w.tree).find(x => x.tabs.some(t => t.id === id));
+  if (p) activate(p.id, id);
+}
+
 /** Tabs switched from the terminal back to chat: their chat takes the thread back (ChatView), as it would on Take back. */
 export const backToChat = new Set<string>();
 
