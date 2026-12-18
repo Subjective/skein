@@ -149,7 +149,7 @@ function Agents({ subs, c, f, title }: { subs: Ev<'sub'>[]; c: TranscriptCtx; f:
   const label = title ?? (!running ? `Ran ${n}` : running === subs.length ? `Running ${n}` : `Running ${running} of ${n}`);
   return (
     <Fold f={f} k={'agents:' + subs[0].id} def className="agents" src={`${c.src}:${subs[0].id}:agents`}
-      head={<>{running && !title ? <Spinner /> : <Icon name="agent" />}<span className="v">{label}</span></>}>
+      head={<>{title ? null : running ? <Spinner /> : <Icon name="agent" />}<span className="v">{label}</span></>}>
       <div className="ag-list">{subs.map(g => (
         <button key={g.id} type="button" className="ag" title="Open its transcript" onClick={() => c.onOpenSub?.(g.id)}>
           {g.status === 'running' ? <Spinner /> : <Icon name="agent" />}<b>{subName(g.name)}</b><span className="at">{g.task}</span>
