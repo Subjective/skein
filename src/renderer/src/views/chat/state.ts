@@ -2,7 +2,7 @@
 // composer (draft, images, quotes, the message being edited). Components read through useChat().
 import type { QuestionAnswer, ThreadEvent } from '@shared/types';
 import { api } from '../../api';
-import { useStore } from '../../state/store';
+import { thread, useStore } from '../../state/store';
 
 interface Log { events: ThreadEvent[]; loaded: boolean; loading?: Promise<void>; answered: Set<string> }
 const logs = new Map<string, Log>();
@@ -228,7 +228,14 @@ export function offsetsIn(el: Element, range: Range): { start: number; len: numb
   const start = pre.toString().length;
   return { start, len: Math.max(1, Math.min(range.toString().length, (el.textContent || '').length - start)) };
 }
-function* allQuotes(): Generator<Quote> { for (const t of tabs.values()) { yield* t.draft.quotes; if (t.edit) yield* t.edit.draft.quotes; } }
+/** The quotes waiting in composers. A deleted (archived) thread's are left out, so deleting a side chat started from
+ *  a selection takes its mark off the reply; Undo brings the draft, and the mark, back. */
+function* allQuotes(): Generator<Quote> {
+  for (const [k, t] of tabs) {
+    if (thread(k.split(':')[0])?.archived) continue;
+    yield* t.draft.quotes; if (t.edit) yield* t.edit.draft.quotes;
+  }
+}
 let hotQuote: string | null = null, flash: string | null = null;
 /** What was last painted: the quotes (with the hot one) and the ranges drawn for them. */
 let painted = '', drawn: Range[] = [], later = 0;
