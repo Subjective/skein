@@ -110,6 +110,18 @@ test('thread pills in a reply: the reader\'s cursor takes the whole pill, steps 
   assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the thread');
 });
 
+test('a From line is its pill: k from the message lands on the whole pill, and enter opens the sender', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 400);
+  await p.locator('.m-user', { hasText: 'Thread store is in' }).first().getByText(/keeps machine/).click(); await settle(p, 200);
+  const on = () => p.evaluate(() => document.querySelector('.m-from .tchip.rowcur')?.dataset.thread ?? null);
+  for (let i = 0; i < 6 && !(await on()); i++) { await keys(p, 'k'); await settle(p, 80); }
+  assert.equal(await on(), 'g1', 'k reaches the From pill, the whole of it');
+  assert.equal(await p.locator('.m-from .tchip.plain').count(), 0, 'drawn as a pill, as in replies');
+  await keys(p, 'Enter'); await settle(p, 400);
+  assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the sender');
+});
+
 test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists the group by state, follows renames, and a row opens its thread', async p => {
   const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
   const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
@@ -162,7 +174,15 @@ test('groups: the Groups heading\'s + makes a group named in place; J / K and a 
   // the heading's +
   await p.locator('#side .s-h', { hasText: 'Groups' }).hover();
   await p.locator('#side .s-h [aria-label="New group"]').click(); await settle(p, 300);
-  assert.ok(await p.locator('#side .g-d input').count(), 'the new group is named in place');
-  await p.keyboard.type('Release'); await keys(p, 'Enter'); await settle(p, 300);
+  assert.ok(await p.locator('#side .g-d .gl.editing input').count(), 'the new group is named in place, inside its pill');
+  const w = () => p.locator('#side .g-d .gl.editing').evaluate(e => e.getBoundingClientRect().width);
+  const w0 = await w();
+  await p.keyboard.type('Release'); await settle(p, 100);
+  const w1 = await w();
+  assert.ok(w1 < w0, `the pill shrinks to the name (${w0} -> ${w1})`);
+  await p.keyboard.type(' candidates'); await settle(p, 100);
+  assert.ok(await w() > w1, 'and grows as it gets longer');
+  for (let i = 0; i < 11; i++) await p.keyboard.press('Backspace');
+  await keys(p, 'Enter'); await settle(p, 300);
   assert.deepEqual((await names()).slice(-1), ['Release']);
 });

@@ -1,5 +1,6 @@
 // The sidebar: threads across workspaces, pinned first, then machine > project > thread (or most recent).
 // It is a pane (VIM-MODEL section 4): leader h / alt-h from the leftmost pane focuses it.
+import { subtree } from '../../../shared/skein';
 import { memo, useEffect, useRef, useState } from 'react';
 import { GROUP_COLORS, type Group as GroupT, type Machine, type ThreadMeta } from '@shared/types';
 import { kb } from '../input/platform';
@@ -260,12 +261,12 @@ function machineActions(mid: string, at: DOMRect) {
   });
 }
 /** Rename in place (double-click a thread or project): enter keeps it, esc puts the old name back. */
-function NameEdit({ value, onDone, label }: { value: string; onDone: (v: string | null) => void; label: string }) {
+function NameEdit({ value, onDone, label, fit }: { value: string; onDone: (v: string | null) => void; label: string; fit?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
   const finish = (v: string | null) => { if (done.current) return; done.current = true; update(s => { s.sideEdit = null; }); onDone(v); };
-  return <input ref={ref} className="sidebar-name-input" aria-label={label} defaultValue={value} spellCheck={false}
+  return <input ref={ref} className={cx('sidebar-name-input', fit && 'fit')} aria-label={label} defaultValue={value} spellCheck={false}
     onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
     onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
@@ -561,7 +562,7 @@ function GroupsView({ now, rest }: { now: number; rest: ThreadMeta[] }) {
             onMouseDown={e => { if (!editing) startGroupDrag(e, g.id); }}
             onDoubleClick={() => renameRow('group:' + g.id)}
             onContextMenu={e => { e.preventDefault(); sideMenu('fold:' + k, pointAt(e)); }}>
-            <span className="t">{editing ? <NameEdit value={g.name} label="Group name" onDone={v => { if (v && v !== g.name) void api.groups.update(g.id, { name: v }); }} /> : <span className="gl">{g.name}</span>}</span>
+            <span className="t"><span className={cx('gl', editing && 'editing')}>{editing ? <NameEdit value={g.name} label="Group name" fit onDone={v => { if (v && v !== g.name) void api.groups.update(g.id, { name: v }); }} /> : g.name}</span></span>
             <span className="tail">
               <span className="gs">{wait ? <span className="gw" title="A thread needs you"><Icon name="shield" /></span> : run ? <Spinner /> : null}</span>
               <IconButton icon="dots" label={`Actions for ${g.name}`} small className="add" onClick={e => { e.stopPropagation(); sideMenu('fold:' + k, e.currentTarget.getBoundingClientRect()); }} />
@@ -668,14 +669,16 @@ function groupMenu(t: ThreadMeta, at: HTMLElement) {
     },
     onPick: async it => {
       const d = it.data;
-      if (d === '-') { void api.threads.update(t.id, { group: undefined }); return; }
+      // the thread moves with the threads it started (theirs too), so the nesting stays whole
+      const all = subtree(S.threads, t.id);
+      if (d === '-') { for (const id of all) void api.threads.update(id, { group: undefined }); return; }
       if (d?.startsWith('+')) {
-        const g = await api.groups.create(d.slice(1) || t.title, [t.id]);
+        const g = await api.groups.create(d.slice(1) || t.title, all);
         update(s => { s.collapsed = { ...s.collapsed, ['g:' + g.id]: false }; });
         if (d === '+') renameRow('group:' + g.id);
         return;
       }
-      if (d) void api.threads.update(t.id, { group: d });
+      if (d) for (const id of all) void api.threads.update(id, { group: d });
     },
   });
 }

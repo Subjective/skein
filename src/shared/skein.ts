@@ -19,3 +19,10 @@ export function parseFrom(text: string): { thread: string; title: string; text: 
 /** The Skein MCP's tools as each harness names them in a transcript (Claude Code mcp__skein__x and Codex's
  *  server: tool both read as "skein: x"). */
 export const skeinTool = (name: string) => (/^skein: (\w+)$/.exec(name)?.[1] ?? null);
+
+/** A thread and every thread under it (the ones it started, and theirs): what moves with it between groups. */
+export function subtree(all: { id: string; spawnedBy?: string }[], id: string): string[] {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) for (const t of all) if (t.spawnedBy === out[i] && !out.includes(t.id)) out.push(t.id);
+  return out;
+}

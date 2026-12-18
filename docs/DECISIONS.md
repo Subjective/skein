@@ -201,11 +201,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   where it takes HTTP. Who the thread is, its group, parent and children reach the model as the server's
   instructions. Tools: list_groups, get_group, update_group, list_machines (each machine's harnesses and their models,
   the model picker's lists), list_threads, read_thread (`full`: the whole transcript as JSONL in
-  ~/.skein/transcripts on the caller's machine), start_thread (harness, model and machine by id or display name),
-  message_thread, rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread, get_layout, set_layout (`state/skeinLayout`: the workspace's tree as
+  ~/.skein/transcripts on the caller's machine), start_thread (harness, model and machine by id or display name; `mode` defaults to the caller's, the same level on another harness, and is never looser, `models.ts` PERM_RANK),
+  message_thread, rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread (with the threads under it, as the sidebar's Add to group does), get_layout, set_layout (`state/skeinLayout`: the workspace's tree as
   typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
   message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
-  the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <thread>" over the bubble.
+  the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
   In replies the only thread UI is the link: `skein://thread/<id>` draws as a live pill (harness, title, state);
   start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
   work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).

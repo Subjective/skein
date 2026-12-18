@@ -429,7 +429,7 @@ const OPEN = new Set<string>();
 function FromMsg({ e, c, src, from }: { e: Ev<'user'>; c: TranscriptCtx; src: string; from: NonNullable<ReturnType<typeof parseFrom>> }) {
   return (
     <>
-      <div className="m-from"><span>From</span><ThreadChip id={from.thread} label={S.threads.some(t => t.id === from.thread) ? undefined : from.title} plain /></div>
+      <div className="m-from"><span className="lbl">From</span><ThreadChip id={from.thread} label={S.threads.some(t => t.id === from.thread) ? undefined : from.title} /></div>
       <UserMsg e={{ ...e, text: from.text }} c={{ ...c, onEdit: undefined }} src={src} inner />
     </>
   );

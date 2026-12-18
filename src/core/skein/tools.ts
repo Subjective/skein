@@ -1,8 +1,8 @@
 // The Skein MCP's tools: what a thread can do with groups, other threads and the window's layout. Each call knows
 // its caller (the thread whose session holds the token), so "my group" and "my children" need no ids.
 import { GROUP_COLORS, type Group, type GroupColor, type Harness, type Machine, type ThreadEvent, type ThreadMeta } from '../../shared/types';
-import { fromText, threadUrl } from '../../shared/skein';
-import type { HarnessOptions, ModelDef } from '../../shared/models';
+import { fromText, subtree, threadUrl } from '../../shared/skein';
+import { DEFAULT_PERM, PERM_RANK, PERMS, permId, type HarnessOptions, type ModelDef } from '../../shared/models';
 import type { McpHost, McpTool } from './mcp';
 
 export interface SkeinCtx {
@@ -44,6 +44,22 @@ function machineOf(ctx: SkeinCtx, ref: string) {
   return m;
 }
 /** A harness by id or name ("Codex", "Claude Code", "Antigravity"). */
+/** A child's permission mode: the one asked for, else the caller's (the same level on another harness); never one that
+ *  lets it do more than the caller may, so a thread can't gain permissions by starting another. */
+function modeFor(self: ThreadMeta, h: Harness, ask?: string): string | undefined {
+  const mine = permId(self.harness, self.perm) ?? DEFAULT_PERM[self.harness], cap = PERM_RANK[self.harness][mine] ?? 1;
+  const rank = (id: string) => PERM_RANK[h][id] ?? 1, label = (hh: Harness, id: string) => PERMS[hh].find(x => x.id === id)?.label ?? id;
+  if (ask) {
+    const id = permId(h, ask);
+    if (!id) throw new Error(`No mode "${ask}" for ${HARNESS_NAMES[h]}. Modes: ${PERMS[h].map(x => `${x.label} (${x.id})`).join(', ')}.`);
+    if (rank(id) > cap) throw new Error(`${label(h, id)} would let it do more than you may (${label(self.harness, mine)}). Pick one no looser: ${PERMS[h].filter(x => rank(x.id) <= cap).map(x => x.id).join(', ')}.`);
+    return id;
+  }
+  if (h === self.harness) return self.perm;
+  // the closest mode at or under the caller's level
+  return PERMS[h].map(x => x.id).filter(id => rank(id) <= cap).sort((a, b) => rank(b) - rank(a))[0];
+}
+
 function harnessOf(ref: string): Harness {
   const h = HARNESSES.find(x => x === ref.toLowerCase() || norm(HARNESS_NAMES[x]) === norm(ref) || (x === 'agy' && norm(ref) === 'antigravity'));
   if (!h) throw new Error(`Not a harness: ${ref}. One of ${HARNESSES.map(x => `${x} (${HARNESS_NAMES[x]})`).join(', ')}.`);
@@ -215,6 +231,7 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
         cwd: { type: 'string', description: 'Folder on that machine' },
         model: { type: 'string', description: 'Model id or display name, as list_machines shows them for that harness and machine. Default: yours when the harness is yours, else the harness default' },
         effort: { type: 'string', description: 'Reasoning effort the model accepts (list_machines)' },
+        mode: { type: 'string', description: 'Permission mode, by id or name (Claude Code: default, acceptEdits, plan, auto, bypassPermissions; Codex: read-only, auto, auto-review, full-access; Antigravity: default, accept-edits, auto, plan). Default: yours, or the same level on another harness. Never looser than yours' },
       }, required: ['prompt'] },
       run: async (caller, a) => {
         const self = me(caller), prompt = str(a.prompt);
@@ -239,7 +256,8 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
             effort = e;
           }
         }
-        const t = await ctx.create({ harness, machine: m.id, dir, model: model ?? (same ? self.model : undefined), effort: effort ?? (same ? self.effort : undefined), perm: same ? self.perm : undefined });
+        const perm = modeFor(self, harness, str(a.mode));
+        const t = await ctx.create({ harness, machine: m.id, dir, model: model ?? (same ? self.model : undefined), effort: effort ?? (same ? self.effort : undefined), perm });
         const title = str(a.title) ?? prompt.split('\n')[0].slice(0, 60);
         ctx.update(t.id, { title, named: !!str(a.title), spawnedBy: caller, ...(self.group ? { group: self.group } : {}) });
         await ctx.send(t.id, prompt);
@@ -283,14 +301,14 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
       },
     },
     {
-      name: 'move_thread', description: 'Put a thread in a group (id or name), or take it out of its group with group: null.',
+      name: 'move_thread', description: 'Put a thread in a group (id or name), or take it out of its group with group: null. The threads it started (and theirs) move with it.',
       inputSchema: { type: 'object', properties: { thread: { type: 'string' }, group: { type: ['string', 'null'] } }, required: ['thread', 'group'] },
       run: async (caller, a) => {
-        const t = target(a.thread);
-        if (a.group === null) { ctx.update(t.id, { group: undefined }); return `${t.title} is in no group now.`; }
+        const t = target(a.thread), ids = subtree(ctx.threads(), t.id), more = ids.length > 1 ? ` with the ${ids.length - 1} thread${ids.length > 2 ? 's' : ''} under it` : '';
+        if (a.group === null) { for (const id of ids) ctx.update(id, { group: undefined }); return `${t.title}${more} is in no group now.`; }
         const g = groupOf(a.group, caller);
-        ctx.update(t.id, { group: g.id });
-        return `${t.title} is in ${g.name} now.`;
+        for (const id of ids) ctx.update(id, { group: g.id });
+        return `${t.title}${more} is in ${g.name} now.`;
       },
     },
     {

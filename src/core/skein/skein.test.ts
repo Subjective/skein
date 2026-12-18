@@ -65,14 +65,34 @@ describe('Skein MCP tools', () => {
     expect(JSON.parse(await call(f, 'a', 'list_threads')).find((t: { id: string }) => t.id === 'a').you).toBe(true);
   });
 
+  it('start_thread takes a mode no looser than the caller\'s, and carries the caller\'s level across harnesses', async () => {
+    const f = fake();
+    let made: { harness?: string; perm?: string } = {};
+    const create = f.ctx.create; f.ctx.create = async spec => { made = spec; return create(spec); };
+    f.threads.set('a', { ...f.threads.get('a')!, perm: 'acceptEdits' });
+    await call(f, 'a', 'start_thread', { prompt: 'go', mode: 'Plan mode' });
+    expect(made.perm).toBe('plan');
+    await call(f, 'a', 'start_thread', { prompt: 'go' });
+    expect(made.perm).toBe('acceptEdits');
+    await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex' });
+    expect(made.perm).toBe('auto');   // Codex has no accept-edits level: the next one down, ask for approval
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', mode: 'bypassPermissions' })).rejects.toThrow(/do more than you may \(Accept edits\)/);
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex', mode: 'yolo' })).rejects.toThrow(/Modes: Read only \(read-only\)/);
+    f.threads.set('a', { ...f.threads.get('a')!, perm: 'auto' });
+    await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex' });
+    expect(made.perm).toBe('auto-review');
+  });
+
   it('makes a group for a caller in none, and moves threads between groups', async () => {
     const f = fake();
     const g = JSON.parse(await call(f, 'c', 'update_group', { name: 'Ticker', color: 'green' }));
     expect(f.threads.get('c')!.group).toBe(g.id);
-    await call(f, 'c', 'move_thread', { thread: 'a', group: 'Ticker' });
+    expect(await call(f, 'c', 'move_thread', { thread: 'a', group: 'Ticker' })).toMatch(/with the 1 thread under it/);
     expect(f.threads.get('a')!.group).toBe(g.id);
+    expect(f.threads.get('b')!.group).toBe(g.id);   // the thread it started goes with it
     await call(f, 'c', 'move_thread', { thread: 'a', group: null });
     expect(f.threads.get('a')!.group).toBeUndefined();
+    expect(f.threads.get('b')!.group).toBeUndefined();
     await expect(call(f, 'c', 'update_group', { color: 'mauve' })).rejects.toThrow();
   });
 
