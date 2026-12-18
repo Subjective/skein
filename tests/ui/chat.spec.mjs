@@ -1709,6 +1709,28 @@ await test('timeline ticks: a long thread caps the rail to the pane; it scrolls,
   assert.ok(s.onIn && s.st > 0, 'the rail followed the reader to the end');
 });
 
+// Josh, 2026-12-18: at the very bottom the last tick stayed light when your last message started below 40% of the pane
+await test('timeline ticks: scrolled to the end of the thread, the last tick is the dark one', async p => {
+  // a pane short enough that the thread scrolls, yet the last message starts below 40% of it at the bottom
+  await p.setViewportSize({ width: 1200, height: 780 });
+  await openChat(p, 'Fix session-restore race');
+  const ticks = p.locator('.pane.focus .keep.on .ticks button');
+  await ticks.nth(1).waitFor({ state: 'attached' });
+  const th = p.locator('.pane.focus .keep.on .thread');
+  await th.evaluate(el => { el.scrollTop = 0; });
+  await settle(p, 200);
+  assert.ok(await th.evaluate(el => el.scrollHeight > el.clientHeight + 40), 'the thread scrolls');
+  assert.ok(await ticks.first().evaluate(b => b.classList.contains('on')), 'at the top, the first tick');
+  const below = await th.evaluate(el => {
+    el.scrollTop = el.scrollHeight;
+    const us = el.querySelectorAll('[data-user]'), last = us[us.length - 1];
+    return last.getBoundingClientRect().top - el.getBoundingClientRect().top > el.clientHeight * 0.4;
+  });
+  assert.ok(below, 'the last message starts below the 40% line');
+  await p.waitForFunction(() => { const bs = document.querySelectorAll('.pane.focus .keep.on .ticks button'); return bs[bs.length - 1].classList.contains('on'); });
+  assert.equal(await p.locator('.pane.focus .keep.on .ticks button.on').count(), 1);
+});
+
 await test('timeline ticks: the tick under the pointer is darkest and longest, its neighbours less; press and drag scrubs', async p => {
   await openChat(p, 'Fix session-restore race');
   const ticks = p.locator('.pane.focus .keep.on .ticks button');
