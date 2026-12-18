@@ -2903,6 +2903,8 @@ await test('/ menu: sections when nothing is typed; one list with source tags wh
   await composer(p).pressSequentially('/');
   const menu = p.locator('.composer-menu');
   await menu.waitFor();
+  // the menu shows the bundled list until the harness answers (60 ms in the fake): wait for that answer's More section
+  await menu.locator('.mi.head', { hasText: 'More' }).waitFor();
   const heads = await menu.locator('.mi.head').allInnerTexts();
   assert.deepEqual(heads.map(h => h.trim()), ['Claude Code', 'Skein', 'Skills', 'More']);
   await composer(p).pressSequentially('si');
