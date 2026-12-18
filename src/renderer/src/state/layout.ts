@@ -26,6 +26,8 @@ export interface Tab {
   effort?: string;
   perm?: string;
   worktree?: boolean;
+  /** new-thread launchers: the group the thread starts in (a group's New thread) */
+  group?: string;
   /** A launcher made by a split opens in NORMAL (B10), so | then \\ splits twice instead of typing. */
   startNormal?: boolean;
   /** Where the tab last floated as a popup (in #work), so popping it out again puts it back there. */

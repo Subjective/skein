@@ -10,6 +10,8 @@ import type { Queued } from '@shared/types';
 import { registerTab } from '../../input/surfaces';
 import { Button, cx, Icon, IconButton } from '../../ui/primitives';
 import { animate, MOTION } from '../../ui/motion';
+import { ThreadChip } from './ThreadChip';
+import { parseFrom } from '@shared/skein';
 
 export interface QueueTrayProps {
   tabId: string;
@@ -127,6 +129,8 @@ export function QueueTray(p: QueueTrayProps) {
       <div className="qrows">
         {p.items.map((it, i) => {
           const cur = p.cursor === i;
+          // a message from another thread (message_thread) shows who sent it, then its words
+          const from = parseFrom(it.text), text = from ? from.text : it.text;
           return (
             <div key={it.id} data-id={it.id} role="listitem" className={cx('qrow', cur && 'cur', editing === it.id && 'editing', drag?.id === it.id && 'dragging', drag && drag.id !== it.id && drag.over === i && 'over')}
               draggable={editing !== it.id}
@@ -137,8 +141,9 @@ export function QueueTray(p: QueueTrayProps) {
               onMouseDown={e => { if (!(e.target as Element).closest('button, textarea')) p.onCursor(i); }}
               onDoubleClick={() => startEdit(it.id)}>
               <span className="qgrip" aria-hidden="true"><Icon name="grip" /></span>
-              <Icon name={editing === it.id ? 'pencil' : 'queue'} className="qic" />
-              <span className="qtext" title={it.text}>{it.text.replace(/\s+/g, ' ')}</span>
+              <Icon name={editing === it.id ? 'pencil' : from ? 'up' : 'queue'} className="qic" />
+              {from && <span className="qfrom"><ThreadChip id={from.thread} /></span>}
+              <span className="qtext" title={text}>{text.replace(/\s+/g, ' ')}</span>
               {!!it.images?.length && <span className="qimgs">{it.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span>}
               {editing === it.id ? (
                 <span className="qact on">

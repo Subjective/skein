@@ -1,13 +1,14 @@
 // A stand-in for the main process, for looking at and testing the UI in a plain browser (`pnpm dev:web`).
 // Data is a small sample; terminals echo what you type.
 import type { SkeinBridge, SkeinEvent } from '@shared/api';
-import type { Harness, Machine, Settings, ThreadMeta } from '@shared/types';
+import type { Group, Harness, Machine, Settings, ThreadMeta } from '@shared/types';
 import { moveBlocked, sidesOf } from '@shared/move';
 import { fakeEdit, fakeFs, fakeGit, ROOT } from './fakeRepo';
 import { extraThreads, fakeChat } from './fakeChat';
 import { fakeCommands, fakeOptions } from './fakeOptions';
 import { bundledCommands } from '@shared/commands';
 import { bundledOptions } from '@shared/models';
+import { fromText } from '@shared/skein';
 
 const listeners = new Set<(e: SkeinEvent) => void>();
 // a push is a copy, as IPC's is: the UI never shares an object the stand-in goes on changing (tests/ui queue Undo)
@@ -39,6 +40,30 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
+// thread groups: a coordinator (g0) started the rest with the Skein MCP; g4 was started by g3
+{
+  const G = (id: string, h: Harness, m: string, dir: string, title: string, age: number, created: number, x: Partial<ThreadMeta>) => T(id, h, m, dir, title, age, { createdAt: now - created * min, ...x });
+  threads.push(
+    G('g0', 'claude', 'local', '~/projects/skein', 'Coordinate thread groups', 0, 200, { status: 'running', group: 'skein', queue: [{ id: 'qn1', text: fromText('g6', 'Group page template', 'The group page is in notes/dashboard.html. Opened it beside you for a look.') }] }),
+    G('g1', 'codex', 'local', '~/projects/skein', 'Thread store and groups', 12, 190, { status: 'unread', group: 'skein', spawnedBy: 'g0', branch: 'store/groups' }),
+    G('g2', 'claude', 'local', '~/projects/skein', 'Groups view in the sidebar', 0, 180, { status: 'running', group: 'skein', spawnedBy: 'g0' }),
+    G('g3', 'claude', 'linux', '~/src/skein', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0' }),
+    G('g4', 'codex', 'linux', '~/src/skein', 'Eval the MCP tool picks', 0, 120, { status: 'running', group: 'skein', spawnedBy: 'g3' }),
+    G('g5', 'agy', 'local', '~/projects/skein', 'Thread chips in replies', 9, 160, { status: 'error', group: 'skein', spawnedBy: 'g0' }),
+    G('g6', 'claude', 'local', '~/projects/skein', 'Group page template', 1, 150, { status: 'unread', group: 'skein', spawnedBy: 'g0' }),
+    G('a1', 'claude', 'local', '~/projects/skein', 'Spike: tmux control mode', 9000, 9100, { archived: true }),
+    G('a2', 'codex', 'linux', '~/repo/trade-ticker', 'Old orders index', 12000, 12100, { archived: true }),
+    G('a3', 'claude', 'local', '~/projects/dotfiles', 'Try zsh plugins', 15000, 15100, { archived: true }),
+    G('g7', 'codex', 'local', '~/projects/skein', 'Group colours and menus', 95, 140, { group: 'skein', spawnedBy: 'g0' }),
+  );
+  for (const [id, g, by] of [['t6', 'ticker', undefined], ['t5', 'ticker', 't6'], ['t8', 'ticker', 't6'], ['t7', 'etl', undefined]] as const) Object.assign(threads.find(t => t.id === id)!, { group: g, spawnedBy: by });
+}
+let groups: Group[] = [
+  { id: 'skein', name: 'Skein: thread groups', color: 'violet', createdAt: now - 200 * min },
+  { id: 'ticker', name: 'Trade ticker latency', color: 'green', createdAt: now - 300 * min },
+  { id: 'etl', name: 'ETL to TOML', color: 'orange', createdAt: now - 400 * min },
+];
+const setGroups = (g: Group[]) => { groups = g; emit({ type: 'groups', groups }); };
 // ?threads=N adds N older threads across a few projects (for measuring speed with a long sidebar)
 const manyScene = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('threads') || 0) : 0;
 for (let i = 0; i < manyScene; i++) threads.push(T('m' + i, i % 3 ? 'claude' : 'codex', i % 4 ? 'local' : 'linux', `~/projects/app-${i % 12}`, `Older thread ${i + 1}`, 60 * 24 * 2 + i * 37));
@@ -156,7 +181,7 @@ export const fakeApi: SkeinBridge = {
       // a new worktree lands under ~/.skein/worktrees/<repo>/<name>, as core/git addWorktree makes it (outside a
       // repository the thread starts in the folder)
       const dir = spec.worktree && fakeFs.owns(spec.dir) ? `~/.skein/worktrees/${spec.dir.split('/').pop()}/a1b2c3` : spec.dir;
-      const t = T('n' + Date.now(), spec.harness, spec.machine, dir, spec.side ? 'New side chat' : 'New thread', 0, { parent: spec.parent, side: spec.side, model: spec.model, effort: spec.effort, perm: spec.perm });
+      const t = T('n' + Date.now(), spec.harness, spec.machine, dir, spec.side ? 'New side chat' : 'New thread', 0, { parent: spec.parent, side: spec.side, model: spec.model, effort: spec.effort, perm: spec.perm, group: spec.group });
       threads.unshift(t); chat.fork(spec, t); return t;
     },
     update: async (id, patch) => {
@@ -225,6 +250,18 @@ export const fakeApi: SkeinBridge = {
   images: { toInbox: async (_m, _png, name) => '~/.skein/inbox/' + (name || 'paste.png') },
   git: fakeGit,
   // what the harnesses answer (fakeOptions: Claude Code 2.1.329's list, Codex model/list shaped); a machine that is down can't be asked
+  groups: {
+    list: async () => structuredClone(groups),
+    create: async (name, ids) => {
+      const g: Group = { id: 'grp' + Date.now(), name, color: (['blue', 'pink', 'cyan', 'red'] as const)[groups.length % 4], createdAt: Date.now() };
+      setGroups([...groups, g]);
+      for (const id of ids ?? []) { const t = threads.find(x => x.id === id); if (t) { t.group = g.id; emit({ type: 'thread', thread: t }); } }
+      return g;
+    },
+    update: async (id, patch) => { const g = { ...groups.find(x => x.id === id)!, ...patch } as Group; setGroups(groups.map(x => (x.id === id ? g : x))); return g; },
+    remove: async id => { for (const t of threads) if (t.group === id) { t.group = undefined; emit({ type: 'thread', thread: t }); } setGroups(groups.filter(g => g.id !== id)); },
+  },
+  layout: { answer: (id, result, error) => { (window as unknown as { __layout?: Record<string, unknown> }).__layout = { ...(window as unknown as { __layout?: Record<string, unknown> }).__layout, [id]: error ?? result }; } },
   harness: {
     options: async (m, h) => {
       await new Promise(r => setTimeout(r, 60));

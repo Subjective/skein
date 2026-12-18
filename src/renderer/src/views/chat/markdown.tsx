@@ -13,6 +13,8 @@ import { cx, Icon, IconButton } from '../../ui/primitives';
 import { fenceTokens } from '../../ui/editor/lang';
 import { fenceLabel, langOfFence, tokenizeAll, type Tok } from '../tools/highlight';
 import { chatLink, codePath } from './links';
+import { threadOfUrl } from '@shared/skein';
+import { ThreadChip } from './ThreadChip';
 
 /** A bare URL in prose, cut where GFM's autolinks end it: trailing punctuation (`.`, `,`, `:`, quotes…) and a
  *  closing `)` or `]` with no opening one in the URL are the sentence's, not the link's. */
@@ -116,6 +118,7 @@ class Draw {
           if (!url || !close || (!links && c.name === 'Link')) { text(c.from, c.to); break; }   // a reference link ([^1], [x][y]) shows as written
           const href = this.src.slice(url.from, url.to);
           if (c.name === 'Image') { out.push(<MdImage key={this.k++} src={href} alt={this.src.slice(m0.to, close.from)} />); break; }
+          { const tid = threadOfUrl(href.trim()); if (tid) { out.push(<ThreadChip key={this.k++} id={tid} label={this.src.slice(m0.to, close.from) || undefined} />); break; } }   // a thread: its live pill
           out.push(clink(this.k++, href, this.inline(c, m0.to, close.from, false)));
           break;
         }

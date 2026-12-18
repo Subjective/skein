@@ -25,6 +25,7 @@ import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rem
 import { QueueTray } from './QueueTray';
 import { QuestionTray } from './QuestionTray';
 import { BgTray } from './BgTray';
+import { ThreadChip } from './ThreadChip';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
 import { SelBar } from './SelBar';
@@ -686,6 +687,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             <button type="button" className="sc-anchor" title="Open the thread at this message" onClick={() => A.openThread(parent.id)}>
               <Icon name="branch" /><span>{anchorText ? anchorText.replace(/[`*]/g, '') : parent.title}</span>
             </button>
+          )}
+          {th.spawnedBy && t.kind !== 'sub' && (
+            <div className="sc-anchor fork-line origin-line"><Icon name="compose" /><span>Started by</span><ThreadChip id={th.spawnedBy} /></div>
           )}
           {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>

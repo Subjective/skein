@@ -57,9 +57,9 @@ const seenStatus = new Map<string, ThreadMeta['status']>();
 
 export async function boot() {
   void loadDirs();
-  const [info, settings, machines, threads, ui] = await Promise.all([api.app.info(), api.app.settings(), api.machines.list(), api.threads.list(), api.app.load('ui')]);
+  const [info, settings, machines, threads, ui, groups] = await Promise.all([api.app.info(), api.app.settings(), api.machines.list(), api.threads.list(), api.app.load('ui'), api.groups.list()]);
   update(s => {
-    s.info = info; s.settings = settings; s.machines = machines; s.threads = threads;
+    s.info = info; s.settings = settings; s.machines = machines; s.threads = threads; s.groups = groups;
     const u = ui as { workspaces?: Ws[]; wid?: string; sideOpen?: boolean; collapsed?: Record<string, boolean>; projects?: Record<string, string[]>; names?: Record<string, string>; dirOrder?: Record<string, string[]>; pinnedDirs?: Record<string, string[]>; pinOrder?: string[] } | undefined;
     s.projects = u?.projects || {}; s.names = u?.names || {}; s.dirOrder = u?.dirOrder || {}; s.pinnedDirs = u?.pinnedDirs || {}; s.pinOrder = u?.pinOrder || [];
     // Settings > General > On launch: Start empty keeps one blank workspace (projects and names still come back)
@@ -91,6 +91,8 @@ export async function boot() {
       if (was === 'running' && e.thread.status === 'idle') turnEnded(e.thread.id);
       if (before && was !== e.thread.status) { notifyStatus(thread(e.thread.id) ?? e.thread); }
     }
+    if (e.type === 'groups') update(s => { s.groups = e.groups; });
+    if (e.type === 'layout') void import('../state/skeinLayout').then(L => L.answer(e));
     if (e.type === 'thread.status') { const t = S.threads.find(x => x.id === e.id); if (t && t.status !== e.status) { const was = t.status; update(() => { t.status = e.status; }); if (was === 'running' && e.status === 'idle') turnEnded(t.id); notifyStatus(t); } }
     if (e.type === 'menu') { if (e.command === 'leave') leave(); else if (e.command.startsWith('open:')) import('../state/actions').then(A => A.openThread(e.command.slice(5))); else run(e.command); }
   });
