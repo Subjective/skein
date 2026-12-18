@@ -74,6 +74,10 @@ export const histories: Record<string, ThreadEvent[]> = {
     text('The restore path reads `lastActive` before the store has flushed, so a restore that lands mid-write sees the old value.'),
     tool('Read', 'sessions/restore.ts', { meta: '84 lines' }),
     tool('Grep', 'lastActive', { meta: '6 matches' }),
+    // MOCKUP: subagents started as steps; listed under the fold (Subagents)
+    { t: 'sub', id: 'g4', name: 'Explore', task: 'Find every caller of lastActive', status: 'done', dur: '38s', events: [tool('Grep', 'lastActive', { meta: '6 matches' }), text('Three callers.')] },
+    { t: 'sub', id: 'g5', name: 'general-purpose', task: 'Check lock ordering in restore.ts', status: 'done', dur: '1m 4s', events: [tool('Read', 'sessions/restore.ts', { meta: '84 lines' })] },
+    { t: 'sub', id: 'g6', name: 'Review', task: 'Look for other reads before the flush', status: 'failed', dur: '0.4s', events: [] },
     tool('ToolSearch', 'select:TodoWrite', { params: [['query', 'select:TodoWrite'], ['max_results', '1']], out: 'TodoWrite', ms: 300 }),
     text('The fix is to take the restore lock and wait for the flush **before** reading, not after.'),
     { t: 'edit', id: id(), path: 'sessions/restore.ts', add: 3, del: 2, diff: restoreDiff, status: 'done' },

@@ -131,24 +131,25 @@ function Live() {
   return <div className="live" role="status"><span className="shine">Thinking</span></div>;
 }
 
-type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'>;
+/* MOCKUP: a subagent's start is a step like any tool call ("Started subagent"); the subagent itself is listed under the fold (Subagents) */
+type Step = Ev<'thinking'> | Ev<'tool'> | Ev<'edit'> | Ev<'sub'>;
 /** A step's state. A background command whose process is gone (the harness stopped, the app restarted) without a
  *  word of how it ended isn't running any more. */
 const stepStatus = (e: Step, th: ThreadMeta): 'running' | 'done' | 'failed' =>
-  e.t === 'thinking' ? 'done' : e.t === 'tool' && e.bg && e.status === 'running' && th.tasks?.find(x => x.id === e.bg)?.status !== 'running' ? 'done' : e.status;
-const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit';
+  e.t === 'thinking' || e.t === 'sub' ? 'done' : e.t === 'tool' && e.bg && e.status === 'running' && th.tasks?.find(x => x.id === e.bg)?.status !== 'running' ? 'done' : e.status;
+const isStep = (e: ThreadEvent): e is Step => e.t === 'thinking' || e.t === 'tool' || e.t === 'edit' || e.t === 'sub';
 /** Part of the turn's work, folded under "Worked for": a step, or a subagent (a group of its own, see Agents). */
 const isWork = (e: ThreadEvent): e is Step | Ev<'sub'> => isStep(e) || e.t === 'sub';
 
 /** Subagents started together, where they were started: a group like a run of steps ("Ran 2 subagents"), open, with a
  *  row each (its type, task and time) that opens its transcript in a popup. */
-function Agents({ subs, c, f }: { subs: Ev<'sub'>[]; c: TranscriptCtx; f: Folds }) {
+function Agents({ subs, c, f, title }: { subs: Ev<'sub'>[]; c: TranscriptCtx; f: Folds; title?: string }) {
   // "Ran 3 subagents"; while some run, how many: "Running 3 subagents", "Running 1 of 3 subagents"
   const running = subs.filter(g => g.status === 'running').length, n = plural(subs.length, 'subagent').replace(/^1 /, 'a ');
-  const label = !running ? `Ran ${n}` : running === subs.length ? `Running ${n}` : `Running ${running} of ${n}`;
+  const label = title ?? (!running ? `Ran ${n}` : running === subs.length ? `Running ${n}` : `Running ${running} of ${n}`);
   return (
     <Fold f={f} k={'agents:' + subs[0].id} def className="agents" src={`${c.src}:${subs[0].id}:agents`}
-      head={<>{running ? <Spinner /> : <Icon name="agent" />}<span className="v">{label}</span></>}>
+      head={<>{running && !title ? <Spinner /> : <Icon name="agent" />}<span className="v">{label}</span></>}>
       <div className="ag-list">{subs.map(g => (
         <button key={g.id} type="button" className="ag" title="Open its transcript" onClick={() => c.onOpenSub?.(g.id)}>
           {g.status === 'running' ? <Spinner /> : <Icon name="agent" />}<b>{subName(g.name)}</b><span className="at">{g.task}</span>
@@ -164,6 +165,11 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   const src = `${c.src}:${e.id}`, k = e.id;
   // trimmed: Claude's thinking ends in blank lines, which pre-wrap would show as an empty line under the text
   if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text.trim()}</div>} />;
+  if (e.t === 'sub') {   // MOCKUP: the Agent / spawn_agent call, as a tool: what it was given, and that it started
+    const spawn: Ev<'tool'> = { t: 'tool', id: e.id, name: 'Agent', arg: e.task, status: 'done', ms: 120,
+      params: [['subagent_type', e.name], ['description', e.task], ['prompt', e.task + '. Report file paths and line numbers.']], out: 'Started in the background' };
+    return <Row src={src} f={f} k={k} icon="agent" verb="Started subagent" status="done" arg={<code>{e.task}</code>} box body={<ToolBox e={spawn} failed={false} />} />;
+  }
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
@@ -332,9 +338,10 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
 function summary(run: Step[]): { text: string; icon: IconName } {
-  const n = { edit: new Set<string>(), read: 0, search: 0, list: 0, command: 0, web: 0, ask: 0, tool: 0, think: 0 };
+  const n = { edit: new Set<string>(), agent: 0, read: 0, search: 0, list: 0, command: 0, web: 0, ask: 0, tool: 0, think: 0 };
   for (const e of run) {
     if (e.t === 'edit') n.edit.add(e.path);
+    else if (e.t === 'sub') n.agent++;
     else if (e.t === 'thinking') n.think++;
     else if (e.name === 'AskUserQuestion') n.ask += parseInt(e.meta ?? '', 10) || 1;   // its row's meta: "3 questions"
     else { const k = kindOf(e); if (k === 'mcp' || k === 'other') n.tool++; else n[k]++; }
@@ -343,6 +350,7 @@ function summary(run: Step[]): { text: string; icon: IconName } {
   const parts: [number, string, IconName][] = [
     [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
     [n.list, `listed ${n.list} folder${n.list > 1 ? 's' : ''}`, 'folder'], [n.command, `ran ${n.command === 1 ? 'a command' : n.command + ' commands'}`, 'terminal'],
+    [n.agent, `started ${n.agent === 1 ? 'a subagent' : n.agent + ' subagents'}`, 'agent'],
     [n.web, `fetched ${n.web === 1 ? 'a page' : n.web + ' pages'}`, 'globe'], [n.ask, `asked ${n.ask === 1 ? 'a question' : n.ask + ' questions'}`, 'ask'], [n.tool, `used ${n.tool === 1 ? 'a tool' : n.tool + ' tools'}`, 'wrench'], [n.think, 'thought', 'brain'],
   ];
   const on = parts.filter(p => p[0] > 0), t = on.map(p => p[1]).join(', ');
@@ -468,7 +476,7 @@ function Event({ e, c, f, folded }: { e: ThreadEvent; c: TranscriptCtx; f: Folds
       </>;
     }
     case 'thinking': case 'tool': case 'edit': return <StepRow e={e} c={c} f={f} />;
-    case 'sub': return <Agents subs={[e]} c={c} f={f} />;
+    case 'sub': return <StepRow e={e} c={c} f={f} />;
     case 'todo':
       return <div className="todo" data-src={src}>{e.items.map((it, i) => {
         const now = !it.done && e.items.findIndex(x => !x.done) === i;
@@ -551,13 +559,6 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
   const nodes: ReactNode[] = [];
   for (let i = 0; i < work.length; i++) {
     const e = work[i];
-    if (e.t === 'sub') {
-      const subs: Ev<'sub'>[] = [];
-      while (work[i]?.t === 'sub') subs.push(work[i++] as Ev<'sub'>);
-      i--;
-      nodes.push(<Agents key={'agents:' + subs[0].id} subs={subs} c={c} f={f} />);
-      continue;
-    }
     if (!isStep(e)) { nodes.push(<Event key={e.id} e={e} c={c} f={f} folded />); continue; }
     const run: Step[] = [];
     while (work[i] && isStep(work[i])) run.push(work[i++] as Step);
@@ -571,6 +572,8 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
       : <span className="v">{worked ? `Worked for ${dur(worked)}` : 'Worked'}</span>}>
       <div className="fold-b">{nodes}</div>
     </Fold>,
+    // MOCKUP: the turn's subagents, below its work, in view when the work is folded
+    ...(work.some(e => e.t === 'sub') ? [<Agents key="subagents" title="Subagents" subs={work.filter((e): e is Ev<'sub'> => e.t === 'sub')} c={c} f={f} />] : []),
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
     ...inOrder(evs.filter(pinned), c, f),
     ...inOrder(evs.slice(end).filter(e => !pinned(e)), c, f),
