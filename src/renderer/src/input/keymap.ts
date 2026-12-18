@@ -75,6 +75,8 @@ export const COMMANDS: Record<string, string> = {
   newthread: 'New thread',
   wsnext: 'Switch workspace, most recent first',
   wsprev: 'Switch workspace, backwards',
+  tabrecent: 'Switch tab, most recent first',
+  tabrecentprev: 'Switch tab, backwards',
   'focus h': 'Focus left', 'focus j': 'Focus down', 'focus k': 'Focus up', 'focus l': 'Focus right',
   'move h': 'Move pane left', 'move j': 'Move pane down', 'move k': 'Move pane up', 'move l': 'Move pane right',
   'resize -': 'Narrower', 'resize +': 'Wider', shorter: 'Shorter', taller: 'Taller',
@@ -112,14 +114,16 @@ export const DEFAULTS: Binding[] = [
   { layer: 'global', keys: 'alt-j', command: 'focus j', term: true },
   { layer: 'global', keys: 'alt-k', command: 'focus k', term: true },
   { layer: 'global', keys: 'alt-l', command: 'focus l', term: true },
-  // the tab keys of Mac apps (Safari, Terminal, Cursor) and, elsewhere, of Chrome, VS Code and Windows Terminal; ctrl-tab
-  // is not used, since it is the workspace switcher
+  // the tab keys of Mac apps (Safari, Terminal, Cursor) and, elsewhere, of Chrome, VS Code and Windows Terminal
   { layer: 'global', keys: 'mod-shift-[', command: 'tabprev', term: true, os: ['mac'] },
   { layer: 'global', keys: 'mod-shift-]', command: 'tabnext', term: true, os: ['mac'] },
   { layer: 'global', keys: 'ctrl-pageup', command: 'tabprev', term: true },
   { layer: 'global', keys: 'ctrl-pagedown', command: 'tabnext', term: true },
-  { layer: 'global', keys: 'ctrl-tab', command: 'wsnext', term: true },
-  { layer: 'global', keys: 'ctrl-shift-tab', command: 'wsprev', term: true },
+  // hold ctrl and step, most recent first (VS Code's ctrl-tab): tabs, and workspaces as cmd-` steps a Mac's windows
+  { layer: 'global', keys: 'ctrl-tab', command: 'tabrecent', term: true },
+  { layer: 'global', keys: 'ctrl-shift-tab', command: 'tabrecentprev', term: true },
+  { layer: 'global', keys: 'ctrl-`', command: 'wsnext', term: true },
+  { layer: 'global', keys: 'ctrl-shift-`', command: 'wsprev', term: true },
   { layer: 'global', keys: 'ctrl-o', command: 'back' },
   { layer: 'global', keys: 'ctrl-i', command: 'forward' },
 

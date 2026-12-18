@@ -4,7 +4,7 @@ import { api } from '../api';
 import { ALIASES, COMMANDS } from '../input/keymap';
 import { S, toast, update, ws } from '../state/store';
 import * as A from '../state/actions';
-import { cycleWorkspaces } from './switcher';
+import { cycleTabs, cycleWorkspaces } from './switcher';
 import { branchHere, openBranchesHere } from './branches';
 import { moveHere } from './move';
 import { armLeader, owner } from './keyboard';
@@ -79,6 +79,8 @@ const RUN: Record<string, (args: string[]) => void | boolean> = {
   moveto: () => moveHere(),
   wsnext: () => cycleWorkspaces(1),
   wsprev: () => cycleWorkspaces(-1),
+  tabrecent: () => cycleTabs(1),
+  tabrecentprev: () => cycleTabs(-1),
   'focus h': () => A.focusDir('h'), 'focus j': () => A.focusDir('j'), 'focus k': () => A.focusDir('k'), 'focus l': () => A.focusDir('l'),
   'move h': () => A.movePane('h'), 'move j': () => A.movePane('j'), 'move k': () => A.movePane('k'), 'move l': () => A.movePane('l'),
   'resize -': () => resizeBy('row', -0.06), 'resize +': () => resizeBy('row', 0.06),
