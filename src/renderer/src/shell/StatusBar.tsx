@@ -1,5 +1,6 @@
 // The status bar: the mode pill (whatever has the keys), the workspace, where the focused tab runs,
-// and the leader's keys while it is armed. A thread's machine and folder open the move menu (leader m); the branch
+// and the leader's keys while it is armed. A thread's machine and folder open the move menu (leader m), a new tab's
+// pick where its thread starts; the branch
 // opens the branch picker (leader g). The branch is the folder's live one, read again when the tab or the
 // thread's state changes and when the window comes back (no polling here; Changes polls while it shows).
 import { kb } from '../input/platform';
@@ -13,6 +14,7 @@ import { showAuth } from './AuthDialog';
 import { branchOf, useRepoLook } from '../views/tools/repo';
 import { openBranches } from './branches';
 import { moveHere } from './move';
+import { newPlace } from './Launcher';
 import { currentMode } from './keyboard';
 import type { Mode } from '../input/dispatcher';
 import { run } from './commands';
@@ -27,12 +29,14 @@ const WIDEST = Object.keys({ NORMAL: 0, INSERT: 0, VISUAL: 0, 'V-LINE': 0, TERMI
 export function StatusBar() {
   const s = useApp();
   const t = A.currentTab(), th = thread(t.thread);
-  const m = machine(th?.machine || t.machine || ws().machine);
-  const dir = th?.dir || t.dir || ws().dir;
+  // a new tab shows where its thread will start, as its machine and folder chips do
+  const fresh = t.kind === 'new' ? newPlace(t) : null;
+  const m = fresh ? fresh.m : machine(th?.machine || t.machine || ws().machine);
+  const dir = fresh ? fresh.dir : th?.dir || t.dir || ws().dir;
   const mode = currentMode();
   // the live branch; the thread's recorded one until the first look answers; none outside a repository
   const branch = branchOf(useRepoLook(m?.id, dir, th?.status), th?.branch);
-  const movable = !!th && !th.side && !th.archived;
+  const movable = (!!th && !th.side && !th.archived) || !!fresh;
   const link = linkChip(m);
   const where = <><Icon name={m?.ssh ? 'host' : 'laptop'} /><span className="mn">{m?.name}</span><span className="dim">{dir && tildify(m?.id, dir)}</span></>;
   return (
@@ -43,7 +47,7 @@ export function StatusBar() {
         ? <span className="lead">{LEADER.map(([k, l]) => <span key={k}><kbd>{k}</kbd>{l}</span>)}</span>
         : <span className="loc">
           {movable
-            ? <button type="button" className="sb sb-loc" title={`Move this thread · ${kb(s.settings.leader)} m`} onClick={() => moveHere()}>{where}</button>
+            ? <button type="button" className="sb sb-loc" title={`${fresh ? 'Machine and folder' : 'Move this thread'} · ${kb(s.settings.leader)} m`} onClick={() => moveHere()}>{where}</button>
             : <span className="sb-loc">{where}</span>}
           {link && m && <button type="button" className="sb sb-link" title={link.title} aria-label={link.title}
             onClick={() => { if (m.link === 'auth' ? !showAuth(m.id) : m.link === 'down') void api.machines.connect(m.id); }}>

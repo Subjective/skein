@@ -28,6 +28,30 @@ export const harnessOf = (t: Tab): Harness => { const x = pickOf(t); return x.st
 const modelOf = (t: Tab) => pickOf(t).split(':')[1] || defaultModel(harnessOf(t), t.machine).id;
 const effortOf = (t: Tab) => t.effort ?? (t.model ? undefined : S.settings.lastEffort);
 
+/** Where a new tab would start its thread: the tab's machine, else the first; the tab's folder, else the workspace's
+ *  project when it is on that machine (as the mockup's new tab). The status bar shows the same. */
+export function newPlace(t: Tab) {
+  const m = machine(t.machine) || S.machines[0];
+  const w = ws(), dir = t.dir || (w.machine === (t.machine || m?.id) ? w.dir : '') || '~';
+  return { m, dir };
+}
+
+/** A new tab goes to a machine (the machine chip, the status bar's place menu): the folder given, else the current
+ *  one when that machine knows it, else its most recent; a machine without the tab's harness switches harness (G6). */
+export function placeNew(t: Tab, mid: string, to?: string) {
+  const nm = machine(mid); if (!nm) return;
+  const known = knownDirs(nm.id), { dir } = newPlace(t);
+  update(x => { t.machine = nm.id; t.dir = to || (known.includes(dir) ? dir : known[0] || '~'); x.tick++; });
+  if (nm.has.length && !nm.has.includes(harnessOf(t))) {
+    const other = nm.has[0], md = defaultModel(other, nm.id);
+    update(() => { t.model = `${other}:${md.id}`; t.perm = undefined; });
+    toast(<span>{nm.name} has only {harnessName(other)}. Switched to <b>{md.label}</b></span>, { icon: other });
+  }
+  A.save();
+  if (nm.ssh && nm.link === 'auth' && showAuth(nm.id)) return;
+  if (nm.ssh && nm.link !== 'up') void api.machines.connect(nm.id);
+}
+
 export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const s = useApp();
   const [draft, setDraft] = useState<Draft>(blank);
@@ -46,11 +70,9 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     const el = document.activeElement;
     if (back && (!el || el.closest('.comp') || !root.current?.contains(el))) comp.current?.focus(A.steppedInsert());   // stepping tabs keeps the mode
   });
-  const m = machine(t.machine) || s.machines[0];
+  const { m, dir } = newPlace(t);
   const h = harnessOf(t);
   const missing = m && !m.has.includes(h);
-  // the folder: the tab's, else the workspace's project when it is on this machine (as the mockup's new tab)
-  const w = ws(), dir = t.dir || (w.machine === (t.machine || m?.id) ? w.dir : '') || '~';
   // the folder's branch: picking one switches the folder's checkout; New worktree starts the thread in a new one
   const re = useRepoLook(m?.id, dir), branch = branchOf(re);
   const dirty = Object.keys(re?.repo?.changed || {}).length;
@@ -112,22 +134,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     anchor: el.getBoundingClientRect(), place: 'top-start', width: 280,
     items: [...s.machines.map(x => ({ label: x.name, icon: <Icon name={x.ssh ? 'host' : 'laptop'} />, hint: sshAddr(x), right: linkDot(x) ?? undefined, on: x.id === m?.id, data: x.id })),
       { label: 'Add SSH host', icon: <Icon name="plus" />, hint: '~/.ssh/config', data: '' }],
-    onPick: it => {
-      if (!it.data) { void addHostMenu(); return; }
-      const nm = machine(it.data); if (!nm) return;
-      // the folder stays when that machine knows it, else its most recent folder
-      const known = knownDirs(nm.id);
-      update(() => { t.machine = nm.id; t.dir = known.includes(dir) ? dir : known[0] || '~'; });
-      // G6: picking a machine without this harness switches to one it has, and says so
-      if (nm.has.length && !nm.has.includes(harnessOf(t))) {
-        const other = nm.has[0], md = defaultModel(other, nm.id);
-        update(() => { t.model = `${other}:${md.id}`; t.perm = undefined; });
-        toast(<span>{nm.name} has only {harnessName(other)}. Switched to <b>{md.label}</b></span>, { icon: other });
-      }
-      A.save();
-      if (nm.ssh && nm.link === 'auth' && showAuth(nm.id)) return;
-      if (nm.ssh && nm.link !== 'up') void api.machines.connect(nm.id);
-    },
+    onPick: it => { if (it.data) placeNew(t, it.data); else void addHostMenu(); },
   });
   const pickDir = (el: HTMLElement) => openFolderPicker(t.machine || m?.id || 'local', el.getBoundingClientRect(), d => { update(() => { t.dir = d; }); A.save(); },
     { place: 'top-start', width: 360, current: dir, recent: true });
