@@ -315,7 +315,7 @@ export type SkeinEvent =
   | { type: 'thread'; thread: ThreadMeta }
   | { type: 'groups'; groups: Group[] }
   /** The Skein MCP asks for the layout (get_layout) or to apply one (set_layout): answer with layout.answer. */
-  | { type: 'layout'; id: string; op: 'get' } | { type: 'layout'; id: string; op: 'set'; layout: unknown; version?: string }
+  | { type: 'layout'; id: string; op: 'get'; workspace?: string } | { type: 'layout'; id: string; op: 'set'; layout: unknown; version?: string; workspace?: string; switch?: boolean }
   | { type: 'thread.status'; id: string; status: ThreadStatus }
   | { type: 'chat'; thread: string; event: ThreadEvent; replace?: boolean }
   /** Events no longer in the thread: another writer rewound it (the terminal's double-esc), so its branch changed. */

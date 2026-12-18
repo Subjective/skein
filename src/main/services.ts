@@ -135,11 +135,11 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     history: id => historyOf(id),
     options: (m, h) => api.harness.options(m, h),
     save: async (m, path, text) => { await files.write(M(m), path, text); return files.resolve(M(m), path); },
-    layout: (op, layout, version) => new Promise((ok, fail) => {
+    layout: (op, layout, version, at) => new Promise((ok, fail) => {
       const id = randomUUID();
       const timer = setTimeout(() => { layoutAsks.delete(id); fail(new Error("Skein's window didn't answer.")); }, 10_000);
       layoutAsks.set(id, { ok: v => { clearTimeout(timer); ok(v); }, fail: e => { clearTimeout(timer); fail(e); } });
-      emit(op === 'get' ? { type: 'layout', id, op } : { type: 'layout', id, op, layout, version });
+      emit(op === 'get' ? { type: 'layout', id, op, workspace: at?.workspace } : { type: 'layout', id, op, layout, version, workspace: at?.workspace, switch: at?.switch });
     }),
   }));
   const mcpUp = mcp.start();

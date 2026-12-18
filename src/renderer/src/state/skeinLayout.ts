@@ -5,9 +5,9 @@
 import type { SkeinEvent } from '@shared/api';
 import { api } from '../api';
 import { fileDirty } from '../views/tools/buffers';
-import { activeTab, leaves, mkTab, type Node, type Pane, type Tab, type TabKind } from './layout';
-import { S, update, ws } from './store';
-import { save } from './actions';
+import { activeTab, leaves, mkTab, type Node, type Pane, type Tab, type TabKind, type Workspace } from './layout';
+import { blankWs, S, update, ws } from './store';
+import { save, switchWorkspace } from './actions';
 
 export type TabSpec = { id?: string; kind: TabKind; page?: string; thread?: string; view?: 'chat' | 'term'; sub?: string; machine?: string; dir?: string; path?: string; url?: string };
 export type NodeSpec = { split: 'row' | 'col'; id?: string; ratio: number; a: NodeSpec; b: NodeSpec } | { pane: string; active: number; tabs: TabSpec[] };
@@ -27,9 +27,19 @@ export function versionOf(spec: NodeSpec): string {
   return h.toString(36);
 }
 
-export function current() {
-  const w = ws(), tree = specOf(w.tree);
-  return { version: versionOf(tree), workspace: w.name, focus: w.focus, tree };
+const byName = (name: string) => S.workspaces.find(w => w.name === name) ?? S.workspaces.find(w => w.name.toLowerCase() === name.trim().toLowerCase());
+/** The workspace a call names (default the one on screen); throws with the names there are. */
+export function named(name?: string): Workspace {
+  if (!name) return ws();
+  const w = byName(name);
+  if (!w) throw new Error(`No workspace "${name}". Workspaces: ${S.workspaces.map(x => x.name).join(', ')}.`);
+  return w;
+}
+
+/** A workspace's layout; the others only by name, so reading one doesn't cost all their trees. */
+export function current(w: Workspace = ws()) {
+  const tree = specOf(w.tree);
+  return { version: versionOf(tree), workspace: w.name, onScreen: w.id === S.wid, focus: w.focus, tree, others: S.workspaces.filter(x => x.id !== w.id).map(x => x.name) };
 }
 
 const KINDS: TabKind[] = ['thread', 'shell', 'new', 'changes', 'files', 'file', 'browser', 'sub', 'page'];
@@ -88,10 +98,20 @@ export function build(spec: NodeSpec, old: Node): { tree: Node; closing: Tab[] }
   return { tree, closing: [...tabs.values()].filter(t => !used.has(t.id)) };
 }
 
-/** Apply a layout to the workspace on screen. A tab it leaves out closes, unless it is a file with unsaved edits or a
- *  shell: then nothing changes and the error names them. */
-export function apply(spec: NodeSpec, version?: string) {
-  const w = ws(), now = current();
+/** Apply a layout to a workspace (by name; default the one on screen; a new name makes one). A tab it leaves out
+ *  closes, unless it is a file with unsaved edits or a shell: then nothing changes and the error names them. */
+export function apply(spec: NodeSpec, version?: string, name?: string, front?: boolean) {
+  const old = name ? byName(name) : ws();
+  if (!old) {   // a new workspace, where the one on screen works
+    const at = ws(), w = blankWs(at.machine, at.dir); w.name = name!.trim();
+    const { tree } = build(spec, w.tree);
+    w.tree = tree; w.focus = leaves(tree)[0].id;
+    update(s => { s.workspaces.push(w); s.tick++; });
+    save();
+    if (front) switchWorkspace(w.id);
+    return current(S.workspaces.find(x => x.id === w.id));
+  }
+  const w = old, now = current(w);
   if (version !== now.version) throw Object.assign(new Error('The layout changed since you read it. This is the current one.'), { current: now });
   const { tree, closing } = build(spec, w.tree);
   const held = closing.filter(t => (t.kind === 'file' && fileDirty(t)) || t.kind === 'shell');
@@ -102,14 +122,15 @@ export function apply(spec: NodeSpec, version?: string) {
     s.tick++;
   });
   save();
-  return current();
+  if (front && w.id !== S.wid) switchWorkspace(w.id);
+  return current(w);
 }
 
 /** Answer the main process's layout request (SkeinEvent 'layout'). */
 export function answer(e: Extract<SkeinEvent, { type: 'layout' }>) {
   try {
-    if (e.op === 'get') return api.layout.answer(e.id, current());
-    api.layout.answer(e.id, apply(e.layout as NodeSpec, e.version));
+    if (e.op === 'get') return api.layout.answer(e.id, current(named(e.workspace)));
+    api.layout.answer(e.id, apply(e.layout as NodeSpec, e.version, e.workspace, e.switch));
   } catch (err) {
     const cur = (err as { current?: unknown }).current;
     api.layout.answer(e.id, null, (err as Error).message + (cur ? '\n' + JSON.stringify(cur) : ''));

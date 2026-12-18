@@ -19,7 +19,7 @@ startKeyboard();
   /** A terminal's selection (the scrollback reader's cursor or match): its text and the buffer line it starts on. */
   sel: (tabId: string) => { const t = termOf(tabId); return t ? { text: t.term.getSelection(), line: t.term.getSelectionPosition()?.start.y ?? null } : null; },
   /** The Skein MCP's get_layout / set_layout (state/skeinLayout), as main asks them. */
-  layout: async (op: 'get' | 'set', spec?: unknown, version?: string) => { const L = await import('./state/skeinLayout'); return op === 'get' ? L.current() : L.apply(spec as never, version); },
+  layout: async (op: 'get' | 'set', spec?: unknown, version?: string, at?: { workspace?: string; switch?: boolean }) => { const L = await import('./state/skeinLayout'); return op === 'get' ? L.current(L.named(at?.workspace)) : L.apply(spec as never, version, at?.workspace, at?.switch); },
   /** The app's one register (input/register). */
   reg: () => getReg(),
   /** Record an agent turn's snapshot (views/tools/repo), as a thread's start and end do. */

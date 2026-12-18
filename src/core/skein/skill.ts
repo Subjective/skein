@@ -18,7 +18,9 @@ Skein's theme is on the page as CSS variables: --skein-bg, --skein-bg-2, --skein
 
 The page runs sandboxed: it cannot read files with fetch or XHR (scripts, stylesheets and images beside it load), and it cannot change threads. To show something only you know (a PR, test results), write it into the page or into a .js file beside it that the page loads with <script src>, and rewrite that file when it changes; the preview reloads when the file changes on disk.
 
-To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a Page tab { "page": "<absolute path to the .html>" } next to your chat (a split), and set_layout. A Page tab shows the page alone, named by its <title>, and redraws when you rewrite the file.`;
+To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a Page tab { "page": "<absolute path to the .html>" } next to your chat (a split), and set_layout. A Page tab shows the page alone, named by its <title>, and redraws when you rewrite the file.
+
+To give a group its own workspace: set_layout with \`workspace\` set to the group's name (a new name makes the workspace, no version needed) and a tree with the dashboard's Page tab on one side and the group's threads as tabs on the other ({ "kind": "thread", "thread": "<id>" }); add \`switch: true\` only when the user asked to see it now.`;
 
 /** The dashboard: the group's threads by state, each with its pill, where it runs and what started it. */
 export const DASHBOARD = String.raw`<!doctype html>

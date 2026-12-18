@@ -5,6 +5,9 @@ import { fromText, subtree, threadUrl } from '../../shared/skein';
 import { DEFAULT_PERM, PERM_RANK, PERMS, permId, type HarnessOptions, type ModelDef } from '../../shared/models';
 import type { McpHost, McpTool } from './mcp';
 
+/** Which workspace a layout call is about (by name; default the one on screen), and whether to bring it to the front. */
+export type LayoutAt = { workspace?: string; switch?: boolean };
+
 export interface SkeinCtx {
   threads(): ThreadMeta[];
   thread(id: string): ThreadMeta | undefined;
@@ -23,7 +26,7 @@ export interface SkeinCtx {
   send(id: string, text: string): Promise<'sent' | 'queued'>;
   history(id: string): Promise<ThreadEvent[]>;
   /** The window's layout (get_layout), or apply one (set_layout): answered by the renderer. */
-  layout(op: 'get' | 'set', layout?: unknown, version?: string): Promise<unknown>;
+  layout(op: 'get' | 'set', layout?: unknown, version?: string, at?: LayoutAt): Promise<unknown>;
   /** What a harness offers on a machine (the model picker's lists): asked from the harness, else the bundled lists. */
   options(machine: string, harness: Harness): Promise<HarnessOptions>;
   /** Write a text file on a machine (folders made as needed); answers the full path. */
@@ -313,15 +316,20 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     },
     {
       name: 'get_layout', readOnly: true,
-      description: 'The Skein window\'s layout: a tree of splits ({split: "row"|"col", ratio, a, b}) and panes ({pane, active, tabs}). A tab is {kind: "thread", thread, view: "chat"|"term"}, {kind: "file", machine, path}, {kind: "browser", url}, {kind: "shell", machine, dir} or {kind: "changes"|"files", machine, dir}. Pass its `version` to set_layout.',
-      inputSchema: { type: 'object', properties: {} },
-      run: async () => json(await ctx.layout('get')),
+      description: 'A Skein workspace\'s layout: a tree of splits ({split: "row"|"col", ratio, a, b}) and panes ({pane, active, tabs}). A tab is {kind: "thread", thread, view: "chat"|"term"}, {kind: "file", machine, path}, {kind: "page", path}, {kind: "browser", url}, {kind: "shell", machine, dir} or {kind: "changes"|"files", machine, dir}. Without `workspace`, the one on screen, with the other workspaces\' names in `others`. Pass its `version` to set_layout.',
+      inputSchema: { type: 'object', properties: { workspace: { type: 'string', description: 'A workspace\'s name, to read that one' } } },
+      run: async (_caller, a) => json(await ctx.layout('get', undefined, undefined, { workspace: str(a.workspace) })),
     },
     {
       name: 'set_layout',
-      description: 'Change the window\'s layout: the whole tree as get_layout gives it. Tabs left out close; a file with unsaved edits or a shell is never closed (the call fails and says which). Use it to open a file or a page beside the user: a Page tab { "page": "/abs/path.html" } shows an HTML page alone, named by its <title>. A stale `version` fails with the current layout.',
-      inputSchema: { type: 'object', properties: { layout: { type: 'object' }, version: { type: 'string' } }, required: ['layout', 'version'] },
-      run: async (_caller, a) => json(await ctx.layout('set', a.layout, str(a.version))),
+      description: 'Change a workspace\'s layout: the whole tree as get_layout gives it. Tabs left out close; a file with unsaved edits or a shell is never closed (the call fails and says which). Use it to open a file or a page beside the user: a Page tab { "page": "/abs/path.html" } shows an HTML page alone, named by its <title>. Without `workspace`, the one on screen; a name no workspace has makes a new one (no `version` needed), e.g. one per group with its dashboard and its threads. `switch` brings it to the front. A stale `version` fails with the current layout.',
+      inputSchema: { type: 'object', properties: {
+        layout: { type: 'object' },
+        version: { type: 'string', description: 'get_layout\'s version of that workspace; leave out for a new one' },
+        workspace: { type: 'string', description: 'A workspace\'s name; a new name makes a workspace' },
+        switch: { type: 'boolean', description: 'Bring the workspace to the front' },
+      }, required: ['layout'] },
+      run: async (_caller, a) => json(await ctx.layout('set', a.layout, str(a.version), { workspace: str(a.workspace), switch: a.switch === true })),
     },
   ];
 

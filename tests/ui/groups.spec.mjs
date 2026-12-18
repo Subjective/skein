@@ -78,6 +78,25 @@ test('layout tools: get_layout reads the tree, set_layout splits it and refuses 
   assert.match(stale, /changed since you read it/);
 });
 
+test('layout tools: a workspace by name: get lists the others by name, set with a new name makes one, switch brings it up', async p => {
+  await groupsView(p);
+  const got = await S(p, () => window.__skein.layout('get'));
+  assert.equal(got.onScreen, true);
+  assert.ok(Array.isArray(got.others), 'the other workspaces, by name only');
+  const tree = { split: 'row', ratio: 0.5, a: { pane: 'x', active: 0, tabs: [{ page: '~/projects/skein/dash.html' }] }, b: { pane: 'y', active: 0, tabs: [{ kind: 'thread', thread: 'g1' }, { kind: 'thread', thread: 'g2' }] } };
+  const made = await S(p, t => window.__skein.layout('set', t, undefined, { workspace: 'Skein: thread groups' }), tree);
+  assert.equal(made.workspace, 'Skein: thread groups');
+  assert.equal(made.onScreen, false, 'made in the background');
+  assert.equal((await S(p, () => window.__skein.layout('get'))).others.includes('Skein: thread groups'), true);
+  const read = await S(p, () => window.__skein.layout('get', undefined, undefined, { workspace: 'skein: THREAD groups' }));
+  assert.equal(read.tree.b.tabs.length, 2, 'read by name, any case');
+  assert.match(await S(p, () => window.__skein.layout('get', undefined, undefined, { workspace: 'Nope' }).then(() => '', e => e.message)), /No workspace "Nope"\. Workspaces: /);
+  const one = { pane: 'z', active: 0, tabs: [{ kind: 'thread', thread: 'g1' }] };
+  const moved = await S(p, a => window.__skein.layout('set', a.t, a.v, { workspace: 'Skein: thread groups', switch: true }), { t: one, v: read.version });
+  assert.equal(moved.onScreen, true, 'switch brings it to the front');
+  assert.equal(await S(p, () => window.__skein.S.workspaces.find(w => w.id === window.__skein.S.wid).name), 'Skein: thread groups');
+});
+
 test('groups: typing a name no group has offers to create it, with the thread in it', async p => {
   await groupsView(p);
   await row(p, 't4').click({ button: 'right' }); await settle(p, 200);
