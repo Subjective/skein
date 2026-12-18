@@ -1091,6 +1091,33 @@ await test('/fork forks at the last reply, as the branch button does', async p =
   assert.equal(await composer(p).inputValue(), '', 'nothing is sent');
 });
 
+await test('deleting a side chat started from a selection takes its mark off the reply; Undo puts it back', async p => {
+  await openChat(p, 'Fix session-restore race');
+  const marks = () => p.evaluate(() => CSS.highlights.get('note')?.size ?? 0);
+  const b = await p.locator('.pane.focus .keep.on .m-asst p').last().boundingBox();
+  await p.mouse.move(b.x + 4, b.y + 8); await p.mouse.down(); await p.mouse.move(b.x + 120, b.y + 8, { steps: 6 }); await p.mouse.up();
+  await p.locator('.seltb').getByRole('button', { name: 'Add to Side Chat' }).click();
+  await p.locator('.menu .mi', { hasText: 'New side chat' }).click();
+  const pop = p.locator('.peek.focus');
+  await pop.locator('.compw .cm-content .tok').waitFor();
+  await settle(p);
+  assert.equal(await marks(), 1, 'the quoted words are marked in the reply');
+  const name = await p.evaluate(() => window.__skein.S.threads.find(t => t.side && t.id !== 's1').title);
+  await p.locator('.pane .keep.on .compw .cm-content').first().click();
+  await composer(p).pressSequentially('/sidechats');
+  await composer(p).press('Enter');
+  const row = p.locator('.menu .mi', { hasText: name });
+  await row.hover();
+  await row.getByRole('button', { name: 'Delete' }).click({ force: true });
+  await p.locator('.toast', { hasText: `Deleted ${name}` }).waitFor();
+  await p.keyboard.press('Escape');
+  await settle(p);
+  assert.equal(await marks(), 0, 'the mark goes with the side chat');
+  await p.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await settle(p);
+  assert.equal(await marks(), 1, 'Undo brings it back');
+});
+
 await test('/sidechats rows: r renames, d deletes (Undo brings it back), t moves it to the threads', async p => {
   await openChat(p, 'Fix session-restore race');
   const open = async (name = 'Why not a mutex here?') => {
