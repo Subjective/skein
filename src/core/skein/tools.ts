@@ -260,6 +260,18 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
       },
     },
     {
+      name: 'rename_thread', description: 'Rename a thread: yourself (the default), a thread you started, or one in your group. The name stays: the harness no longer retitles it.',
+      inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id. Default: you' }, title: { type: 'string', description: 'The new title' } }, required: ['title'] },
+      run: async (caller, a) => {
+        const title = str(a.title);
+        if (!title) throw new Error('rename_thread needs a title.');
+        const self = me(caller), t = a.thread == null ? self : target(a.thread);
+        if (t.id !== caller && t.spawnedBy !== caller && !(self.group && t.group === self.group)) throw new Error('You can rename only yourself, threads you started and threads in your group.');
+        ctx.update(t.id, { title: title.slice(0, 200), named: true });
+        return `Renamed to ${link(t.id, title.slice(0, 200))}.`;
+      },
+    },
+    {
       name: 'archive_thread', description: 'Archive a thread you started (or yourself) when its work is done.',
       inputSchema: { type: 'object', properties: { thread: { type: 'string' } }, required: ['thread'] },
       run: async (caller, a) => {

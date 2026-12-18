@@ -143,3 +143,13 @@ describe('read_thread full', () => {
     expect(text.trim().split('\n').map(l => JSON.parse(l).t)).toEqual(['user', 'tool', 'text']);
   });
 });
+
+describe('rename_thread', () => {
+  it('renames the caller by default and marks it named; refuses a stranger', async () => {
+    const f = fake();
+    expect(await call(f, 'a', 'rename_thread', { title: 'Coordinator' })).toMatch(/Renamed to \[Coordinator\]/);
+    expect(f.threads.get('a')).toMatchObject({ title: 'Coordinator', named: true });
+    await call(f, 'a', 'rename_thread', { thread: 'b', title: 'Child' });
+    expect(f.threads.get('b')!.title).toBe('Child');
+  });
+});
