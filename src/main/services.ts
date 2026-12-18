@@ -129,6 +129,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     },
     history: id => historyOf(id),
     options: (m, h) => api.harness.options(m, h),
+    save: async (m, path, text) => { await files.write(M(m), path, text); return files.resolve(M(m), path); },
     layout: (op, layout, version) => new Promise((ok, fail) => {
       const id = randomUUID();
       const timer = setTimeout(() => { layoutAsks.delete(id); fail(new Error("Skein's window didn't answer.")); }, 10_000);

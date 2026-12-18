@@ -11,6 +11,7 @@ function fake() {
   const threads = new Map<string, ThreadMeta>([['a', meta('a', { group: 'g1' })], ['b', meta('b', { group: 'g1', spawnedBy: 'a', status: 'running' })], ['c', meta('c')]]);
   let groups: Group[] = [{ id: 'g1', name: 'Skein', color: 'violet', createdAt: 0 }];
   const sent: [string, string][] = [];
+  const saved: [string, string, string][] = [];
   let n = 0;
   const ctx: SkeinCtx = {
     threads: () => [...threads.values()],
@@ -26,11 +27,12 @@ function fake() {
     send: async (id, text) => { sent.push([id, text]); return threads.get(id)!.status === 'running' ? 'queued' : 'sent'; },
     history: async () => [{ t: 'user', id: 'u', text: 'hi' }, { t: 'tool', id: 'x', name: 'Bash', arg: 'ls', status: 'done' }, { t: 'text', id: 'r', text: 'done' }],
     layout: async op => ({ op }),
+    save: async (m, path, text) => { saved.push([m, path, text]); return path.replace('~', '/home/me'); },
     options: async (_m, h) => ({ source: 'harness', perms: [], efforts: [{ id: 'medium', label: 'Medium' }], models: h === 'codex'
       ? [{ id: 'astra-6.3', label: 'Astra 6.3', efforts: ['low', 'medium', 'high'] }, { id: 'astra-6.3-mini', label: 'Astra 6.3 mini', efforts: [] }]
       : [{ id: 'opus', label: 'Opus 5.5', efforts: ['high'] }] }),
   };
-  return { ctx, threads, sent, host: skeinTools(ctx) };
+  return { ctx, threads, sent, saved, host: skeinTools(ctx) };
 }
 const call = async (f: ReturnType<typeof fake>, caller: string, name: string, args: Record<string, unknown> = {}) => {
   const t = f.host.tools.find(x => x.name === name)!;
@@ -128,5 +130,16 @@ describe('skein tools across harnesses', () => {
     await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex', model: 'Astra 9' })).rejects.toThrow(/Astra 6\.3 \(astra-6\.3\)/);
     await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'agy' })).rejects.toThrow(/not installed/);
     await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'gemini' })).rejects.toThrow(/Not a harness/);
+  });
+});
+
+describe('read_thread full', () => {
+  it('writes the whole transcript as JSONL on the caller\'s machine and answers its path', async () => {
+    const f = fake();
+    const r = await call(f, 'a', 'read_thread', { thread: 'b', full: true });
+    expect(r).toMatch(/to \/home\/me\/\.skein\/transcripts\/b\.jsonl on local: 3 lines/);
+    const [m, , text] = f.saved[0];
+    expect(m).toBe('local');
+    expect(text.trim().split('\n').map(l => JSON.parse(l).t)).toEqual(['user', 'tool', 'text']);
   });
 });

@@ -26,6 +26,8 @@ export interface SkeinCtx {
   layout(op: 'get' | 'set', layout?: unknown, version?: string): Promise<unknown>;
   /** What a harness offers on a machine (the model picker's lists): asked from the harness, else the bundled lists. */
   options(machine: string, harness: Harness): Promise<HarnessOptions>;
+  /** Write a text file on a machine (folders made as needed); answers the full path. */
+  save(machine: string, path: string, text: string): Promise<string>;
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
@@ -83,6 +85,19 @@ export function compact(events: ThreadEvent[], last: number): string {
   for (let i = lines.length - 1; i >= 0; i--) if (!lines[i].startsWith('  ') && ++n >= last) { from = i; break; }
   return (from > 0 ? `(${from} earlier lines left out)\n` : '') + lines.slice(from).join('\n');
 }
+
+/** The whole transcript as JSONL: one ThreadEvent per line, as Skein holds it (subagents' turns inside their `sub`
+ *  line); an inline image's data is left out. */
+export function jsonl(events: ThreadEvent[]): string {
+  const clean = (e: ThreadEvent): ThreadEvent => {
+    if (e.t === 'image' && e.src.startsWith('data:')) return { ...e, src: '(inline image left out)' };
+    if (e.t === 'user' && e.images?.length) return { ...e, images: e.images.map(x => (x.startsWith('data:') ? '(inline image left out)' : x)) };
+    if (e.t === 'sub' && e.events) return { ...e, events: e.events.map(clean) };
+    return e;
+  };
+  return events.map(e => JSON.stringify(clean(e))).join('\n') + (events.length ? '\n' : '');
+}
+export const JSONL_FORMAT = 'one JSON object per line, oldest first; "t" is its kind: user, text (a reply), thinking, tool (name, arg, out, status, params), edit (path, add, del, diff), sub (a subagent; its own turns in "events"), todo, image, approval, error, notice, interrupted, worked (ms)';
 
 export function skeinTools(ctx: SkeinCtx): McpHost {
   const me = (id: string) => { const t = ctx.thread(id); if (!t) throw new Error('This session is not a Skein thread any more.'); return t; };
@@ -173,9 +188,21 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
       },
     },
     {
-      name: 'read_thread', readOnly: true, description: "Read a thread's conversation: its messages and replies, one line per step, newest last.",
-      inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id' }, last: { type: 'number', description: 'How many messages and replies (default 20)' } }, required: ['thread'] },
-      run: async (_caller, a) => { const t = target(a.thread); return `${t.title} (${t.id}, ${t.status})\n\n` + compact(await ctx.history(t.id), Math.max(1, Number(a.last) || 20)); },
+      name: 'read_thread', readOnly: true,
+      description: "Read a thread's conversation: its messages and replies, one line per step, newest last. With full, it writes the whole transcript instead (every tool call with its input and output, thinking, edits with diffs, subagents) as JSONL to a file on your machine, and answers its path, to search with grep or jq.",
+      inputSchema: { type: 'object', properties: {
+        thread: { type: 'string', description: 'Thread id' },
+        last: { type: 'number', description: 'How many messages and replies (default 20)' },
+        full: { type: 'boolean', description: 'Write the whole transcript as JSONL to a file and answer its path' },
+      }, required: ['thread'] },
+      run: async (caller, a) => {
+        const t = target(a.thread), ev = await ctx.history(t.id);
+        if (a.full !== true) return `${t.title} (${t.id}, ${t.status})\n\n` + compact(ev, Math.max(1, Number(a.last) || 20));
+        const self = me(caller), text = jsonl(ev);
+        const path = await ctx.save(self.machine, `~/.skein/transcripts/${t.id}.jsonl`, text);
+        const kb = Buffer.byteLength(text) / 1024;
+        return `Wrote the transcript of ${link(t.id, t.title)} (${t.status}) to ${path} on ${self.machine}: ${ev.length} lines, ${kb < 1024 ? kb.toFixed(1) + ' KB' : (kb / 1024).toFixed(1) + ' MB'}. Format: ${JSONL_FORMAT}. Each call writes it afresh.`;
+      },
     },
     {
       name: 'start_thread',

@@ -199,7 +199,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   Reverses). Claude Code: the SDK's mcpServers (its TUI: `--mcp-config`), its tools allowed without asking; Codex:
   a `mcp_servers.skein.url` config override on the thread (an unattached TUI: `-c`); Antigravity: ACP mcpServers
   where it takes HTTP. Who the thread is, its group, parent and children reach the model as the server's
-  instructions. Tools: list_groups, get_group, update_group, list_threads, read_thread, start_thread,
+  instructions. Tools: list_groups, get_group, update_group, list_machines (each machine's harnesses and their models,
+  the model picker's lists), list_threads, read_thread (`full`: the whole transcript as JSONL in
+  ~/.skein/transcripts on the caller's machine), start_thread (harness, model and machine by id or display name),
   message_thread, archive_thread, move_thread, get_layout, set_layout (`state/skeinLayout`: the workspace's tree as
   typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
   message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
