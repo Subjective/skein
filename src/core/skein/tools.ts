@@ -2,6 +2,7 @@
 // its caller (the thread whose session holds the token), so "my group" and "my children" need no ids.
 import { GROUP_COLORS, type Group, type GroupColor, type Harness, type Machine, type ThreadEvent, type ThreadMeta } from '../../shared/types';
 import { fromText, threadUrl } from '../../shared/skein';
+import type { HarnessOptions, ModelDef } from '../../shared/models';
 import type { McpHost, McpTool } from './mcp';
 
 export interface SkeinCtx {
@@ -23,10 +24,38 @@ export interface SkeinCtx {
   history(id: string): Promise<ThreadEvent[]>;
   /** The window's layout (get_layout), or apply one (set_layout): answered by the renderer. */
   layout(op: 'get' | 'set', layout?: unknown, version?: string): Promise<unknown>;
+  /** What a harness offers on a machine (the model picker's lists): asked from the harness, else the bundled lists. */
+  options(machine: string, harness: Harness): Promise<HarnessOptions>;
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 const HARNESSES: Harness[] = ['claude', 'codex', 'agy'];
+const HARNESS_NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+/** "Astra 6.3", "astra-6.3", "ASTRA 6.3" are one name. */
+const norm = (v: string) => v.toLowerCase().replace(/[\s_-]+/g, '');
+
+/** A machine by id or name (any case). */
+function machineOf(ctx: SkeinCtx, ref: string) {
+  const ms = ctx.machines();
+  const m = ms.find(x => x.id === ref) ?? ms.find(x => norm(x.name) === norm(ref));
+  if (!m) throw new Error(`No machine "${ref}". Machines: ${ms.map(x => `${x.id} (${x.name})`).join(', ')}. See list_machines.`);
+  return m;
+}
+/** A harness by id or name ("Codex", "Claude Code", "Antigravity"). */
+function harnessOf(ref: string): Harness {
+  const h = HARNESSES.find(x => x === ref.toLowerCase() || norm(HARNESS_NAMES[x]) === norm(ref) || (x === 'agy' && norm(ref) === 'antigravity'));
+  if (!h) throw new Error(`Not a harness: ${ref}. One of ${HARNESSES.map(x => `${x} (${HARNESS_NAMES[x]})`).join(', ')}.`);
+  return h;
+}
+/** A model by id or display name, exact first, then a unique match by start. */
+function modelOf(models: ModelDef[], ref: string, where: string): ModelDef {
+  const n = norm(ref);
+  const hit = models.find(m => m.id === ref) ?? models.find(m => norm(m.id) === n || norm(m.label) === n);
+  if (hit) return hit;
+  const near = models.filter(m => norm(m.label).startsWith(n) || norm(m.id).startsWith(n));
+  if (near.length === 1) return near[0];
+  throw new Error(`No model "${ref}" ${where}. Models there: ${models.map(m => `${m.label} (${m.id})`).join(', ') || 'none listed'}.`);
+}
 
 /** One line per thread, the way list_threads and get_group show them. */
 function row(t: ThreadMeta, caller: string, ctx: SkeinCtx) {
@@ -108,6 +137,30 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
       },
     },
     {
+      name: 'list_machines', readOnly: true,
+      description: 'The machines threads can run on (this computer and SSH machines), whether each is connected, and for each harness installed there its models (id, display name, efforts) as the model picker shows them. Use it to pick start_thread\'s machine, harness and model.',
+      inputSchema: { type: 'object', properties: { machine: { type: 'string', description: 'Only this machine (id or name)' }, harness: { type: 'string', description: 'Only this harness' } } },
+      run: async (_caller, a) => {
+        const ms = str(a.machine) ? [machineOf(ctx, str(a.machine)!)] : ctx.machines();
+        const only = str(a.harness) ? harnessOf(str(a.harness)!) : undefined;
+        return json(await Promise.all(ms.map(async m => {
+          const up = m.link === 'up';
+          const hs = m.has.filter(h => !only || h === only);
+          return {
+            id: m.id, name: m.name, ...(m.os ? { os: m.os } : {}), connected: up, ...(!up && m.note ? { note: m.note } : {}),
+            harnesses: up ? await Promise.all(hs.map(async h => {
+              const o = await ctx.options(m.id, h);
+              return {
+                harness: h, name: HARNESS_NAMES[h],
+                ...(o.source === 'bundled' ? { note: `Not asked (${o.error ?? 'unavailable'}); the usual list, may be out of date or need sign-in` } : {}),
+                models: o.models.map(x => ({ id: x.id, name: x.label, ...(x.efforts.length ? { efforts: x.efforts } : {}), ...(x.effort ? { default_effort: x.effort } : {}) })),
+              };
+            })) : hs.map(h => ({ harness: h, name: HARNESS_NAMES[h] })),
+          };
+        })));
+      },
+    },
+    {
       name: 'list_threads', readOnly: true,
       description: 'List threads: your group (default), the ones you started (children), or all. Each has its machine and folder (cwd); a thread\'s folder is where it keeps its notes.',
       inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['group', 'children', 'all'] }, archived: { type: 'boolean', description: 'Include archived threads' } } },
@@ -126,27 +179,40 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     },
     {
       name: 'start_thread',
-      description: 'Start a new thread that works on its own: it runs `prompt` as its first message, joins your group and records you as its parent. Without machine and cwd it runs in your group\'s workspace, else where you run. Answers with its link, [title](skein://thread/<id>), to put in your reply.',
+      description: 'Start a new thread that works on its own, on any harness (Claude Code, Codex, Antigravity) and machine that list_machines shows: it runs `prompt` as its first message, joins your group and records you as its parent. Without machine and cwd it runs in your group\'s workspace, else where you run. Answers with its link, [title](skein://thread/<id>), to put in your reply.',
       inputSchema: { type: 'object', properties: {
         prompt: { type: 'string', description: 'Its first message: everything it needs to know' },
         title: { type: 'string', description: 'A short title for the sidebar' },
-        harness: { type: 'string', enum: HARNESSES, description: 'Default: your own' },
-        machine: { type: 'string', description: 'Machine id ("local", or an SSH machine)' },
+        harness: { type: 'string', description: 'claude, codex or agy (or Claude Code, Codex, Antigravity). Default: your own' },
+        machine: { type: 'string', description: 'Machine id or name ("local", or an SSH machine); see list_machines' },
         cwd: { type: 'string', description: 'Folder on that machine' },
-        model: { type: 'string' }, effort: { type: 'string' },
+        model: { type: 'string', description: 'Model id or display name, as list_machines shows them for that harness and machine. Default: yours when the harness is yours, else the harness default' },
+        effort: { type: 'string', description: 'Reasoning effort the model accepts (list_machines)' },
       }, required: ['prompt'] },
       run: async (caller, a) => {
         const self = me(caller), prompt = str(a.prompt);
         if (!prompt) throw new Error('start_thread needs a prompt.');
-        const harness = (str(a.harness) ?? self.harness) as Harness;
-        if (!HARNESSES.includes(harness)) throw new Error(`Not a harness: ${harness}. One of ${HARNESSES.join(', ')}.`);
+        const harness = str(a.harness) ? harnessOf(str(a.harness)!) : self.harness;
         const ws = self.group ? ctx.groups.get(self.group)?.workspace : undefined;
-        const machine = str(a.machine) ?? (str(a.cwd) ? self.machine : ws?.machine ?? self.machine);
-        const m = ctx.machines().find(x => x.id === machine || x.name === machine);
-        if (!m) throw new Error(`No machine ${machine}. Machines: ${ctx.machines().map(x => x.id).join(', ')}.`);
+        const m = machineOf(ctx, str(a.machine) ?? (str(a.cwd) ? self.machine : ws?.machine ?? self.machine));
+        if (m.link !== 'up') throw new Error(`${m.name} is not connected (${m.link}${m.note ? ': ' + m.note : ''}).`);
+        if (m.has.length && !m.has.includes(harness)) throw new Error(`${HARNESS_NAMES[harness]} is not installed on ${m.name}. It has: ${m.has.map(h => HARNESS_NAMES[h]).join(', ')}.`);
         const dir = str(a.cwd) ?? (ws && ws.machine === m.id ? ws.dir : m.id === self.machine ? self.dir : '~');
         const same = harness === self.harness;
-        const t = await ctx.create({ harness, machine: m.id, dir, model: str(a.model) ?? (same ? self.model : undefined), effort: str(a.effort) ?? (same ? self.effort : undefined), perm: same ? self.perm : undefined });
+        let model = str(a.model), effort = str(a.effort);
+        if (model || effort) {
+          const o = await ctx.options(m.id, harness);
+          const where = `for ${HARNESS_NAMES[harness]} on ${m.name}`;
+          const md = model ? modelOf(o.models, model, where) : undefined;
+          model = md?.id;
+          if (effort) {
+            const ok = md?.efforts.length ? md.efforts : o.efforts.map(e => e.id);
+            const e = ok.find(x => norm(x) === norm(effort!));
+            if (!e) throw new Error(`No effort "${effort}" ${md ? 'for ' + md.label : where}. Efforts: ${ok.join(', ') || 'none'}.`);
+            effort = e;
+          }
+        }
+        const t = await ctx.create({ harness, machine: m.id, dir, model: model ?? (same ? self.model : undefined), effort: effort ?? (same ? self.effort : undefined), perm: same ? self.perm : undefined });
         const title = str(a.title) ?? prompt.split('\n')[0].slice(0, 60);
         ctx.update(t.id, { title, named: !!str(a.title), spawnedBy: caller, ...(self.group ? { group: self.group } : {}) });
         await ctx.send(t.id, prompt);
@@ -210,7 +276,8 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     const kids = ctx.threads().filter(x => x.spawnedBy === caller && !x.archived);
     const name = (x: ThreadMeta) => `[${x.title}](${threadUrl(x.id)}) (${x.id}, ${x.machine}:${x.dir})`;
     return [
-      `You are a thread in Skein, a desktop app that runs many agent threads. You are ${name(t)}.`,
+      `You are a thread in Skein, a desktop app that runs many agent threads. You are ${name(t)}, on ${HARNESS_NAMES[t.harness]}${t.model ? ` (model ${t.model})` : ''}.`,
+      'start_thread can run a thread on any harness (Claude Code, Codex, Antigravity) and machine Skein knows, with any model the harness offers there: list_machines shows them, with model ids and display names. Look there before telling the user a model or harness is unknown.',
       g ? `Your group is "${g.name}" (${ctx.threads().filter(x => x.group === g.id && !x.archived).length} threads).` : 'You are in no group.',
       parent ? `${name(parent)} started you. When you finish, or need a decision only it can make, tell it with message_thread; it is not told otherwise.` : '',
       kids.length ? `You started: ${kids.map(name).join('; ')}.` : '',

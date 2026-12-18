@@ -128,6 +128,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       return busy ? 'queued' : 'sent';
     },
     history: id => historyOf(id),
+    options: (m, h) => api.harness.options(m, h),
     layout: (op, layout, version) => new Promise((ok, fail) => {
       const id = randomUUID();
       const timer = setTimeout(() => { layoutAsks.delete(id); fail(new Error("Skein's window didn't answer.")); }, 10_000);

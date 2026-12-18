@@ -26,6 +26,9 @@ function fake() {
     send: async (id, text) => { sent.push([id, text]); return threads.get(id)!.status === 'running' ? 'queued' : 'sent'; },
     history: async () => [{ t: 'user', id: 'u', text: 'hi' }, { t: 'tool', id: 'x', name: 'Bash', arg: 'ls', status: 'done' }, { t: 'text', id: 'r', text: 'done' }],
     layout: async op => ({ op }),
+    options: async (_m, h) => ({ source: 'harness', perms: [], efforts: [{ id: 'medium', label: 'Medium' }], models: h === 'codex'
+      ? [{ id: 'astra-6.3', label: 'Astra 6.3', efforts: ['low', 'medium', 'high'] }, { id: 'astra-6.3-mini', label: 'Astra 6.3 mini', efforts: [] }]
+      : [{ id: 'opus', label: 'Opus 5.5', efforts: ['high'] }] }),
   };
   return { ctx, threads, sent, host: skeinTools(ctx) };
 }
@@ -106,5 +109,24 @@ describe('Skein MCP over HTTP', () => {
     const r: any = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'message_thread', arguments: { thread: 'zz', message: 'x' } } })).json();
     expect(r.result).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringMatching(/No thread/) }] });
     expect((await fetch(`http://127.0.0.1:${port}/mcp/nope`, { method: 'POST', body: '{}' })).status).toBe(404);
+  });
+});
+
+describe('skein tools across harnesses', () => {
+  it('list_machines shows each machine with its harnesses and their models', async () => {
+    const f = fake();
+    const r = JSON.parse(await call(f, 'a', 'list_machines'));
+    expect(r[0]).toMatchObject({ id: 'local', connected: true });
+    expect(r[0].harnesses.map((h: any) => h.harness)).toEqual(['claude', 'codex']);
+    expect(r[0].harnesses[1].models[0]).toEqual({ id: 'astra-6.3', name: 'Astra 6.3', efforts: ['low', 'medium', 'high'] });
+  });
+  it('start_thread takes a harness and a model by display name, and names the options when they are wrong', async () => {
+    const f = fake();
+    await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'Codex', model: 'Astra 6.3', effort: 'High' });
+    const t = [...f.threads.values()].find(x => x.id.startsWith('n'))!;
+    expect(t).toMatchObject({ harness: 'codex', model: 'astra-6.3', effort: 'high' });
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex', model: 'Astra 9' })).rejects.toThrow(/Astra 6\.3 \(astra-6\.3\)/);
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'agy' })).rejects.toThrow(/not installed/);
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'gemini' })).rejects.toThrow(/Not a harness/);
   });
 });
