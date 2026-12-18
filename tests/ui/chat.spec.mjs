@@ -3966,3 +3966,24 @@ await test('composer Markdown: lists draw as bullets, numbers and task boxes, sh
   assert.equal(await c.locator('.md-dim').count(), 0, 'no marker shows without the focus');
   assert.equal(await c.locator('.md-h1').innerText(), 'Heading');
 });
+
+// ---- Josh 2026-12-15: h out of an inline code span (VISUAL in it), then l could not get back in ----
+await test('reader: h out of inline code and l back in, in NORMAL and VISUAL', async p => {
+  await openChat(p, 'Fix session-restore race');
+  await openAll(p);
+  const code = p.locator('.pane.focus .keep.on .m-asst p code', { hasText: 'lastActive' }).first();
+  await code.scrollIntoViewIfNeeded();
+  const b = await code.boundingBox();
+  await p.mouse.click(b.x + 3, b.y + b.height / 2); await settle(p);
+  const ch = () => p.evaluate(() => { const h = [...(CSS.highlights.get('vcur') || [])][0]; return h ? { ch: h.toString(), code: !!h.startContainer.parentElement.closest('code') } : null; });
+  assert.deepEqual(await ch(), { ch: 'l', code: true }, 'on the code\'s first character');
+  for (const v of [false, true]) {
+    if (v) await keys(p, 'v');
+    await keys(p, 'h'); assert.deepEqual(await ch(), { ch: ' ', code: false }, `${v ? 'VISUAL' : 'NORMAL'}: h leaves the code`);
+    await keys(p, 'h'); assert.deepEqual(await ch(), { ch: 's', code: false }, `${v ? 'VISUAL' : 'NORMAL'}: h again`);
+    await keys(p, 'l'); await keys(p, 'l'); assert.deepEqual(await ch(), { ch: 'l', code: true }, `${v ? 'VISUAL' : 'NORMAL'}: l goes back into the code`);
+    await keys(p, 'l'); assert.deepEqual(await ch(), { ch: 'a', code: true }, `${v ? 'VISUAL' : 'NORMAL'}: and on through it`);
+    await keys(p, 'h'); assert.deepEqual(await ch(), { ch: 'l', code: true }, `${v ? 'VISUAL' : 'NORMAL'}: h back onto its first character`);
+  }
+  assert.equal(await p.evaluate(() => getSelection().toString()), 'l', 'VISUAL holds the code\'s first character');
+});

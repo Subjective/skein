@@ -642,8 +642,15 @@ export class Reader {
   }
   private go(dir: 'backward' | 'forward', gran: 'character' | 'lineboundary') {
     const s = getSelection()!, f = this.f!; s.setBaseAndExtent(f.n, f.o, f.n, f.o); s.modify('move', dir, gran);
-    const ok = this.land(s.focusNode, gran === 'lineboundary' && dir === 'forward' ? Math.max(0, s.focusOffset - 1) : s.focusOffset);
-    return ok;
+    // the caret before the first character of a text node in the line (inline code, bold, a link) can come back as
+    // the end of the text before it, the same place to the browser: land(), which keeps the cursor on a character,
+    // would put it on that text's last character (l stuck outside inline code, h out of it skipping its first letter)
+    const n = s.focusNode;
+    if (gran === 'character' && n?.nodeType === 3 && s.focusOffset >= (n as Text).data.length) {
+      const w = document.createTreeWalker(this.root!, NodeFilter.SHOW_TEXT); w.currentNode = n;
+      for (let m = w.nextNode() as Text | null; m; m = w.nextNode() as Text | null) if (m.data.length && this.inside(m)) return this.land(m, 0);
+    }
+    return this.land(n, gran === 'lineboundary' && dir === 'forward' ? Math.max(0, s.focusOffset - 1) : s.focusOffset);
   }
   private blocks() { return [...this.root!.querySelectorAll(BLOCKS)].filter(el => !el.parentElement?.closest('[data-src]')); }
 
