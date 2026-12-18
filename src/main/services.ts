@@ -123,6 +123,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     threads: () => threads.list(),
     thread: id => threads.list().find(t => t.id === id),
     update: (id, patch) => threads.update(id, patch),
+    configure: (id, patch) => api.threads.update(id, patch),
     machines: () => machines.all(),
     groups,
     create: spec => api.threads.create({ ...spec, view: 'chat' }),
