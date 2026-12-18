@@ -77,3 +77,17 @@ test('layout tools: get_layout reads the tree, set_layout splits it and refuses 
   const stale = await S(p, a => window.__skein.layout('set', a.tree, a.v).then(() => 'applied', e => e.message), { tree: got.tree, v: got.version });
   assert.match(stale, /changed since you read it/);
 });
+
+test('groups: typing a name no group has offers to create it, with the thread in it', async p => {
+  await groupsView(p);
+  await row(p, 't4').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'g'); await settle(p, 200);
+  await p.keyboard.type('Release prep'); await settle(p, 200);
+  assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Create group “Release prep”']);
+  await keys(p, 'Enter'); await settle(p, 300);
+  assert.equal(await S(p, () => { const S = window.__skein.S; return S.groups.find(g => g.id === S.threads.find(t => t.id === 't4').group)?.name; }), 'Release prep');
+  await row(p, 't5').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'g'); await settle(p, 200);
+  await p.keyboard.type('release'); await settle(p, 200);
+  assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Release prep', 'Create group “release”'], 'a part match lists the group and still offers a new one');
+});

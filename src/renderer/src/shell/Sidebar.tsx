@@ -594,18 +594,30 @@ function archiveGroup(g: GroupT) {
   });
 }
 /** Put a thread in a group, a new one (named after it, then renamed in place) or none. */
+/** "Add to group…": type to filter the groups; a name that no group has offers "Create group “name”", which makes the
+ *  group with the thread in it. With nothing typed, New group makes one named after the thread and renames it in place. */
 function groupMenu(t: ThreadMeta, at: HTMLElement) {
+  const hit = (q: string, l: string) => l.toLowerCase().includes(q.trim().toLowerCase());
   openMenu<string>({
-    anchor: under(at), place: 'bottom-start', width: 220, search: { placeholder: 'Group' }, empty: 'No groups',
-    items: [
-      ...S.groups.map(g => ({ label: g.name, icon: <span className="gsw" style={grpStyle(g)} />, hint: g.id === t.group ? 'Current' : undefined, data: g.id })),
-      { label: 'New group', icon: <Icon name="plus" />, data: '+' },
-      ...(t.group ? [{ label: 'Remove from group', icon: <Icon name="x" />, data: '-' }] : []),
-    ],
+    anchor: under(at), place: 'bottom-start', width: 240, search: { placeholder: 'Group name' }, empty: 'No groups', ranked: true,
+    items: q => {
+      const name = q.trim(), have = S.groups.some(g => g.name.toLowerCase() === name.toLowerCase());
+      return [
+        ...S.groups.filter(g => hit(q, g.name)).map(g => ({ label: g.name, icon: <span className="gsw" style={grpStyle(g)} />, hint: g.id === t.group ? 'Current' : undefined, data: g.id })),
+        name ? (have ? null : { label: `Create group “${name}”`, icon: <Icon name="plus" />, data: '+' + name }) : { label: 'New group', icon: <Icon name="plus" />, data: '+' },
+        ...(t.group && hit(q, 'Remove from group') ? [{ label: 'Remove from group', icon: <Icon name="x" />, data: '-' }] : []),
+      ].filter(x => x != null);
+    },
     onPick: async it => {
-      if (it.data === '-') { void api.threads.update(t.id, { group: undefined }); return; }
-      if (it.data === '+') { const g = await api.groups.create(t.title, [t.id]); update(s => { s.collapsed = { ...s.collapsed, ['g:' + g.id]: false }; }); renameRow('group:' + g.id); return; }
-      if (it.data) void api.threads.update(t.id, { group: it.data });
+      const d = it.data;
+      if (d === '-') { void api.threads.update(t.id, { group: undefined }); return; }
+      if (d?.startsWith('+')) {
+        const g = await api.groups.create(d.slice(1) || t.title, [t.id]);
+        update(s => { s.collapsed = { ...s.collapsed, ['g:' + g.id]: false }; });
+        if (d === '+') renameRow('group:' + g.id);
+        return;
+      }
+      if (d) void api.threads.update(t.id, { group: d });
     },
   });
 }
