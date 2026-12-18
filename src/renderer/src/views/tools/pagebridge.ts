@@ -1,0 +1,66 @@
+// The host end of the skein bridge (shared/pageBridge): an HTML preview's page asks with hello, and gets the threads,
+// groups and theme now and again whenever they change; open(id) opens that thread. What a page sees is only what the
+// sidebar shows (titles, states, where threads run), and nothing it sends can change a thread.
+import type { BridgeRequest, BridgeState, BridgeThreadState } from '../../../../shared/pageBridge';
+import type { ThreadMeta } from '../../../../shared/types';
+import * as A from '../../state/actions';
+import { S, subscribe } from '../../state/store';
+import { FILL, STROKE } from '../../ui/icons';
+import type { Frame } from './pageframe';
+
+const STATE: Record<ThreadMeta['status'], BridgeThreadState> = { running: 'running', wait: 'needs-you', unread: 'unread', idle: 'idle', error: 'failed' };
+// the theme's colours and fonts a page may use, as --skein-<name>
+const VARS = ['bg', 'bg-2', 'side', 'pop', 'code', 'hover', 'active', 'line', 'line-2', 'fg', 'fg-2', 'fg-3', 'fg-4', 'link', 'blue', 'amber', 'red', 'green', 'violet', 'pink', 'claude', 'add-bg', 'del-bg', 'sans', 'mono',
+  'grp-grey', 'grp-blue', 'grp-violet', 'grp-pink', 'grp-red', 'grp-orange', 'grp-green', 'grp-cyan'];
+const ICONS = ['claude', 'codex', 'agy', 'shield', 'alert', 'host', 'laptop', 'chat', 'branch'] as const;
+
+const svg = (n: string) => {
+  const f = (FILL as Record<string, string>)[n], s = (STROKE as Record<string, string>)[n];
+  if (f) return `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" class="i-${n}"${n === 'claude' ? ' style="color:var(--skein-claude)"' : ''}>${f}</svg>`;
+  return s ? `<svg viewBox="0 0 24 24" class="i-${n}">${s}</svg>` : '';
+};
+
+export function bridgeState(): BridgeState {
+  const cs = getComputedStyle(document.documentElement);
+  const vars: Record<string, string> = {};
+  for (const v of VARS) { const x = cs.getPropertyValue('--' + v).trim(); if (x) vars[v] = x; }
+  const icons: Record<string, string> = {};
+  for (const n of ICONS) icons[n] = svg(n);
+  const name = (m: string) => S.machines.find(x => x.id === m)?.name ?? m;
+  return {
+    threads: S.threads.filter(t => !t.side).sort((a, b) => b.updatedAt - a.updatedAt).map(t => ({
+      id: t.id, title: t.title, state: STATE[t.status] ?? 'idle', harness: t.harness, machine: name(t.machine), machineId: t.machine, cwd: t.dir,
+      ...(t.group ? { group: t.group } : {}), ...(t.spawnedBy ? { parent: t.spawnedBy } : {}), ...(t.branch ? { branch: t.branch } : {}),
+      updated: t.updatedAt, ...(t.archived ? { archived: true } : {}),
+    })),
+    groups: S.groups.map(g => ({ id: g.id, name: g.name, color: g.color, colorValue: vars['grp-' + g.color] ?? '', ...(g.workspace ? { workspace: g.workspace } : {}) })),
+    theme: { dark: document.documentElement.dataset.theme !== 'light', vars, icons },
+  };
+}
+
+/** Serve one page's bridge: answer its hello, follow the app's state while it is open, open the threads it asks
+ *  for. The returned function stops it. */
+export function serveBridge(fr: () => Frame | undefined): { request(r: BridgeRequest): void; dispose(): void } {
+  let last = '', live = false;
+  const push = (force = false) => {
+    const f = fr();
+    if (!f || !live) return;
+    const st = bridgeState(), j = JSON.stringify(st);
+    if (!force && j === last) return;
+    last = j;
+    f.push(st);
+  };
+  // store updates come many to a frame; the page hears at most one change per 150 ms
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const off = subscribe(() => { if (live && !timer) timer = setTimeout(() => { timer = null; push(); }, 150); });
+  // the theme can change without a store update (the system's appearance): the root's data-theme says
+  const mo = new MutationObserver(() => push());
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
+  return {
+    request: r => {
+      if ('hello' in r) { live = true; push(true); }
+      else if ('open' in r && typeof r.open === 'string' && S.threads.some(t => t.id === r.open)) A.openThread(r.open);
+    },
+    dispose: () => { off(); mo.disconnect(); if (timer) clearTimeout(timer); },
+  };
+}

@@ -5,6 +5,7 @@
 import { api, inElectron } from '../../api';
 import type { KeyLike } from '../../input/keys';
 import { loadError } from './netErrors';
+import { BRIDGE_MARK, type BridgeRequest } from '../../../../shared/pageBridge';
 
 /** What a page host can do: a <webview> in the app, an <iframe> in a plain browser. */
 export interface Frame {
@@ -20,10 +21,13 @@ export interface Frame {
   scroll(js: string): void;
   /** the page's webContents id (webview), for keys main sends back */
   contents(): number | null;
+  /** Hand the skein bridge its state (shared/pageBridge): a page Skein serves has the bridge; others ignore it. */
+  push(state: unknown): void;
   dispose(): void;
 }
 
-export interface Events { nav(url: string): void; title(t: string): void; loading(on: boolean): void; fail(text: string, url: string): void; focus(): void; key(e: KeyLike): boolean }
+export interface Events { nav(url: string): void; title(t: string): void; loading(on: boolean): void; fail(text: string, url: string): void; focus(): void; key(e: KeyLike): boolean;
+  /** A request from the page's skein bridge (only an HTML preview passes this). */ bridge?(r: BridgeRequest): void }
 
 /** A click into a page never reaches the window (it goes to the page's own process), but the window loses the
  *  focus to the frame: that is how a click into the page is noticed. */
@@ -63,6 +67,11 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     if (x.isMainFrame && x.errorCode !== -3) ev.fail(loadError(x.errorDescription), x.validatedURL);
   });
   const off = onClickIn(wv, ev);
+  // the bridge's requests are console lines with its marker (the page has no other way out of its sandbox)
+  if (ev.bridge) wv.addEventListener('console-message', e => {
+    const m = (e as unknown as { message: string }).message;
+    if (typeof m === 'string' && m.startsWith(BRIDGE_MARK)) try { ev.bridge!(JSON.parse(m.slice(BRIDGE_MARK.length)) as BridgeRequest); } catch { /* not ours */ }
+  });
   const safe = (f: () => void) => { if (ready) try { f(); } catch { /* not attached yet */ } };
   return {
     el: wv,
@@ -76,6 +85,7 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     focus: () => wv.focus(),
     scroll: js => safe(() => void wv.executeJavaScript(js).catch(() => {})),
     contents: () => { try { return ready ? wv.getWebContentsId() : null; } catch { return null; } },
+    push: st => safe(() => void wv.executeJavaScript(`window.__skeinPush && window.__skeinPush(${JSON.stringify(st)})`).catch(() => {})),
     dispose: () => { off(); wv.remove(); },
   };
 }
@@ -88,7 +98,10 @@ export function iframeFrame(ev: Events, sandbox?: string): Frame {
   f.setAttribute('title', 'Page');
   let hist: string[] = [], hi = -1;
   const go = (u: string) => { ev.loading(true); f.src = u; };
-  const off = onClickIn(f, ev);
+  const offClick = onClickIn(f, ev);
+  const onMsg = (e: MessageEvent) => { if (ev.bridge && e.source === f.contentWindow && e.data && typeof e.data === 'object' && e.data.skein) ev.bridge(e.data.skein as BridgeRequest); };
+  window.addEventListener('message', onMsg);
+  const off = () => { offClick(); window.removeEventListener('message', onMsg); };
   f.addEventListener('load', () => {
     ev.loading(false);
     try {
@@ -111,6 +124,7 @@ export function iframeFrame(ev: Events, sandbox?: string): Frame {
     focus: () => { try { f.contentWindow?.focus(); } catch { /* */ } f.focus(); },
     scroll: js => { try { (f.contentWindow as unknown as { eval(s: string): unknown }).eval(js); } catch { /* cross-origin */ } },
     contents: () => null,
+    push: st => { f.contentWindow?.postMessage({ skeinState: st }, '*'); },
     dispose: () => { off(); f.remove(); },
   };
 }

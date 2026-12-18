@@ -4,6 +4,7 @@ import { GROUP_COLORS, type Group, type GroupColor, type Harness, type Machine, 
 import { fromText, threadUrl } from '../../shared/skein';
 import type { HarnessOptions, ModelDef } from '../../shared/models';
 import type { McpHost, McpTool } from './mcp';
+import { BRIDGE_DOC, dashboardFor } from './pageKit';
 
 export interface SkeinCtx {
   threads(): ThreadMeta[];
@@ -291,6 +292,16 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
         const g = groupOf(a.group, caller);
         ctx.update(t.id, { group: g.id });
         return `${t.title} is in ${g.name} now.`;
+      },
+    },
+    {
+      name: 'get_page_kit', readOnly: true,
+      description: 'How to build an HTML page that Skein shows live in a tab (a dashboard of threads, a status board): the `skein` bridge the page gets (threads, groups, live pills, theme) and a ready group dashboard to save, change and open beside the user with set_layout.',
+      inputSchema: { type: 'object', properties: { group: { type: 'string', description: 'The group the dashboard shows (name or id). Default: yours' } } },
+      run: async (caller, a) => {
+        const self = me(caller), g = str(a.group) ? ctx.groups.find(str(a.group)!) : self.group ? ctx.groups.get(self.group) : undefined;
+        const name = g?.name ?? str(a.group) ?? 'My group';
+        return `${BRIDGE_DOC}\n\nA dashboard for the group "${name}" (threads by state, each with its live pill, where it runs and how long ago it moved). Save it as an .html file and open it:\n\n${dashboardFor(name)}`;
       },
     },
     {

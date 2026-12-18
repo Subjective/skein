@@ -91,3 +91,39 @@ test('groups: typing a name no group has offers to create it, with the thread in
   await p.keyboard.type('release'); await settle(p, 200);
   assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Release prep', 'Create group “release”'], 'a part match lists the group and still offers a new one');
 });
+
+test('thread pills in a reply: the reader\'s cursor lands on one like a link, and enter opens its thread', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 400);
+  await p.locator('.m-asst p', { hasText: 'Four threads are running' }).last().click(); await settle(p, 200);
+  const on = () => p.evaluate(() => { const n = [...(CSS.highlights.get('vcur') || [])][0]?.startContainer; const el = n && (n.nodeType === 1 ? n : n.parentElement); return el?.closest('.tchip')?.dataset.thread ?? null; });
+  await keys(p, 'j'); await settle(p, 150);
+  assert.equal(await on(), 'g1', 'j goes onto the first pill');
+  await keys(p, 'Enter'); await settle(p, 400);
+  assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the thread');
+});
+
+test('page bridge: the group dashboard from get_page_kit lists the group by state with live pills, and a pill opens its thread', async p => {
+  const src = (await import('node:fs')).readFileSync('src/core/skein/pageKit.ts', 'utf8');
+  const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
+  await groupsView(p);
+  await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/dash.html', h), html);
+  const got = await S(p, () => window.__skein.layout('get'));
+  const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ kind: 'file', machine: 'local', dir: '~/projects/skein', path: 'dash.html' }] } };
+  await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree, v: got.version });
+  let fr;
+  for (let i = 0; i < 50 && !fr; i++) { fr = p.frames().find(f => f.url().includes('/dash.html')); if (!fr) await p.waitForTimeout(100); }
+  assert.ok(fr, 'the preview loads');
+  await fr.waitForFunction(() => document.querySelectorAll('skein-thread').length >= 4 && document.querySelector('skein-thread').shadowRoot?.querySelector('.t'), null, { timeout: 5000 });
+  assert.equal(await fr.locator('#gname').innerText(), 'Skein: thread groups');
+  const heads = await fr.locator('h2').allInnerTexts();
+  assert.ok(heads.some(h => /^Needs you/.test(h)) && heads.some(h => /^Working/.test(h)), 'threads by state: ' + heads.join(' | '));
+  const g1 = fr.locator('skein-thread#g1');
+  assert.equal(await g1.evaluate(e => e.shadowRoot.querySelector('.t').textContent), 'Thread store and groups');
+  assert.ok(await fr.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--skein-bg').trim()), 'the theme is on the page');
+  // live: a renamed thread's pill follows
+  await S(p, () => window.__skein.api.threads.update('g1', { title: 'Store, renamed' }));
+  await fr.waitForFunction(() => document.querySelector('skein-thread#g1')?.shadowRoot?.querySelector('.t')?.textContent === 'Store, renamed', null, { timeout: 3000 });
+  await g1.evaluate(e => e.shadowRoot.querySelector('button').click()); await settle(p, 400);
+  assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a pill opens its thread');
+});

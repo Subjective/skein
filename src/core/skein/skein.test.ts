@@ -153,3 +153,12 @@ describe('rename_thread', () => {
     expect(f.threads.get('b')!.title).toBe('Child');
   });
 });
+
+describe('get_page_kit', () => {
+  it('explains the bridge and gives a dashboard for the caller\'s group', async () => {
+    const f = fake();
+    const r = await call(f, 'a', 'get_page_kit');
+    expect(r).toMatch(/skein\.threads\(\{ group \}\)/);
+    expect(r).toContain('const GROUP = "Skein";');
+  });
+});

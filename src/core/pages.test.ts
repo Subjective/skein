@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Pages, typeOf } from './pages';
+import { BRIDGE_JS, withBridge } from '../shared/pageBridge';
 
 const files: Record<string, string> = { '/p/docs/a.css': 'body{}', '/p/.env': 'SECRET=1', '/p/docs/x.html': '<p>disk</p>' };
 const pages = () => new Pages(async (_m, path) => { if (!(path in files)) throw new Error('ENOENT'); return new TextEncoder().encode(files[path]); });
@@ -10,9 +11,16 @@ describe('Pages', () => {
     const ps = pages(), url = ps.url('local', '/p', 'docs/x.html', '<p>unsaved</p>');
     expect(url).toMatch(/^skein-page:\/\/[0-9a-f-]+\/docs\/x\.html$/);
     const doc = await ps.serve(url);
-    expect([doc.status, doc.type, text(doc.body)]).toEqual([200, 'text/html; charset=utf-8', '<p>unsaved</p>']);
+    expect([doc.status, doc.type, text(doc.body)]).toEqual([200, 'text/html; charset=utf-8', '<script src="../.skein/bridge.js"></script><p>unsaved</p>']);
     const css = await ps.serve(new URL('a.css', url).href);
     expect([css.status, css.type, text(css.body)]).toEqual([200, 'text/css', 'body{}']);
+  });
+  it('gives every page the skein bridge as its first script, and serves the bridge', async () => {
+    const ps = pages(), url = ps.url('local', '/p', 'docs/x.html');
+    expect(text((await ps.serve(url)).body)).toBe('<script src="../.skein/bridge.js"></script><p>disk</p>');
+    const b = await ps.serve(new URL('../.skein/bridge.js', url).href);
+    expect([b.status, b.type, text(b.body)]).toEqual([200, 'text/javascript; charset=utf-8', BRIDGE_JS]);
+    expect(withBridge('<!doctype html><html lang="en"><head><title>x</title>', 'g.html')).toBe('<!doctype html><html lang="en"><head><script src=".skein/bridge.js"></script><title>x</title>');
   });
   it('keeps one address per project', () => {
     const ps = pages();

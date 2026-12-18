@@ -7,6 +7,7 @@
 // image, a frame) but not read them: XHR is refused (fetch never had the scheme), every file is served with the
 // type its extension says and nosniff (a .env is no script), and only pages and SVGs load into frames.
 import { randomUUID } from 'node:crypto';
+import { BRIDGE_JS, BRIDGE_PATH, withBridge } from '../shared/pageBridge';
 
 export const PAGE_SCHEME = 'skein-page';
 export const PAGE_CAP = 50 << 20;
@@ -62,10 +63,14 @@ export class Pages {
     const at = this.where(url);
     if (!at) return { status: 404 };
     const { site, rel } = at, type = typeOf(rel);
+    // the skein bridge (shared/pageBridge), and every page with it as its first script
+    if (rel === BRIDGE_PATH) return { status: 200, type: 'text/javascript; charset=utf-8', body: BRIDGE_JS };
+    const html = type === 'text/html';
     const text = site.texts.get(rel);
-    if (text != null) return { status: 200, type: type + '; charset=utf-8', body: text };
+    if (text != null) return { status: 200, type: type + '; charset=utf-8', body: html ? withBridge(text, rel) : text };
     try {
-      return { status: 200, type, body: await this.read(site.machine, site.root.replace(/[\\/]+$/, '') + '/' + rel, PAGE_CAP) };
+      const body = await this.read(site.machine, site.root.replace(/[\\/]+$/, '') + '/' + rel, PAGE_CAP);
+      return html ? { status: 200, type: type + '; charset=utf-8', body: withBridge(new TextDecoder().decode(body), rel) } : { status: 200, type, body };
     } catch { return { status: 404 }; }
   }
 }

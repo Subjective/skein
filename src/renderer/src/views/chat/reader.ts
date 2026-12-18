@@ -114,7 +114,7 @@ export class Reader {
     const root = this.root; if (!n || !root || !root.contains(n)) return false;
     const e = n.parentElement; if (!e) return false;
     if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop, .mmd-view')) return false;   // a diagram's words are a drawing's
-    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more')) return false;
+    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more, .prose .tchip')) return false;   // a reply's thread pill reads as a link
     return true;
   }
   /** The text of the messages on screen or a screen away: what a line on screen can be found in, without measuring
@@ -371,7 +371,7 @@ export class Reader {
     });
   }
   /** The link the cursor is on: a link in a reply (.clink) or a file named in one (.flink). */
-  private linkAt() { const el = this.f?.n.parentElement; return el?.closest<HTMLElement>('.clink') || el?.closest<HTMLElement>('.flink') || null; }
+  private linkAt() { const el = this.f?.n.parentElement; return el?.closest<HTMLElement>('.clink') || el?.closest<HTMLElement>('.flink') || el?.closest<HTMLElement>('.prose .tchip') || null; }
   /** Follow a link: the transcript's click handler (ChatView onLinkClick) opens it; the cursor stays on it. */
   private follow(link: HTMLElement, split = false) {
     getSelection()?.removeAllRanges();

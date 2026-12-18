@@ -17,6 +17,7 @@ import { dispatchKey, syncKeptKeys } from '../../shell/keyboard';
 import { openCmdline } from '../../shell/overlays';
 import { Button, Icon } from '../../ui/primitives';
 import { makeFrame, routeKeys, type Frame } from './pageframe';
+import { serveBridge } from './pagebridge';
 import { viewState, type Ctx } from './repo';
 import { halfPage, useSurface } from './surface';
 
@@ -72,12 +73,15 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave }: 
           update(s => { s.sideFocus = false; s.tick++; });
         },
         key: () => false,
+        bridge: r => bridge.request(r),
       }, { partition: 'skein-page', sandbox: PAGE_SANDBOX });
+      // the page's skein bridge (shared/pageBridge): threads, groups and theme, live
+      const bridge = serveBridge(() => frames.get(tabId));
       f.el.setAttribute('title', 'Page preview');
       frames.set(tabId, f);
       const off = routeKeys(f, e => pageKey(tabId, e));
       const dispose = f.dispose;
-      f.dispose = () => { off(); dispose(); };
+      f.dispose = () => { off(); bridge.dispose(); dispose(); };
       f.load(url);
       host.current.appendChild(f.el);
     }, e => { if (live) { st.err = `Couldn't show this page: ${e instanceof Error ? e.message : e}`; update(); } });
