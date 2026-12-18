@@ -515,6 +515,9 @@ export class ClaudeDriver implements ChatDriver {
     this.live = { model, effort, perm, ultra: this.ultra, fast: this.fast };
 
     if (!m.ssh && !existsSync(expand(t.dir))) { if (peek) return; throw this.fail('other', `The folder ${t.dir} does not exist on this computer.`); }
+    // the Skein MCP (core/skein): its tools act on Skein only, so they run without asking
+    const skein = await this.host.skein?.(t.id);
+    if (skein) { opts.mcpServers = { skein: { type: 'http', url: skein } }; opts.allowedTools = ['mcp__skein']; }
     if (m.ssh) opts.spawnClaudeCodeProcess = sshSpawner(m, t.dir, d => this.tail(d));
     else { const exe = localExecutable(); if (exe) opts.pathToClaudeCodeExecutable = exe; }
 

@@ -57,6 +57,9 @@ export interface ChatHost {
   own?(id: string): void;
   /** Take these events out of the chat: the thread was rewound before them (edit and resend, retry). */
   drop?(thread: string, ids: string[]): void;
+  /** The Skein MCP's URL for the thread's session, as its machine reaches it (null: it can't be reached, the session
+   *  starts without it). */
+  skein?(thread: string): Promise<string | null>;
 }
 
 export interface Harnesses {

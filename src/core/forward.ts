@@ -68,3 +68,52 @@ export class Forwards {
 
   dispose() { for (const f of this.live.values()) f.proc?.kill(); this.live.clear(); }
 }
+
+/** The ssh arguments for a reverse forward: the remote's 127.0.0.1:<remote> reaches this computer's
+ *  127.0.0.1:<local>. Pure, for tests. */
+export function reverseArgs(m: Machine, remote: number, local: number): string[] {
+  const base = sshBase(m, { mux: false });
+  const host = base.pop()!;
+  return [...base, '-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-R', `127.0.0.1:${remote}:127.0.0.1:${local}`, host];
+}
+
+/** Reverse forwards, one per machine: how a harness on an SSH machine reaches a server of Skein's on this computer
+ *  (the Skein MCP). The remote port is picked at random; a port taken there makes ssh exit at once
+ *  (ExitOnForwardFailure), and another is tried. Kept until it dies or the app quits. */
+export class Reverses {
+  private live = new Map<string, Fwd>();
+  constructor(private machine: (id: string) => Machine, private local: () => number, private settleMs = 2500) {}
+
+  /** The port on the machine's 127.0.0.1 that reaches this computer's server. */
+  port(id: string): Promise<number> {
+    const m = this.machine(id);
+    if (!m.ssh) return Promise.resolve(this.local());
+    const hit = this.live.get(id);
+    if (hit && hit.proc && hit.proc.exitCode === null && hit.proc.signalCode === null) return hit.ready;
+    const f: Fwd = { ready: Promise.resolve(0) };
+    const drop = () => { if (this.live.get(id) === f) this.live.delete(id); };
+    f.ready = (async () => {
+      let err = '';
+      for (let i = 0; i < 4; i++) {
+        const remote = 20000 + Math.floor(Math.random() * 40000);
+        const proc = f.proc = spawn(sshBin(), reverseArgs(m, remote, this.local()), { stdio: ['ignore', 'ignore', 'pipe'], env: sshEnv(m), windowsHide: true });
+        let gone: string | null = null;
+        proc.stderr?.setEncoding('utf8');
+        proc.stderr?.on('data', d => { err = (err + d).slice(-4000); });
+        proc.on('error', e => { gone = (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'ENOENT: ssh not found' : e.message; });
+        proc.on('exit', () => { gone ??= err; drop(); });
+        // ssh has no "forward is up" signal: alive after it has had time to fail is up
+        const until = Date.now() + this.settleMs;
+        while (Date.now() < until && gone === null) await new Promise(r => setTimeout(r, 100));
+        if (gone === null) return remote;
+        if (!/remote port forwarding failed|forwarding failed/i.test(gone || err)) throw new Error(sshFailure(gone || err, m.ssh!.host));
+      }
+      throw new Error(sshFailure(err, m.ssh!.host));
+    })();
+    this.live.set(id, f);
+    f.ready.catch(drop);
+    return f.ready;
+  }
+
+  dispose() { for (const f of this.live.values()) f.proc?.kill(); this.live.clear(); }
+}

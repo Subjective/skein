@@ -77,6 +77,8 @@ export class AgyServers {
   private listeners = new Map<string, SessionListener>();
   /** Per machine: what agy last offered. */
   readonly offered = new Map<string, Offered>();
+  /** Machines whose agy takes MCP servers over HTTP (its mcpCapabilities.http). */
+  readonly mcpHttp = new Set<string>();
   /** Called when a machine's offer changes (the options and / menu caches drop their answer). */
   onOffer: (machine: string) => void = () => {};
 
@@ -117,7 +119,8 @@ export class AgyServers {
         for (const l of this.listeners.values()) l.exited(reason);
       };
       // Skein reads and writes no files and runs no terminals for agy: it does those itself
-      await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'skein', title: 'Skein', version: '0.1.0' } });
+      const init = await rpc.request<{ agentCapabilities?: { mcpCapabilities?: { http?: boolean } } }>('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'skein', title: 'Skein', version: '0.1.0' } });
+      if (init?.agentCapabilities?.mcpCapabilities?.http) this.mcpHttp.add(m.id); else this.mcpHttp.delete(m.id);
       return rpc;
     })();
     entry.ready.catch(e => { log('agy', m.id, 'start', (e as Error).message); if (this.servers.get(m.id) === entry) this.servers.delete(m.id); entry.rpc?.kill(); });

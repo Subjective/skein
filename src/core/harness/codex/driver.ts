@@ -660,6 +660,9 @@ export class CodexDriver implements ChatDriver {
       ...(perm ? { approvalPolicy: perm.approvalPolicy, sandbox: perm.sandbox } : {}),
     };
     if (!m.ssh && !existsSync(common.cwd)) { this.error(`The folder ${t.dir} does not exist on this computer.`, 'other'); return false; }
+    // the Skein MCP (core/skein), for this thread only: a config override, as `codex -c` takes one
+    const skein = await this.host.skein?.(this.id);
+    if (skein) Object.assign(common, { config: { 'mcp_servers.skein.url': skein } });
     try {
       let threadId = t.sessionId;
       let r: Opened;

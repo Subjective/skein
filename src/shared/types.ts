@@ -72,6 +72,10 @@ export interface ThreadMeta {
   side?: boolean;
   /** true when found in the harness's history rather than started from Skein. */
   discovered?: boolean;
+  /** The group it is in (Group.id): Skein's own, kept apart from its folder. */
+  group?: string;
+  /** The thread that started it with the Skein MCP's start_thread. */
+  spawnedBy?: string;
   /** Context window used, 0-100, when the harness reports it. */
   ctx?: number;
   /** The same in tokens: used of the window, and where the harness compacts on its own (when it says). */
@@ -90,6 +94,20 @@ export interface ThreadMeta {
    *  subagents and monitors (its task_* messages); Codex's background terminals. An ended one stays, saying how it
    *  ended, until it's dismissed or your next message. Live only: nothing of it survives a restart. */
   tasks?: BgTask[];
+}
+
+/** The colours a group can take, Chrome tab group style: each is a theme token (--grp-<colour>). */
+export const GROUP_COLORS = ['grey', 'blue', 'violet', 'pink', 'red', 'orange', 'green', 'cyan'] as const;
+export type GroupColor = typeof GROUP_COLORS[number];
+
+/** A thread group: threads that work on one thing, whatever their machine or folder. `workspace`: where a thread
+ *  started in the group runs when nothing else is said (start_thread's default). */
+export interface Group {
+  id: string;
+  name: string;
+  color: GroupColor;
+  workspace?: { machine: string; dir: string };
+  createdAt: number;
 }
 
 export interface BgTask {
@@ -183,7 +201,7 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system';
   vim: boolean;
   leader: 'ctrl-space' | 'ctrl-\\';
-  sideView: 'grouped' | 'recent';
+  sideView: 'grouped' | 'recent' | 'groups';
   defaultView: ViewKind;
   notify: 'waiting' | 'replies' | 'off';
   vimrc: string;
