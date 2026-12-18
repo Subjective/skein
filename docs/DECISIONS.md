@@ -210,7 +210,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
   work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).
 - **Pages and the skein bridge** (owner, 2026-12-18): an HTML page Skein previews gets a read-only `skein` object
-  (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). No preload:
+  (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). Its links go as a reply's: click = default browser, modifier or middle click = Browser tab beside, right-click = link menu, skein://thread opens the thread. No preload:
   core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
   the page, and the page's hello/open come back as marked console lines (webview) or postMessage (dev iframe). Skein
   has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread

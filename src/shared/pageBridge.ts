@@ -25,7 +25,10 @@ export interface BridgeState {
    *  --skein-<name>; `icons` are the harness marks and state glyphs as SVG. */
   theme: { dark: boolean; vars: Record<string, string>; icons: Record<string, string> };
 }
-export type BridgeRequest = { hello: true; title?: string } | { open: string } | { title: string };
+export type BridgeRequest = { hello: true; title?: string } | { open: string } | { title: string }
+  /** A web link clicked in the page: `tab` (a modifier or middle click) opens a Browser tab beside, else the default
+   *  browser. `menu` is a right-click on it, at x / y in the page. */
+  | { link: string; tab?: boolean } | { menu: string; x: number; y: number };
 
 /** A <script> for the page at `rel` (relative, so it works at any depth and under any base). */
 export function bridgeTag(rel: string): string {
@@ -125,6 +128,23 @@ export const BRIDGE_JS = String.raw`(() => {
     }
   }
   if (!customElements.get('skein-thread')) customElements.define('skein-thread', SkeinThread);
+  // links go as they do in a reply: a click to the default browser, a modifier or middle click to a Browser tab
+  // beside, right-click to the link menu; a skein://thread link opens the thread. Other links (another page beside
+  // this one, a #hash) stay in the page.
+  const linkOf = e => { for (const n of e.composedPath()) if (n.tagName === 'A' && n.href) return n.href; return null; };
+  const THREAD = /^skein:\/\/thread\/([^/?#]+)/;
+  const onLink = (e, how) => {
+    const u = linkOf(e); if (!u) return;
+    const th = THREAD.exec(u), web = /^https?:/i.test(u);
+    if (!th && !web) return;
+    e.preventDefault(); e.stopPropagation();
+    if (th) { if (how !== 'menu') send({ open: decodeURIComponent(th[1]) }); return; }
+    if (how === 'menu') send({ menu: u, x: e.clientX, y: e.clientY });
+    else send({ link: u, tab: how === 'tab' || e.metaKey || e.ctrlKey || e.shiftKey });
+  };
+  document.addEventListener('click', e => { if (e.button === 0) onLink(e, 'click'); }, true);
+  document.addEventListener('auxclick', e => { if (e.button === 1) onLink(e, 'tab'); }, true);
+  document.addEventListener('contextmenu', e => onLink(e, 'menu'), true);
   send({ hello: true, title: document.title });
   // the page's <title> names its tab (a Page tab): tell the host when it changes
   let told = document.title;

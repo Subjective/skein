@@ -171,6 +171,19 @@ test('page bridge: the group dashboard from the skein-pages skill opens as a Pag
   await fr.waitForFunction(() => [...document.querySelectorAll('.row .t')].some(e => e.textContent === 'Store, renamed'), null, { timeout: 3000 });
   await fr.locator('.row', { hasText: 'Store, renamed' }).click(); await settle(p, 400);
   assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a row opens its thread');
+  // links go as in a reply: click = default browser, a modifier click = a Browser tab beside, right-click = the link menu
+  await fr.evaluate(() => { const d = document.createElement('p'); d.innerHTML = '<a id="w" href="https://example.com/">PR</a> <a id="th" href="skein://thread/g2">groups view</a>'; document.body.prepend(d); });
+  const fire = (id, type, x = {}) => fr.evaluate(a => document.getElementById(a.id).dispatchEvent(new MouseEvent(a.type, { bubbles: true, cancelable: true, composed: true, clientX: 5, clientY: 5, ...a.x })), { id, type, x });   // the page sits under another tab now
+  await fire('w', 'click'); await settle(p, 200);
+  assert.deepEqual(await S(p, () => window.__external), ['https://example.com/'], 'a click opens the default browser');
+  assert.ok(await fr.evaluate(() => !!document.getElementById('w')), 'and the page stays');
+  await fire('w', 'contextmenu', { button: 2 }); await settle(p, 200);
+  assert.deepEqual(await p.locator('.link-menu .mi .ml').allInnerTexts(), ['New tab', 'Default browser'], 'right-click: the link menu');
+  await keys(p, 'Escape'); await settle(p, 100);
+  await fire('w', 'click', { ctrlKey: true }); await settle(p, 400);
+  assert.ok(await S(p, () => window.__skein.S.workspaces.some(w => JSON.stringify(w.tree).includes('"url":"https://example.com/"'))), 'a modifier click opens a Browser tab');
+  await fire('th', 'click'); await settle(p, 400);
+  assert.ok(await S(p, () => window.__skein.S.workspaces.some(w => JSON.stringify(w.tree).includes('"thread":"g2"'))), 'a skein://thread link opens the thread');
 });
 
 test('groups: the Groups heading\'s + makes a group named in place; J / K and a drag reorder groups', async p => {

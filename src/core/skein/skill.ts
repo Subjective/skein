@@ -16,6 +16,8 @@ const BRIDGE_DOC = `A page Skein shows (a Page tab, or an .html file's Preview) 
 
 Skein's theme is on the page as CSS variables: --skein-bg, --skein-bg-2, --skein-fg, --skein-fg-2, --skein-fg-3, --skein-fg-4, --skein-line, --skein-line-2, --skein-hover, --skein-blue, --skein-amber, --skein-red, --skein-green, --skein-sans, --skein-mono, and the group colours --skein-grp-<color>. <html data-skein-theme> is dark or light. Use them so the page matches Skein in both themes.
 
+Links work as in a reply: a click opens the default browser, a modifier or middle click a Skein Browser tab beside, right-click the link menu, and an <a href="skein://thread/<id>"> opens that thread. Links to other pages beside this one open in the same tab.
+
 The page runs sandboxed: it cannot read files with fetch or XHR (scripts, stylesheets and images beside it load), and it cannot change threads. To show something only you know (a PR, test results), write it into the page or into a .js file beside it that the page loads with <script src>, and rewrite that file when it changes; the preview reloads when the file changes on disk.
 
 To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a Page tab { "page": "<absolute path to the .html>" } next to your chat (a split), and set_layout. A Page tab shows the page alone, named by its <title>, and redraws when you rewrite the file.
