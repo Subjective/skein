@@ -22,7 +22,7 @@ async function openFile(p, name, ready) {
 }
 /** A second tab (a new thread) beside the surface, then back to the surface in NORMAL. */
 async function besideNew(p) {
-  await keys(p, 'Control+Space c'); await settle(p, 300);
+  await keys(p, 'Control+Space n'); await settle(p, 300);
   await keys(p, 'Escape Shift+H'); await settle(p, 400);
 }
 /** From the surface, `prev` leaves it and `next` comes back. */
@@ -114,7 +114,7 @@ test('tab keys: a Browser tab whose page had the keys, reached by H / L, is in N
   await p.keyboard.type('localhost:5199/preview/one.html'); await keys(p, 'Enter');
   await p.frameLocator('.pane.focus .br-page iframe').locator('h1').waitFor(); await settle(p, 200);
   await keys(p, 'i'); assert.equal(await mode(p), 'TERMINAL');
-  await keys(p, 'Control+Space c'); await settle(p, 300);
+  await keys(p, 'Control+Space n'); await settle(p, 300);
   await keys(p, 'Escape Shift+H'); await settle(p, 400);
   assert.equal(await on(p), 'Page one');
   await both(p, 'the page');

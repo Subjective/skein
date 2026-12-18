@@ -188,7 +188,7 @@ test('settings: Agent work previews each density, on hover and under the key cur
   assert.equal(await prev.count(), 0, 'leaving the choice hides it');
   await p.evaluate(d => window.__skein.api.app.setSettings({ density: d }), d0);
 });
-async function ldrNewTab(p) { await keys(p, 'Control+Space c'); }
+async function ldrNewTab(p) { await keys(p, 'Control+Space n'); }
 
 // ---------- readers: chat ----------
 

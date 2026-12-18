@@ -149,7 +149,7 @@ test('browser: the leader works from inside the page (rule 11)', async p => {
 test('browser: H and L in NORMAL still switch tabs', async p => {
   await openBrowser(p);
   await visit(p, 'localhost:5199/preview/one.html');
-  await keys(p, 'Control+Space c');
+  await keys(p, 'Control+Space n');
   await settle(p, 150);
   assert.equal(await tabTitle(p), 'New thread');
   await keys(p, 'Escape H');

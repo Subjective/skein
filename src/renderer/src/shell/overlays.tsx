@@ -435,7 +435,7 @@ const KEYS = (): [string, KRow[]][] => [
   ['Find', [{ label: 'Search threads and actions', def: kb('mod-k') }, { label: 'Search files in the project', def: kb('mod-p') }, { label: 'Search this pane and its thread', def: kb('mod-shift-a') }, { label: 'Search here: text, or filter the list', def: '/' }, { label: 'Command line', def: ':' }]],
   ['Panes', [{ label: 'Split right', cmd: 'vsplit', def: '|' }, { label: 'Split down', cmd: 'split', def: '\\' }, { label: 'Shell to the right', cmd: 'vshell', def: 'ldr %' },
     { label: 'Shell below', cmd: 'shell', def: 'ldr "' }, { label: 'Zoom pane', cmd: 'zoom', def: 'ldr z' }, { label: 'Focus a pane', def: kb('alt-h') + ' j k l' }]],
-  ['Tabs', [{ label: 'New tab', cmd: 'tabnew', def: 'ldr c' }, { label: 'Close tab', cmd: 'q', def: 'ldr q' }, { label: 'Next tab', cmd: 'tabnext', def: 'L' },
+  ['Tabs', [{ label: 'New tab', cmd: 'tabnew', def: 'ldr n' }, { label: 'Close tab', cmd: 'q', def: 'ldr c' }, { label: 'Next tab', cmd: 'tabnext', def: 'L' },
     { label: 'Previous tab', cmd: 'tabprev', def: 'H' }, { label: 'Switch tab, most recent first', def: kb('ctrl-tab') }, { label: 'Chat or terminal', cmd: 'view', def: 'ldr t' }]],
   ['Workspaces', [{ label: 'Switch workspace, most recent first', def: kb('ctrl-`') }, { label: 'Search, create and manage', cmd: 'workspace', def: 'ldr w' }]],
   ['Threads', [{ label: 'Move in the sidebar', def: 'j k' }, { label: 'Open thread', def: 'enter' }, { label: 'Allow or deny a request', def: 'y n' },
