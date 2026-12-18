@@ -188,6 +188,26 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
     shows its folder and name under the pointer.
 
 
+- **Thread groups and the Skein MCP** (owner, 2026-12-18). A group is Skein's own (`core/groups`, kv `groups`):
+  a name, one of 8 colours (`--grp-*`, Chrome tab group style) and an optional default workspace; a thread names
+  its group (`ThreadMeta.group`) and the thread that started it (`spawnedBy`). The sidebar's third view, Groups,
+  draws groups as rows with their colour pill and nests each thread under the thread that started it; Ungrouped
+  holds the rest. A thread tab takes its group's colour. There is no group page or notes folder: a page is a file a
+  thread opens, and a parent's folder is where its children find shared notes (list_threads gives machine and cwd).
+  Every session Skein starts gets one MCP server, `skein` (`core/skein`): an HTTP server on this computer's
+  127.0.0.1 with a token per thread in its path, reached from an SSH machine through `ssh -R` (`core/forward`
+  Reverses). Claude Code: the SDK's mcpServers (its TUI: `--mcp-config`), its tools allowed without asking; Codex:
+  a `mcp_servers.skein.url` config override on the thread (an unattached TUI: `-c`); Antigravity: ACP mcpServers
+  where it takes HTTP. Who the thread is, its group, parent and children reach the model as the server's
+  instructions. Tools: list_groups, get_group, update_group, list_threads, read_thread, start_thread,
+  message_thread, archive_thread, move_thread, get_layout, set_layout (`state/skeinLayout`: the workspace's tree as
+  typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
+  message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
+  the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <thread>" over the bubble.
+  In replies the only thread UI is the link: `skein://thread/<id>` draws as a live pill (harness, title, state);
+  start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
+  work.
+
 ## Design decisions that are settled
 
 - **Unsaved files ask before closing** (2026-12-02, Josh: "like VS Code"): closing the last tab on a file with unsaved
