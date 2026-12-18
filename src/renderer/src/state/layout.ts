@@ -2,7 +2,7 @@
 // Pure functions over plain objects, so layouts persist as JSON and are tested without a DOM.
 import type { ViewKind } from '@shared/types';
 
-export type TabKind = 'thread' | 'shell' | 'new' | 'changes' | 'files' | 'file' | 'browser' | 'sub';
+export type TabKind = 'thread' | 'shell' | 'new' | 'changes' | 'files' | 'file' | 'browser' | 'sub' | 'page';
 
 export interface Tab {
   id: string;
@@ -26,6 +26,8 @@ export interface Tab {
   effort?: string;
   perm?: string;
   worktree?: boolean;
+  /** new-thread launchers: the group the thread starts in (a group's New thread) */
+  group?: string;
   /** A launcher made by a split opens in NORMAL (B10), so | then \\ splits twice instead of typing. */
   startNormal?: boolean;
   /** Where the tab last floated as a popup (in #work), so popping it out again puts it back there. */
@@ -154,7 +156,7 @@ export function neighbour(rects: Map<string, Rect>, from: string, d: 'h' | 'j' |
 }
 
 /** Tabs that show a folder's files or tools. A pane showing one of these is where more files open. */
-const DOC_KINDS = new Set<TabKind>(['file', 'files', 'changes', 'browser']);
+const DOC_KINDS = new Set<TabKind>(['file', 'files', 'changes', 'browser', 'page']);
 export const showsDocs = (p: Pane) => DOC_KINDS.has(activeTab(p).kind);
 
 /** Where a file or tool opens from pane `src` (VS Code's rule, Josh 2026-11-21): a pane that shows files or tools

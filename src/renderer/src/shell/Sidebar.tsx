@@ -1,13 +1,14 @@
 // The sidebar: threads across workspaces, pinned first, then machine > project > thread (or most recent).
 // It is a pane (VIM-MODEL section 4): leader h / alt-h from the leftmost pane focuses it.
+import { subtree } from '../../../shared/skein';
 import { memo, useEffect, useRef, useState } from 'react';
-import type { Machine, ThreadMeta } from '@shared/types';
+import { GROUP_COLORS, type Group as GroupT, type Machine, type ThreadMeta } from '@shared/types';
 import { kb } from '../input/platform';
 import type { Surface } from '../input/dispatcher';
 import { api } from '../api';
 import * as A from '../state/actions';
 import { allTabs, mkTab } from '../state/layout';
-import { S, toast, update, useApp, useSel, ws } from '../state/store';
+import { S, toast, topLayer, update, useApp, useSel, ws } from '../state/store';
 import { cx, Dot, Icon, IconButton, Spinner } from '../ui/primitives';
 import { animate, MOTION } from '../ui/motion';
 import { run } from './commands';
@@ -49,7 +50,10 @@ function navOrder(): string[] {
   const live = S.threads.filter(t => !t.archived && !t.side);
   const pinned = pinnedOf(live), rest = live.filter(t => !t.pinned);
   if (pinned.length) { out.push('fold:h:pinned'); if (!shut('h:pinned')) out.push(...pinned.map(t => t.id)); }
-  if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
+  if (S.settings.sideView === 'groups') {
+    if (S.groups.length) { out.push('fold:h:groups'); if (!shut('h:groups')) for (const g of S.groups) { out.push('fold:g:' + g.id); if (!shut('g:' + g.id)) out.push(...tree(rest.filter(t => t.group === g.id), t => t.id, 1)); } }
+    out.push('fold:h:ungrouped'); if (!shut('h:ungrouped')) out.push(...tree(rest.filter(t => !t.group || !S.groups.some(g => g.id === t.group)), t => t.id, 0));
+  } else if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
   else for (const m of S.machines) {
     const ts = rest.filter(t => t.machine === m.id); if (!hasProjects(m.id, ts) && !m.ssh) continue;   // as drawn
     out.push('fold:h:' + m.id); if (shut('h:' + m.id)) continue;
@@ -108,6 +112,11 @@ function shiftItem(cur: string, step: 1 | -1) {
     return;
   }
   const key = cur.slice(5); if (key.startsWith('h:')) return;
+  if (key.startsWith('g:')) {   // a group moves among the groups
+    const ids = S.groups.map(g => g.id), id = key.slice(2), n = ids[ids.indexOf(id) + step];
+    if (n) void api.groups.move(id, n, edge);
+    return;
+  }
   const m = key.split(':')[0], d = key.slice(m.length + 1), g = dirGroup(m, d), n = g[g.indexOf(d) + step];
   if (n) placeDir(m, d, n, edge);
 }
@@ -177,6 +186,7 @@ export function threadItems(t: ThreadMeta, tab?: HTMLElement): MenuItem<Act>[] {
     { label: unread ? 'Mark as read' : 'Mark as unread', icon: <Icon name="eye" />, kbd: 'U', dis: !unread && t.status !== 'idle', data: () => (unread ? A.markRead(t.id, true) : A.markUnread(t.id)) },
     menuSep(),
     { label: 'Move…', icon: <Icon name="swap" />, kbd: 'M', data: () => { const at = tab ?? rowEl(t.id); if (at) moveMenu(t.id, at); } },
+    { label: t.group ? 'Change group…' : 'Add to group…', icon: <Icon name="layers" />, kbd: 'G', data: () => { const at = tab ?? rowEl(t.id); if (at) groupMenu(t, at); } },
     { label: 'Archive', icon: <Icon name="archive" />, kbd: 'A', data: () => archive(t) },
   ];
 }
@@ -206,7 +216,10 @@ function sideMenu(item: string, at: DOMRect) {
   else {
     const key = item.slice(5);
     if (key.startsWith('h:')) { const mid = key.slice(2); if (S.machines.some(x => x.id === mid)) machineActions(mid, at); return; }
+    if (key.startsWith('g:')) { const g = S.groups.find(x => x.id === key.slice(2)); if (g) items = groupItems(g); }
+    else {
     const m = key.split(':')[0]; items = projectItems(m, key.slice(m.length + 1));
+    }
   }
   if (!items) return;
   update(s => { s.sideCursor = item; });
@@ -216,7 +229,7 @@ function sideMenu(item: string, at: DOMRect) {
 function cursorMenu(cur: string) {
   let el: HTMLElement | null = null;
   if (!cur.startsWith('fold:')) el = rowEl(cur);
-  else { const key = cur.slice(5); if (key.startsWith('h:')) el = document.querySelector<HTMLElement>(`#side .s-h[data-machine="${CSS.escape(key.slice(2))}"]`); else { const m = key.split(':')[0]; el = dirEl(m, key.slice(m.length + 1)); } }
+  else { const key = cur.slice(5); if (key.startsWith('g:')) el = document.querySelector<HTMLElement>(`#side .g-d[data-group="${CSS.escape(key.slice(2))}"]`); else if (key.startsWith('h:')) el = document.querySelector<HTMLElement>(`#side .s-h[data-machine="${CSS.escape(key.slice(2))}"]`); else { const m = key.split(':')[0]; el = dirEl(m, key.slice(m.length + 1)); } }
   if (el) sideMenu(cur, under(el));
 }
 function newIn(machine: string, dir: string) {
@@ -248,12 +261,12 @@ function machineActions(mid: string, at: DOMRect) {
   });
 }
 /** Rename in place (double-click a thread or project): enter keeps it, esc puts the old name back. */
-function NameEdit({ value, onDone, label }: { value: string; onDone: (v: string | null) => void; label: string }) {
+function NameEdit({ value, onDone, label, fit }: { value: string; onDone: (v: string | null) => void; label: string; fit?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
   const finish = (v: string | null) => { if (done.current) return; done.current = true; update(s => { s.sideEdit = null; }); onDone(v); };
-  return <input ref={ref} className="sidebar-name-input" aria-label={label} defaultValue={value} spellCheck={false}
+  return <input ref={ref} className={cx('sidebar-name-input', fit && 'fit')} aria-label={label} defaultValue={value} spellCheck={false}
     onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
     onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
@@ -334,7 +347,7 @@ const sideSurface: Surface = {
       case 'home': go(0); return true;
       case 'h': case 'left':
         if (isFold && !shut(key!)) { fold(key!); return true; }
-        if (t) { const parent = t.archived ? 'fold:h:archived' : S.settings.sideView === 'recent' ? 'fold:h:recent' : t.pinned ? 'fold:h:pinned' : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); reveal(parent); }
+        if (t) { const parent = t.archived ? 'fold:h:archived' : t.pinned ? 'fold:h:pinned' : S.settings.sideView === 'recent' ? 'fold:h:recent' : S.settings.sideView === 'groups' ? (t.spawnedBy && S.threads.some(x => x.id === t.spawnedBy && x.group === t.group && !x.archived) ? t.spawnedBy : t.group && S.groups.some(g => g.id === t.group) ? 'fold:g:' + t.group : 'fold:h:ungrouped') : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); reveal(parent); }
         return true;
       case 'l': case 'right':
         if (isFold && shut(key!)) { fold(key!); return true; }
@@ -348,9 +361,10 @@ const sideSurface: Surface = {
       case '/': searchSidebar(); return true;
       case 'x': if (t) { go(i + 1); archive(t); } return true;
       case 'J': case 'K': if (cur) { shiftItem(cur, k === 'J' ? 1 : -1); reveal(cur); } return true;
-      case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
+      case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:') && !key!.startsWith('g:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
       case 'r':
         if (t && !t.archived) renameRow('thread:' + t.id);
+        else if (isFold && key!.startsWith('g:')) renameRow('group:' + key!.slice(2));
         else if (isFold && !key!.startsWith('h:')) renameRow('dir:' + key);
         return true;
       case 'u': if (t && !t.archived) (t.status === 'unread' ? A.markRead(t.id, true) : A.markUnread(t.id)); return true;
@@ -361,6 +375,8 @@ const sideSurface: Surface = {
         return true;
       }
       case 'c': {
+        if (isFold && key!.startsWith('g:')) { const g = S.groups.find(x => x.id === key!.slice(2)); if (g) newInGroup(g); return true; }
+        if (isFold && key === 'h:groups') { void newGroup(); return true; }
         const target = t || (key && !key.startsWith('h:') ? { machine: key.split(':')[0], dir: key.slice(key.indexOf(':') + 1) } : null);
         if (target) newIn(target.machine, target.dir); return true;
       }
@@ -454,7 +470,7 @@ function rowLook(t: ThreadMeta, sfx?: boolean) {
 }
 
 /** `now` moves on with the clock, so the ages redraw. */
-const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: boolean; now: number }) {
+const Row = memo(function Row({ t, d, sfx, badge }: { t: ThreadMeta; d?: number; sfx?: boolean; badge?: boolean; now: number }) {
   const s = useSel(() => rowLook(t, sfx));
   const ft = A.currentTab();
   const m = s.machines.find(x => x.id === t.machine);
@@ -463,7 +479,7 @@ const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: 
   const editing = s.sideEdit === 'thread:' + t.id;
   useEffect(() => { if (cur && s.sideFocus) ref.current?.scrollIntoView({ block: 'nearest' }); }, [cur, s.sideFocus]);
   return (
-    <div ref={ref} className={cx('row', shown(t.id) && 'vis', fresh.has(t.id) && 'fresh', ft.kind === 'thread' && ft.thread === t.id && 'foc', cur && 'cur')} style={{ ['--d' as string]: d || 0 }} data-thread={t.id}
+    <div ref={ref} className={cx('row', badge && (d ?? 0) > 1 && 'kid', shown(t.id) && 'vis', fresh.has(t.id) && 'fresh', ft.kind === 'thread' && ft.thread === t.id && 'foc', cur && 'cur')} style={{ ['--d' as string]: d || 0 }} data-thread={t.id}
       title={`${t.title} · ${m?.name ?? t.machine} ${t.dir}`}
       onClick={e => {
         // the first click opens it at once; a double-click then renames it
@@ -477,6 +493,7 @@ const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: 
       onContextMenu={e => { e.preventDefault(); if (!editing) sideMenu(t.id, pointAt(e)); }}>
       <Icon name={t.harness} size="hm" />
       <span className="t">{editing ? <NameEdit value={t.title} label="Thread name" onDone={v => renameThread(t, v)} /> : t.title}</span>
+      {badge && m?.ssh && <span className="sfx ssh mbadge"><Icon name="host" /><span>{m.name}</span></span>}
       {sfx && <span className={cx('sfx', m?.ssh && 'ssh')}>{m?.ssh && <Icon name="host" />}<span>{projectName(t.machine, t.dir)}</span></span>}
       <span className="row-actions">
         {!t.archived && <button aria-label={t.pinned ? 'Unpin' : 'Pin'} title={t.pinned ? 'Unpin' : 'Pin'} onClick={e => { e.stopPropagation(); pin(t); }}><Icon name="pin" /></button>}
@@ -487,7 +504,8 @@ const Row = memo(function Row({ t, d, sfx }: { t: ThreadMeta; d?: number; sfx?: 
   );
 });
 
-function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
+/** A section heading. `add`: a + on hover (and its key, c), as a machine's + adds a project. */
+function Head({ k, label, m, add }: { k: string; label: string; m?: Machine; add?: { label: string; run: (el: HTMLElement) => void } }) {
   const s = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const cur = s.sideFocus && s.sideCursor === 'fold:' + k;
@@ -505,6 +523,9 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
         <IconButton icon="dots" label={`Actions for ${m.name}`} small onClick={e => machineActions(m.id, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="plus" label={`Add a project on ${m.name}`} small onClick={e => addProject(m.id, e.currentTarget)} />
       </span>}
+      {add && <span className="machine-actions" onClick={e => e.stopPropagation()}>
+        <IconButton icon="plus" label={add.label} keys="c" small onClick={e => add.run(e.currentTarget)} />
+      </span>}
     </div>
   );
 }
@@ -512,6 +533,158 @@ function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
 function Group({ k, children }: { k: string; children: React.ReactNode }) {
   const s = useApp();
   return <div className="sidebar-group" data-k={k} inert={shut(k, s.collapsed)}><div>{children}</div></div>;
+}
+
+/** The threads of a list as a tree: each under the thread that started it (start_thread), oldest first; one whose
+ *  starter isn't in the list sits at the top. */
+function tree<T>(ts: ThreadMeta[], draw: (t: ThreadMeta, d: number) => T, d0: number): T[] {
+  const ids = new Set(ts.map(t => t.id));
+  const at = (parent: string | undefined, d: number): T[] => ts.filter(t => (parent ? t.spawnedBy === parent : !t.spawnedBy || !ids.has(t.spawnedBy)))
+    .sort((a, b) => a.createdAt - b.createdAt).flatMap(t => [draw(t, d), ...at(t.id, d + 1)]);
+  return at(undefined, d0);
+}
+const grpStyle = (g: GroupT) => ({ ['--gc' as string]: `var(--grp-${g.color})` });
+
+/** The Groups view: each group is a row like a project (its name a pill in its colour, its state at the end, ⋯ on
+ *  hover), its threads nested under the thread that started them. Ungrouped holds the rest, nested the same way. */
+function GroupsView({ now, rest }: { now: number; rest: ThreadMeta[] }) {
+  const s = useApp();
+  const row = (t: ThreadMeta, d: number) => <Row key={t.id} now={now} t={t} d={d} badge />;
+  return <>
+    {s.groups.length > 0 && <><Head k="h:groups" label="Groups" add={{ label: 'New group', run: () => void newGroup() }} />
+    <Group k="h:groups">{s.groups.map(g => {
+      const ts = rest.filter(t => t.group === g.id), k = 'g:' + g.id, closed = shut(k, s.collapsed);
+      const run = ts.some(t => t.status === 'running'), wait = ts.some(t => t.status === 'wait');
+      const editing = s.sideEdit === 'group:' + g.id;
+      return (
+        <div key={g.id} className="grp" style={grpStyle(g)} data-grp={g.id}>
+          <div className={cx('s-d', 'g-d', closed && 'shut', s.sideFocus && s.sideCursor === 'fold:' + k && 'cur')} data-group={g.id} onClick={() => fold(k)}
+            onMouseDown={e => { if (!editing) startGroupDrag(e, g.id); }}
+            onDoubleClick={() => renameRow('group:' + g.id)}
+            onContextMenu={e => { e.preventDefault(); sideMenu('fold:' + k, pointAt(e)); }}>
+            <span className="t"><span className={cx('gl', editing && 'editing')}>{editing ? <NameEdit value={g.name} label="Group name" fit onDone={v => { if (v && v !== g.name) void api.groups.update(g.id, { name: v }); }} /> : g.name}</span></span>
+            <span className="tail">
+              <span className="gs">{wait ? <span className="gw" title="A thread needs you"><Icon name="shield" /></span> : run ? <Spinner /> : null}</span>
+              <IconButton icon="dots" label={`Actions for ${g.name}`} small className="add" onClick={e => { e.stopPropagation(); sideMenu('fold:' + k, e.currentTarget.getBoundingClientRect()); }} />
+            </span>
+          </div>
+          <div className="project-threads" inert={closed}><div>{tree(ts, row, 1)}</div></div>
+        </div>
+      );
+    })}</Group></>}
+    <Head k="h:ungrouped" label={s.groups.length ? 'Ungrouped' : 'Threads'} />
+    <Group k="h:ungrouped">{tree(rest.filter(t => !t.group || !s.groups.some(g => g.id === t.group)), row, 0)}</Group>
+  </>;
+}
+
+/** A group's menu (right-click, its ⋯, or `.` on it): a thread in it, rename, its colour, archive its threads. */
+function groupItems(g: GroupT): MenuItem<Act>[] {
+  return [
+    { label: 'New thread in group', icon: <Icon name="compose" />, kbd: 'C', data: () => newInGroup(g) },
+    { label: 'Rename', icon: <Icon name="pencil" />, kbd: 'R', data: () => renameRow('group:' + g.id) },
+    menuSep(),
+    { head: true, label: 'Colour', block: <div className="gswatches">{GROUP_COLORS.map(c => (
+      <button key={c} type="button" className={cx('gsw', c === g.color && 'on')} title={c[0].toUpperCase() + c.slice(1)} aria-label={c} style={{ ['--gc' as string]: `var(--grp-${c})` }}
+        onClick={() => { void api.groups.update(g.id, { color: c }); topLayer()?.close(); }} />))}</div> },
+    menuSep(),
+    // an empty group has nothing to archive: it is deleted (Undo in the toast brings it back)
+    S.threads.some(t => t.group === g.id && !t.archived)
+      ? { label: 'Archive group', icon: <Icon name="archive" />, kbd: 'A', data: () => archiveGroup(g) }
+      : { label: 'Delete group', icon: <Icon name="trash" />, kbd: 'D', data: () => archiveGroup(g) },
+  ];
+}
+/** A thread in the group: a new tab where the group's threads run (its workspace, else its newest thread's folder). */
+function newInGroup(g: GroupT) {
+  const last = [...S.threads].filter(t => t.group === g.id && !t.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const at = g.workspace ?? (last ? { machine: last.machine, dir: last.dir } : { machine: 'local', dir: '~' });
+  const p = A.focusedPane();
+  update(s => { A.addTab(p, mkTab('new', { ...at, group: g.id })); s.sideFocus = false; s.tick++; });
+}
+/** Archive a group (delete it, when it has no threads): its threads go to Archived (one toast, Undo brings them and
+ *  the group back). */
+function archiveGroup(g: GroupT) {
+  const ids = S.threads.filter(t => t.group === g.id && !t.archived).map(t => t.id);
+  void api.groups.remove(g.id);
+  A.archiveThreads(ids, <span>{ids.length ? 'Archived' : 'Deleted'} <b>{g.name}</b></span>, ids.length ? 'archive' : 'trash', () => {
+    void api.groups.create(g.name, ids).then(n => api.groups.update(n.id, { color: g.color, ...(g.workspace ? { workspace: g.workspace } : {}) }));
+  });
+}
+/** Put a thread in a group, a new one (named after it, then renamed in place) or none. */
+/** Drag a group's heading to put it elsewhere among the groups: the others slide apart to open its place (as pinned
+ *  threads do, shell/move.tsx), and the drop moves it there. Below 5px of travel it stays a click. */
+function startGroupDrag(e: React.MouseEvent, id: string) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+  const y0 = e.clientY, x0 = e.clientX;
+  const boxes = [...document.querySelectorAll<HTMLElement>('#side .grp[data-grp]')], src = boxes.find(b => b.dataset.grp === id);
+  if (!src || boxes.length < 2) return;
+  const rs = boxes.map(b => b.getBoundingClientRect()), me = boxes.indexOf(src), h = rs[me].height;
+  let on = false, slot = me;
+  const place = (n: number) => {
+    slot = n;
+    boxes.forEach((b, j) => {
+      if (j === me) { const span = n > me ? rs.slice(me + 1, n + 1).reduce((a, r) => a + r.height, 0) : -rs.slice(n, me).reduce((a, r) => a + r.height, 0); b.style.transform = `translateY(${span}px)`; return; }
+      const dy = me < n && j > me && j <= n ? -h : me > n && j >= n && j < me ? h : 0;
+      b.style.transform = dy ? `translateY(${dy}px)` : '';
+    });
+  };
+  const mv = (ev: MouseEvent) => {
+    if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+    if (!on) { on = true; src.classList.add('g-drag'); document.body.classList.add('dragging-thread'); getSelection()?.removeAllRanges(); }
+    // the place: past every group whose middle is above the pointer
+    let n = rs.filter((r, j) => j !== me && ev.clientY > r.top + r.height / 2).length;
+    n = Math.max(0, Math.min(boxes.length - 1, n));
+    if (n !== slot) place(n);
+  };
+  const up = () => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', up, true);
+    if (!on) return;
+    const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+    addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
+    src.classList.remove('g-drag'); document.body.classList.remove('dragging-thread');
+    boxes.forEach(b => { b.style.transition = 'none'; b.style.transform = ''; });
+    requestAnimationFrame(() => boxes.forEach(b => { b.style.transition = ''; }));
+    if (slot === me) return;
+    const others = boxes.filter(b => b !== src).map(b => b.dataset.grp!);
+    void api.groups.move(id, slot < others.length ? others[slot] : others[others.length - 1], slot < others.length ? 'before' : 'after');
+  };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up, true);
+}
+
+/** A new, empty group, named in place (the Groups heading's +, or c on it). */
+async function newGroup() {
+  const g = await api.groups.create('New group');
+  update(s => { s.collapsed = { ...s.collapsed, 'h:groups': false, ['g:' + g.id]: false }; });
+  renameRow('group:' + g.id);
+}
+
+/** "Add to group…": type to filter the groups; a name that no group has offers "Create group “name”", which makes the
+ *  group with the thread in it. With nothing typed, New group makes one named after the thread and renames it in place. */
+function groupMenu(t: ThreadMeta, at: HTMLElement) {
+  const hit = (q: string, l: string) => l.toLowerCase().includes(q.trim().toLowerCase());
+  openMenu<string>({
+    anchor: under(at), place: 'bottom-start', width: 240, search: { placeholder: 'Group name' }, empty: 'No groups', ranked: true,
+    items: q => {
+      const name = q.trim(), have = S.groups.some(g => g.name.toLowerCase() === name.toLowerCase());
+      return [
+        ...S.groups.filter(g => hit(q, g.name)).map(g => ({ label: g.name, icon: <span className="gsw" style={grpStyle(g)} />, hint: g.id === t.group ? 'Current' : undefined, data: g.id })),
+        name ? (have ? null : { label: `Create group “${name}”`, icon: <Icon name="plus" />, data: '+' + name }) : { label: 'New group', icon: <Icon name="plus" />, data: '+' },
+        ...(t.group && hit(q, 'Remove from group') ? [{ label: 'Remove from group', icon: <Icon name="x" />, data: '-' }] : []),
+      ].filter(x => x != null);
+    },
+    onPick: async it => {
+      const d = it.data;
+      // the thread moves with the threads it started (theirs too), so the nesting stays whole
+      const all = subtree(S.threads, t.id);
+      if (d === '-') { for (const id of all) void api.threads.update(id, { group: undefined }); return; }
+      if (d?.startsWith('+')) {
+        const g = await api.groups.create(d.slice(1) || t.title, all);
+        update(s => { s.collapsed = { ...s.collapsed, ['g:' + g.id]: false }; });
+        if (d === '+') renameRow('group:' + g.id);
+        return;
+      }
+      if (d) for (const id of all) void api.threads.update(id, { group: d });
+    },
+  });
 }
 
 /** The sidebar's width: drag its right edge (200 px to 60% of the window). Kept on this computer. */
@@ -532,13 +705,14 @@ export function Sidebar() {
         <IconButton icon="sidebar" label="Hide sidebar" keys="ldr b" onClick={() => run('sidebar')} />
         <IconButton icon="search" label="Search" keys="mod-k" onClick={() => run('palette')} />
         <span className="sp" />
-        <IconButton icon={s.settings.sideView === 'grouped' ? 'tree' : 'clock'} label={s.settings.sideView === 'grouped' ? 'Grouped by machine and folder' : 'Most recently active'} title={`${s.settings.sideView === 'grouped' ? 'Grouped by machine and folder' : 'Most recently active'} · click to switch`}
-          onClick={async () => { const v = await api.app.setSettings({ sideView: s.settings.sideView === 'grouped' ? 'recent' : 'grouped' }); update(x => { x.settings = v; }); }} />
+        <span className="seg side-seg">{([['grouped', 'tree', 'Repo: by machine and folder'], ['recent', 'clock', 'Recent: most recently active'], ['groups', 'layers', 'Groups']] as const).map(([v, ic, l]) =>
+          <IconButton key={v} icon={ic} label={l} small on={s.settings.sideView === v} onClick={async () => { const x = await api.app.setSettings({ sideView: v }); update(y => { y.settings = x; }); }} />)}</span>
       </div>
       <div className="s-nav"><button className={cx('nav', s.sideFocus && s.sideCursor === 'new' && 'cur')} onClick={() => run('tabnew')}><Icon name="compose" /><span>New thread</span></button></div>
       <div className="s-list">
         {pinned.length > 0 && <><Head k="h:pinned" label="Pinned" /><Group k="h:pinned">{pinned.map(t => <Row key={t.id} now={now} t={t} />)}</Group></>}
-        {s.settings.sideView === 'recent'
+        {s.settings.sideView === 'groups' ? <GroupsView now={now} rest={rest} />
+          : s.settings.sideView === 'recent'
           ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></>
           : s.machines.map(m => {
             const ts = rest.filter(t => t.machine === m.id);

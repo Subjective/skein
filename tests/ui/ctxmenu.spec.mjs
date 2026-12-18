@@ -87,7 +87,7 @@ test('tabs: a thread tab\'s menu has the tab rows then the sidebar\'s; Split rig
   const tabs = p.locator('.pane.focus .tb .tab');
   assert.equal(await tabs.count(), 2);
   await tabs.first().click({ button: 'right' }); await settle(p, 200);
-  assert.deepEqual(await labels(p), ['Close', 'Close others', 'Split right', 'Split down', 'Pop out', 'Rename', 'Pin', 'Mark as unread', 'Move…', 'Archive']);
+  assert.deepEqual(await labels(p), ['Close', 'Close others', 'Split right', 'Split down', 'Pop out', 'Rename', 'Pin', 'Mark as unread', 'Move…', 'Add to group…', 'Archive']);
   // t1 is running: its state already shows, so no Mark as unread (as in the sidebar)
 
   await menu(p).getByText('Split right').click(); await settle(p, 300);

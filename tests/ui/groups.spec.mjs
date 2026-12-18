@@ -1,0 +1,213 @@
+// Thread groups and the Skein MCP's thread tools (2026-12-18): the Groups view (groups as rows with their colour, threads
+// nested under the thread that started them, Ungrouped), a group's menu, adding a thread to a group,
+// start_thread / message_thread as tool steps with the started threads' pills, a message from another thread, and
+// get_layout / set_layout.
+import { assert, keys, settle, test, URL } from './harness.mjs';
+
+const S = (p, f, a) => p.evaluate(f, a);
+const groupsView = async p => { await p.goto(URL + '?groups'); await p.waitForSelector('#side .row'); await settle(p, 300); await p.locator('#side .side-seg [aria-label="Groups"]').click(); await settle(p, 200); };
+const row = (p, id) => p.locator(`#side .row[data-thread="${id}"]`);
+
+test('groups view: groups as coloured rows, threads under the thread that started them, then Ungrouped', async p => {
+  await groupsView(p);
+  assert.deepEqual(await p.locator('#side .g-d .gl').allInnerTexts(), ['Skein: thread groups', 'Trade ticker latency', 'ETL to TOML']);
+  const d = async id => Number(await row(p, id).evaluate(el => getComputedStyle(el).getPropertyValue('--d')));
+  assert.equal(await d('g0'), 1, 'the coordinator heads its group');
+  assert.equal(await d('g1'), 2, 'a thread it started nests under it');
+  assert.equal(await d('g4'), 3, 'and one that thread started, under that');
+  assert.ok(await p.locator('#side .s-h', { hasText: 'Ungrouped' }).count());
+  // the group's state: one of its threads waits on you
+  assert.equal(await p.locator('#side .g-d[data-group="skein"] .gw').count(), 1);
+});
+
+test('groups view: the group menu renames, recolours and archives the group with Undo', async p => {
+  await groupsView(p);
+  await p.locator('#side .g-d[data-group="etl"]').click({ button: 'right' }); await settle(p, 200);
+  const m = p.locator('.menu.side-menu');
+  assert.deepEqual(await m.locator('.mi:not(.head) .ml').allInnerTexts(), ['New thread in group', 'Rename', 'Archive group']);
+  await m.locator('.gsw[aria-label="cyan"]').click(); await settle(p, 200);
+  assert.equal(await S(p, () => window.__skein.S.groups.find(g => g.id === 'etl').color), 'cyan');
+  await p.locator('#side .g-d[data-group="etl"]').dblclick(); await settle(p, 100);
+  await p.locator('#side .sidebar-name-input').fill('TOML migration'); await keys(p, 'Enter'); await settle(p, 200);
+  assert.equal(await S(p, () => window.__skein.S.groups.find(g => g.id === 'etl').name), 'TOML migration');
+  await p.locator('#side .g-d[data-group="etl"]').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'a'); await settle(p, 300);
+  assert.equal(await S(p, () => window.__skein.S.groups.some(g => g.id === 'etl')), false, 'the group goes');
+  assert.equal(await S(p, () => window.__skein.S.threads.find(t => t.id === 't7').archived), true, 'its threads are archived');
+  await p.locator('.toast button', { hasText: 'Undo' }).click(); await settle(p, 400);
+  assert.equal(await S(p, () => window.__skein.S.threads.find(t => t.id === 't7').archived), false);
+  assert.equal(await S(p, () => window.__skein.S.groups.find(g => g.name === 'TOML migration')?.color), 'cyan', 'Undo brings the group back as it was');
+});
+
+test('groups: a thread goes into a new group from its menu, and its tab takes the colour', async p => {
+  await groupsView(p);
+  await row(p, 't4').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'g'); await settle(p, 200);
+  await p.locator('.menu .mi', { hasText: 'New group' }).click(); await settle(p, 300);
+  const g = await S(p, () => window.__skein.S.threads.find(t => t.id === 't4').group);
+  assert.ok(g, 'in a group');
+  await keys(p, 'Enter'); await settle(p, 200);
+  await row(p, 't4').click(); await settle(p, 300);
+  assert.ok(await p.locator('.tab.grp.on').count(), 'its tab carries the group colour');
+});
+
+test('thread tools: start_thread and message_thread are steps with the thread chip; a reply\'s thread links are live pills', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 600);
+  const pane = p.locator('.pane.focus');
+  assert.deepEqual(await pane.locator('.prose .tchip:not(.plain) .tt').allInnerTexts().then(x => x.slice(0, 4)), ['Thread store and groups', 'Groups view in the sidebar', 'Skein MCP server', 'Thread chips in replies']);
+  await pane.getByText('Worked for 48s').click(); await settle(p, 300);
+  assert.ok(await pane.getByText(/^Started 4 threads, read 1 file, used a tool, thought/).count(), 'the run sums them up');
+  assert.equal(await pane.locator('.m-from .tchip .tt').first().innerText(), 'Thread store and groups', 'a message from another thread names it');
+  assert.equal(await pane.locator('.prose .tchip:not(.plain)', { hasText: 'Skein MCP server' }).first().locator('.thread-state').count(), 1, 'a pill shows the thread\'s state (needs you)');
+  assert.ok(await pane.locator('.qrow .qfrom .tchip', { hasText: 'Group menus' }).count(), 'a queued message names its sender');
+  await pane.locator('.prose .tchip', { hasText: 'Skein MCP server' }).first().click(); await settle(p, 500);
+  assert.equal(await S(p, () => { const w = window.__skein.S.workspaces.find(x => x.id === window.__skein.S.wid); return JSON.stringify(w.tree).includes('"thread":"g3"'); }), true, 'a row opens its thread');
+  assert.ok(await p.locator('.pane.focus .origin-line .tchip', { hasText: 'Coordinate thread groups' }).count(), 'the child says who started it');
+});
+
+test('layout tools: get_layout reads the tree, set_layout splits it and refuses a stale version', async p => {
+  await groupsView(p);
+  const got = await S(p, () => window.__skein.layout('get'));
+  assert.ok(got.version && got.tree.pane);
+  const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ kind: 'thread', thread: 't3', view: 'chat' }] } };
+  const after = await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree, v: got.version });
+  assert.equal(after.tree.split, 'row');
+  assert.equal(after.tree.b.tabs[0].thread, 't3');
+  const stale = await S(p, a => window.__skein.layout('set', a.tree, a.v).then(() => 'applied', e => e.message), { tree: got.tree, v: got.version });
+  assert.match(stale, /changed since you read it/);
+});
+
+test('layout tools: a workspace by name: get lists the others by name, set with a new name makes one, switch brings it up', async p => {
+  await groupsView(p);
+  const got = await S(p, () => window.__skein.layout('get'));
+  assert.equal(got.onScreen, true);
+  assert.ok(Array.isArray(got.others), 'the other workspaces, by name only');
+  const tree = { split: 'row', ratio: 0.5, a: { pane: 'x', active: 0, tabs: [{ page: '~/projects/skein/dash.html' }] }, b: { pane: 'y', active: 0, tabs: [{ kind: 'thread', thread: 'g1' }, { kind: 'thread', thread: 'g2' }] } };
+  const made = await S(p, t => window.__skein.layout('set', t, undefined, { workspace: 'Skein: thread groups' }), tree);
+  assert.equal(made.workspace, 'Skein: thread groups');
+  assert.equal(made.onScreen, false, 'made in the background');
+  assert.equal((await S(p, () => window.__skein.layout('get'))).others.includes('Skein: thread groups'), true);
+  const read = await S(p, () => window.__skein.layout('get', undefined, undefined, { workspace: 'skein: THREAD groups' }));
+  assert.equal(read.tree.b.tabs.length, 2, 'read by name, any case');
+  assert.match(await S(p, () => window.__skein.layout('get', undefined, undefined, { workspace: 'Nope' }).then(() => '', e => e.message)), /No workspace "Nope"\. Workspaces: /);
+  const one = { pane: 'z', active: 0, tabs: [{ kind: 'thread', thread: 'g1' }] };
+  const moved = await S(p, a => window.__skein.layout('set', a.t, a.v, { workspace: 'Skein: thread groups', switch: true }), { t: one, v: read.version });
+  assert.equal(moved.onScreen, true, 'switch brings it to the front');
+  assert.equal(await S(p, () => window.__skein.S.workspaces.find(w => w.id === window.__skein.S.wid).name), 'Skein: thread groups');
+});
+
+test('groups: typing a name no group has offers to create it, with the thread in it', async p => {
+  await groupsView(p);
+  await row(p, 't4').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'g'); await settle(p, 200);
+  await p.keyboard.type('Release prep'); await settle(p, 200);
+  assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Create group “Release prep”']);
+  await keys(p, 'Enter'); await settle(p, 300);
+  assert.equal(await S(p, () => { const S = window.__skein.S; return S.groups.find(g => g.id === S.threads.find(t => t.id === 't4').group)?.name; }), 'Release prep');
+  await row(p, 't5').click({ button: 'right' }); await settle(p, 200);
+  await keys(p, 'g'); await settle(p, 200);
+  await p.keyboard.type('release'); await settle(p, 200);
+  assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Release prep', 'Create group “release”'], 'a part match lists the group and still offers a new one');
+});
+
+test('thread pills in a reply: the reader\'s cursor takes the whole pill, steps over it, and enter opens its thread', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 400);
+  await p.locator('.m-asst p', { hasText: 'Four threads are running' }).last().click(); await settle(p, 200);
+  const on = () => p.evaluate(() => document.querySelector('.tchip.rowcur')?.dataset.thread ?? null);
+  const char = () => p.evaluate(() => { const r = [...(CSS.highlights.get('vcur') || [])][0]; return r ? r.toString() : null; });
+  await keys(p, 'j'); await settle(p, 150);
+  assert.equal(await on(), 'g1', 'j lands on the first pill, the whole of it');
+  assert.equal(await char(), null, 'no character cursor inside it');
+  await keys(p, 'l'); await settle(p, 100);
+  assert.equal(await on(), null);
+  assert.equal(await char(), 'g', 'l steps over the pill to the text after it ("goes first")');
+  await keys(p, 'b'); await settle(p, 100);
+  assert.equal(await on(), 'g1', 'b comes back onto the pill');
+  await keys(p, 'Enter'); await settle(p, 400);
+  assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the thread');
+});
+
+test('a From line is its pill: k from the message lands on the whole pill, and enter opens the sender', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 400);
+  await p.locator('.m-user', { hasText: 'Thread store is in' }).first().getByText(/keeps machine/).click(); await settle(p, 200);
+  const on = () => p.evaluate(() => document.querySelector('.m-from .tchip.rowcur')?.dataset.thread ?? null);
+  for (let i = 0; i < 6 && !(await on()); i++) { await keys(p, 'k'); await settle(p, 80); }
+  assert.equal(await on(), 'g1', 'k reaches the From pill, the whole of it');
+  assert.equal(await p.locator('.m-from .tchip.plain').count(), 0, 'drawn as a pill, as in replies');
+  await keys(p, 'Enter'); await settle(p, 400);
+  assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the sender');
+});
+
+test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists the group by state, follows renames, and a row opens its thread', async p => {
+  const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
+  const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
+  await groupsView(p);
+  await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/dash.html', h), html);
+  await S(p, () => window.__skein.api.fs.write('local', '~/projects/skein/dashboard-data.js', 'window.DASHBOARD = { threads: { g1: { summary: "Store with group, parent and archived", pr: { n: 226, state: "merged" } } } };'));
+  const got = await S(p, () => window.__skein.layout('get'));
+  const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ page: '~/projects/skein/dash.html' }] } };
+  await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree, v: got.version });
+  assert.ok(await p.locator('.page-v').count(), 'a Page tab: the page alone, no file bar');
+  assert.equal(await p.locator('.file-v').count(), 0);
+  let fr;
+  for (let i = 0; i < 50 && !fr; i++) { fr = p.frames().find(f => f.url().includes('/dash.html')); if (!fr) await p.waitForTimeout(100); }
+  assert.ok(fr, 'the preview loads');
+  await fr.waitForFunction(() => document.querySelectorAll('.row').length >= 4 && document.querySelector('skein-thread')?.shadowRoot?.querySelector('.t'), null, { timeout: 5000 });
+  assert.equal(await fr.locator('#name').innerText(), 'Skein: thread groups');
+  const heads = await fr.locator('.head').allInnerTexts();
+  assert.ok(heads.some(h => /^Needs you · 1/.test(h)) && heads.some(h => /^Running/.test(h)), 'threads by state: ' + heads.join(' | '));
+  await p.waitForFunction(() => [...document.querySelectorAll('.tab')].some(t => t.textContent.includes('Skein: thread groups')), null, { timeout: 3000 });
+  await fr.waitForFunction(() => document.body.textContent.includes('Store with group, parent and archived'), null, { timeout: 4000 });
+  assert.match(await fr.locator('.row', { hasText: 'Thread store and groups' }).innerText(), /#226/, 'its data file adds a summary and a PR');
+  assert.equal(await fr.locator('#lead skein-thread').getAttribute('id'), 'g0', 'the lead thread\'s pill heads the page');
+  const g1 = fr.locator('.row', { hasText: 'Thread store and groups' });
+  assert.ok(await g1.count());
+  assert.ok(await fr.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--skein-bg').trim()), 'the theme is on the page');
+  // live: a renamed thread's pill follows
+  await S(p, () => window.__skein.api.threads.update('g1', { title: 'Store, renamed' }));
+  await fr.waitForFunction(() => [...document.querySelectorAll('.row .t')].some(e => e.textContent === 'Store, renamed'), null, { timeout: 3000 });
+  await fr.locator('.row', { hasText: 'Store, renamed' }).click(); await settle(p, 400);
+  assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a row opens its thread');
+});
+
+test('groups: the Groups heading\'s + makes a group named in place; J / K and a drag reorder groups', async p => {
+  await groupsView(p);
+  const names = () => p.locator('#side .g-d .gl').allInnerTexts();
+  assert.deepEqual(await names(), ['Skein: thread groups', 'Trade ticker latency', 'ETL to TOML']);
+  // J on a group moves it down
+  await p.locator('#side .g-d[data-group="ticker"]').click(); await settle(p, 150);
+  await p.evaluate(() => { window.__skein.S.sideCursor = 'fold:g:ticker'; });
+  await keys(p, 'J'); await settle(p, 200);
+  assert.deepEqual(await names(), ['Skein: thread groups', 'ETL to TOML', 'Trade ticker latency']);
+  await keys(p, 'K'); await keys(p, 'K'); await settle(p, 200);
+  assert.deepEqual(await names(), ['Trade ticker latency', 'Skein: thread groups', 'ETL to TOML']);
+  // drag ETL above everything
+  const src = await p.locator('#side .g-d[data-group="etl"]').boundingBox(), top = await p.locator('#side .g-d[data-group="ticker"]').boundingBox();
+  await p.mouse.move(src.x + 40, src.y + src.height / 2); await p.mouse.down();
+  await p.mouse.move(src.x + 40, src.y - 10, { steps: 4 }); await p.mouse.move(top.x + 40, top.y + 2, { steps: 8 }); await settle(p, 100);
+  await p.mouse.up(); await settle(p, 300);
+  assert.deepEqual(await names(), ['ETL to TOML', 'Trade ticker latency', 'Skein: thread groups']);
+  // the heading's +
+  await p.locator('#side .s-h', { hasText: 'Groups' }).hover();
+  await p.locator('#side .s-h [aria-label="New group"]').click(); await settle(p, 300);
+  assert.ok(await p.locator('#side .g-d .gl.editing input').count(), 'the new group is named in place, inside its pill');
+  const w = () => p.locator('#side .g-d .gl.editing').evaluate(e => e.getBoundingClientRect().width);
+  const w0 = await w();
+  await p.keyboard.type('Release'); await settle(p, 100);
+  const w1 = await w();
+  assert.ok(w1 < w0, `the pill shrinks to the name (${w0} -> ${w1})`);
+  await p.keyboard.type(' candidates'); await settle(p, 100);
+  assert.ok(await w() > w1, 'and grows as it gets longer');
+  for (let i = 0; i < 11; i++) await p.keyboard.press('Backspace');
+  await keys(p, 'Enter'); await settle(p, 300);
+  assert.deepEqual((await names()).slice(-1), ['Release']);
+  // an empty group is deleted, not archived
+  await p.locator('#side .g-d', { hasText: 'Release' }).click({ button: 'right' }); await settle(p, 200);
+  assert.deepEqual((await p.locator('.menu.side-menu .mi:not(.head) .ml').allInnerTexts()).slice(-1), ['Delete group']);
+  await keys(p, 'd'); await settle(p, 300);
+  assert.equal((await names()).includes('Release'), false);
+  assert.match(await p.locator('.toast').last().innerText(), /Deleted Release/);
+});

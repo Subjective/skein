@@ -6,7 +6,7 @@
 // layer thin: replacing Electron (Tauri fallback) means reimplementing this file's transport only.
 
 import type {
-  AuthPrompt, DirEntry, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory, QuestionAnswer,
+  AuthPrompt, DirEntry, Group, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory, QuestionAnswer,
 } from './types';
 import type { KeyLike } from './keys';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from './commands';
@@ -76,6 +76,8 @@ export interface NewThread {
   parent?: { id: string; at?: string };
   /** A side chat: a fork kept with its parent (ThreadMeta.side), not listed as a thread of its own. */
   side?: boolean;
+  /** The group it starts in (Group.id). */
+  group?: string;
 }
 
 export interface GitFile { path: string; status: 'M' | 'A' | 'D' | 'R' | '?'; add: number; del: number; staged: boolean }
@@ -276,6 +278,21 @@ export interface SkeinApi {
      *  sends them back as `browser.key`. */
     keys(keys: string[]): void;
   };
+  groups: {
+    list(): Promise<Group[]>;
+    /** A new group; `threads` move into it. */
+    create(name: string, threads?: string[]): Promise<Group>;
+    update(id: string, patch: Partial<Omit<Group, 'id' | 'createdAt'>>): Promise<Group>;
+    /** Put a group just before or after another: the sidebar's order. */
+    move(id: string, target: string, edge: 'before' | 'after'): Promise<void>;
+    /** Remove the group; its threads stay, ungrouped (archiving them is the renderer's, with its Undo). */
+    remove(id: string): Promise<void>;
+  };
+  /** The Skein MCP asked for the window's layout (layout.get) or to change it (layout.set): the renderer answers
+   *  the request `id` with the layout, or with why it couldn't. */
+  layout: {
+    answer(id: string, result: unknown, error?: string): void;
+  };
   harness: {
     /** What a harness offers on a machine: its models (with effort levels), effort names and permission modes,
      *  asked from the harness (Claude: the Agent SDK's initialize; Codex: the app-server's model/list) and cached.
@@ -296,6 +313,9 @@ export type SkeinEvent =
   | { type: 'auth'; prompt: AuthPrompt }
   | { type: 'auth.done'; id: string }
   | { type: 'thread'; thread: ThreadMeta }
+  | { type: 'groups'; groups: Group[] }
+  /** The Skein MCP asks for the layout (get_layout) or to apply one (set_layout): answer with layout.answer. */
+  | { type: 'layout'; id: string; op: 'get'; workspace?: string } | { type: 'layout'; id: string; op: 'set'; layout: unknown; version?: string; workspace?: string; switch?: boolean }
   | { type: 'thread.status'; id: string; status: ThreadStatus }
   | { type: 'chat'; thread: string; event: ThreadEvent; replace?: boolean }
   /** Events no longer in the thread: another writer rewound it (the terminal's double-esc), so its branch changed. */
@@ -310,7 +330,7 @@ export type SkeinEvent =
 /** What the preload exposes on window.skein. pty.write / resize / kill are fire-and-forget (ipc send). */
 export type SkeinBridge = SkeinApi & { on(fn: (e: SkeinEvent) => void): () => void; setTheme(dark: boolean): void };
 
-export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow', 'app.unsaved', 'fs.watch']);
+export const FIRE_AND_FORGET = new Set(['pty.write', 'pty.resize', 'pty.kill', 'browser.keys', 'chat.follow', 'app.unsaved', 'fs.watch', 'layout.answer']);
 export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
@@ -321,5 +341,7 @@ export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   images: ['toInbox'],
   git: ['status', 'diff', 'stage', 'revert', 'unrevert', 'commit', 'log', 'repo', 'changes', 'counts', 'show', 'commits', 'branches', 'switch', 'push', 'snapshot', 'files', 'webUrl'],
   browser: ['forward', 'keys'],
+  groups: ['list', 'create', 'update', 'move', 'remove'],
+  layout: ['answer'],
   harness: ['options', 'commands'],
 };

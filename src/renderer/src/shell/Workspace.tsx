@@ -54,10 +54,13 @@ export function TabState({ t }: { t: Tab }) {
 /** A tab's icon: a file shows its language badge (TS, CSS...), everything else its kind's icon. */
 export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' && t.path ? <LangBadge path={t.path} /> : <Icon name={icon} />);
 
+/** A thread tab carries its group's colour (a 2px bar along its foot). */
+const grpOf = (t: Tab) => { const g = t.kind === 'thread' ? S.threads.find(x => x.id === t.thread)?.group : undefined; return g ? S.groups.find(x => x.id === g)?.color : undefined; };
+
 function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
   const m = tabMeta(t);
   return (
-    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty')} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
+    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty', grpOf(t) && 'grp')} style={grpOf(t) ? { ['--gc' as string]: `var(--grp-${grpOf(t)})` } : undefined} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
       onMouseDown={e => { if (e.button === 1) { e.preventDefault(); A.closeTab(t.id); } else if (!(e.target as HTMLElement).closest('.tx')) startTabDrag(e, t, pane.id); }}
       onClick={() => A.activate(pane.id, t.id)} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openTabMenu(t, pointAt(e)); }}>
       <TabIcon t={t} icon={m.icon} />{m.ssh && <Icon name="host" />}
@@ -117,7 +120,7 @@ function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
  *  It stays mounted (a terminal keeps its host, a chat its scroll) but holds still: it is not drawn again while hidden
  *  (memo here, Shown for its own subscriptions), and catches up when it shows. */
 const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
-  const live = t.kind === 'browser';
+  const live = t.kind === 'browser' || t.kind === 'page';
   return (
     <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>
       <Shown.Provider value={on}><TabBody t={t} focused={focused} /></Shown.Provider>

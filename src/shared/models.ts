@@ -143,6 +143,14 @@ export const PERMS: Record<Harness, Choice[]> = {
  *  thread starts in when the harness offers it on the machine (renderer views/chat/options.ts newPerm). */
 export const AUTO_PERM: Record<Harness, string> = { claude: 'auto', codex: 'auto-review', agy: 'auto' };
 
+/** How much a mode lets a thread do without asking, to compare modes across harnesses: 0 read only or plan, 1 asks
+ *  first, 2 edits without asking, 3 a safety check approves (auto), 4 anything. start_thread never gives a child more. */
+export const PERM_RANK: Record<Harness, Record<string, number>> = {
+  claude: { plan: 0, default: 1, dontAsk: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 },
+  codex: { 'read-only': 0, auto: 1, 'auto-review': 3, 'full-access': 4 },
+  agy: { plan: 0, default: 1, 'accept-edits': 2, auto: 3 },
+};
+
 /** The fallback options for a harness (also what the renderer shows until the harness answers). */
 export const bundledOptions = (h: Harness, error?: string): HarnessOptions =>
   ({ models: MODELS[h], perms: PERMS[h], efforts: EFFORTS, source: 'bundled', ...(error ? { error } : {}) });
@@ -171,7 +179,7 @@ export const modelLabel = (h: Harness, id?: string, list: ModelDef[] = MODELS[h]
 
 type Settings = Pick<ThreadMeta, 'model' | 'effort' | 'perm'>;
 /** The mode a thread with none set runs in. */
-const DEFAULT_PERM: Record<Harness, string> = { claude: 'default', codex: 'auto', agy: 'default' };
+export const DEFAULT_PERM: Record<Harness, string> = { claude: 'default', codex: 'auto', agy: 'default' };
 /** The one line a settings change leaves in the thread (/model, /effort, /permissions, /plan, or their chips):
  *  "Model: Sonnet 5.5 · Effort: High". Undefined when nothing the harness runs changed. */
 export function settingsNotice(h: Harness, was: Settings, now: Settings): string | undefined {

@@ -197,7 +197,9 @@ export class AgyDriver implements ChatDriver {
     if (this.loaded && this.rpc.alive) return true;
     const t = this.t, rpc = this.rpc, cwd = expand(m, t.dir);
     if (!m.ssh && !existsSync(cwd)) { this.error(`The folder ${t.dir} does not exist on this computer.`, 'other'); return false; }
-    const base = { cwd, mcpServers: [] };
+    // the Skein MCP (core/skein), where agy takes a server over HTTP
+    const skein = this.servers.mcpHttp.has(m.id) ? await this.host.skein?.(this.id) : null;
+    const base = { cwd, mcpServers: skein ? [{ type: 'http', name: 'skein', url: skein, headers: [] }] : [] };
     try {
       let r: Opened;
       if (t.sessionId) {

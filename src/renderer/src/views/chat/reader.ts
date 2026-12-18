@@ -46,7 +46,7 @@ const HL = typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown a
 declare const Highlight: { new (...r: Range[]): unknown };
 
 /** Lines that are a single thing rather than prose. */
-export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .mmd:not(.src), .m-more, .ec-head, .ec-file, .ec-more';
+export const ROWS = '.tool > summary, .tool > .sum, .ag, .prose .tchip, .m-from .tchip, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .mmd:not(.src), .m-more, .ec-head, .ec-file, .ec-more';
 /** Rows of buttons: h / l move between the buttons, enter / space press one. */
 const KROWS = '.af, .m-acts, .ec-head';
 const BLOCKS = '[data-src], .ag, .sc-link, .sc-anchor';
@@ -113,8 +113,8 @@ export class Reader {
   inside(n: Node | null): n is Text {
     const root = this.root; if (!n || !root || !root.contains(n)) return false;
     const e = n.parentElement; if (!e) return false;
-    if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop, .mmd-view')) return false;   // a diagram's words are a drawing's
-    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more')) return false;
+    if (e.closest('input, textarea, .comp, .dl > .n, .ticks, .tick-pop, .mmd-view, .m-from > .lbl')) return false;   // a diagram's words are a drawing's; a From line is its pill alone
+    if (e.closest('button') && !e.closest('.ag, .sc-link, .sc-anchor, .af, .m-more, .ec-more, .prose .tchip, .m-from .tchip')) return false;   // a reply's thread pill reads as a link
     return true;
   }
   /** The text of the messages on screen or a screen away: what a line on screen can be found in, without measuring
@@ -371,7 +371,7 @@ export class Reader {
     });
   }
   /** The link the cursor is on: a link in a reply (.clink) or a file named in one (.flink). */
-  private linkAt() { const el = this.f?.n.parentElement; return el?.closest<HTMLElement>('.clink') || el?.closest<HTMLElement>('.flink') || null; }
+  private linkAt() { const el = this.f?.n.parentElement; return el?.closest<HTMLElement>('.clink') || el?.closest<HTMLElement>('.flink') || el?.closest<HTMLElement>('.prose .tchip, .m-from .tchip') || null; }
   /** Follow a link: the transcript's click handler (ChatView onLinkClick) opens it; the cursor stays on it. */
   private follow(link: HTMLElement, split = false) {
     getSelection()?.removeAllRanges();
@@ -793,6 +793,16 @@ export class Reader {
       if (row.matches('.turn > summary') && (k === 'v' || k === 'V')) {   // nor on "Worked for": start at the answer below it
         const bd = row.closest(SEL_BLOCK), ns = bd ? this.texts(bd).filter(n => selectable(n) && !part(n)) : [];
         if (!ns[0]) return true; this.f = { n: ns[0], o: ns[0].data.length - ns[0].data.trimStart().length };
+      }
+      if (row.matches('.tchip')) {   // a thread pill in the text is one step: h / l (w / b / e) to the text either side of it
+        const d = ['l', 'right', 'w', 'e'].includes(k) ? 1 : ['h', 'left', 'b'].includes(k) ? -1 : 0;
+        if (d) {
+          const bd = row.closest(SEL_BLOCK) ?? row.parentElement!, ns = this.texts(bd).filter(n => selectable(n) && n.data.trim());
+          const i = d > 0 ? ns.findIndex(n => !row.contains(n) && (row.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) : ns.map(n => !row.contains(n) && !!(row.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING)).lastIndexOf(true);
+          const n = i >= 0 ? ns[i] : null;
+          if (n) { const o = d > 0 ? n.data.length - n.data.trimStart().length : Math.max(0, n.data.trimEnd().length - 1); this.f = this.a = { n, o }; this.x = null; this.draw(); }
+          return true;
+        }
       }
       if (row.matches('.sc-link')) {   // a reply's side chat links sit on one line: h / l (w / b / e, 0 / $) step along them
         const ls = [...row.parentElement!.querySelectorAll<HTMLElement>(':scope > .sc-link')], i = ls.indexOf(row);

@@ -271,7 +271,7 @@ export function openFile(machine: string, dir: string, path: string, o: { split?
 
 /** Start a thread from a launcher tab: the tab becomes the thread. */
 export async function startThread(t: Tab, harness: Harness, view: ViewKind): Promise<ThreadMeta> {
-  const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? t.model.split(':')[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view });
+  const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? t.model.split(':')[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view, group: t.group });
   update(s => {
     if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads];
     Object.assign(t, { kind: 'thread', thread: th.id, view });
@@ -284,7 +284,7 @@ export async function startThread(t: Tab, harness: Harness, view: ViewKind): Pro
 /** /clear (Claude Code) and /new (Codex): a fresh conversation as a new thread with this one's harness, folder and
  *  settings, in this one's tab. The old thread stays in the sidebar. */
 export async function freshThread(from: ThreadMeta): Promise<void> {
-  const th = await api.threads.create({ harness: from.harness, machine: from.machine, dir: from.dir, model: from.model, effort: from.effort, perm: from.perm, view: 'chat' });
+  const th = await api.threads.create({ harness: from.harness, machine: from.machine, dir: from.dir, model: from.model, effort: from.effort, perm: from.perm, view: 'chat', group: from.group });
   update(s => { if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads]; });
   openThread(th.id, { view: 'chat', replace: true });
 }

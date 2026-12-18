@@ -23,8 +23,8 @@ test('sidebar menu: a right-click on a thread opens its menu there, with letters
   const r = row(p, 'Add timestamps to chat rows');
   const box = await r.boundingBox();
   await r.click({ button: 'right', position: { x: 60, y: 10 } }); await settle(p, 200);
-  assert.deepEqual(await labels(p), ['Rename', 'Pin', 'Mark as unread', 'Move…', 'Archive']);
-  assert.deepEqual(await menu(p).locator('.mi kbd').allInnerTexts(), ['R', 'P', 'U', 'M', 'A']);
+  assert.deepEqual(await labels(p), ['Rename', 'Pin', 'Mark as unread', 'Move…', 'Add to group…', 'Archive']);
+  assert.deepEqual(await menu(p).locator('.mi kbd').allInnerTexts(), ['R', 'P', 'U', 'M', 'G', 'A']);
   assert.equal(await menu(p).locator('.msep').count(), 1, 'a rule before Move and Archive');
   const m = await menu(p).boundingBox();
   assert.ok(Math.abs(m.x - (box.x + 60)) < 3 && m.y - (box.y + 10) >= 0 && m.y - (box.y + 10) < 8, 'opens at the pointer');

@@ -2,7 +2,7 @@
 // when `update` bumps the version. Simple and fast enough for a window's worth of UI.
 import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import type { AppInfo } from '@shared/api';
-import type { AuthPrompt, Machine, Settings, ThreadMeta } from '@shared/types';
+import type { AuthPrompt, Group, Machine, Settings, ThreadMeta } from '@shared/types';
 import type { Surface } from '../input/dispatcher';
 import { mkPane, mkTab, newId, type Workspace } from './layout';
 
@@ -16,6 +16,8 @@ export interface AppState {
   settings: Settings;
   machines: Machine[];
   threads: ThreadMeta[];
+  /** Thread groups (ThreadMeta.group names one). */
+  groups: Group[];
   workspaces: Workspace[];
   wid: string;
   sideOpen: boolean;
@@ -53,7 +55,7 @@ const blankWs = (machine = 'local', dir = '~'): Workspace => {
 export const S: AppState = {
   info: { platform: 'win', version: '', home: '', pty: true },
   settings: { theme: 'system', vim: true, leader: 'ctrl-space', sideView: 'grouped', defaultView: 'term', notify: 'waiting', vimrc: '' },
-  machines: [], threads: [], workspaces: [blankWs()], wid: '',
+  machines: [], threads: [], groups: [], workspaces: [blankWs()], wid: '',
   sideOpen: true, sideFocus: false, sideCursor: null, collapsed: {}, projects: {}, names: {}, dirOrder: {}, pinnedDirs: {}, pinOrder: [], sideEdit: null,
   leader: false, seq: '', toasts: [], auth: [], layers: [], tick: 0,
 };

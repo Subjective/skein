@@ -17,6 +17,8 @@ import { Nums } from '../tools/code';
 import { openTurnChanges } from '../tools/open';
 import { answer, pending, plain } from './state';
 import { exactTime, replyAgo, useNow } from './when';
+import { ThreadChip } from './ThreadChip';
+import { parseFrom, skeinTool } from '@shared/skein';
 
 type Ev<T extends ThreadEvent['t']> = Extract<ThreadEvent, { t: T }>;
 
@@ -159,6 +161,9 @@ function Agents({ subs, c, f }: { subs: Ev<'sub'>[]; c: TranscriptCtx; f: Folds 
   );
 }
 
+/** The thread a Skein MCP start_thread step started: the id its answer gives. */
+const startedId = (e: ThreadEvent) => (e.t === 'tool' && skeinTool(e.name) === 'start_thread' && e.status === 'done' ? /skein:\/\/thread\/([\w-]+)/.exec(e.out ?? '')?.[1] : undefined);
+
 /** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
 function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   const src = `${c.src}:${e.id}`, k = e.id;
@@ -166,6 +171,16 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text.trim()}</div>} />;
   if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
     arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
+  // the Skein MCP's thread tools read as what they did, with the thread's chip; their box is the standard one
+  const sk = e.t === 'tool' ? skeinTool(e.name) : null;
+  if (e.t === 'tool' && (sk === 'start_thread' || sk === 'message_thread')) {
+    const id = sk === 'start_thread' ? startedId(e) : e.params?.find(p => p[0] === 'thread')?.[1];
+    const title = sk === 'start_thread' ? e.params?.find(p => p[0] === 'title')?.[1] : undefined;
+    const failed = e.status === 'failed';
+    return <Row src={src} f={f} k={k} icon={sk === 'start_thread' ? 'compose' : 'chat'} verb={sk === 'start_thread' ? (e.status === 'running' ? 'Starting thread' : 'Started thread') : 'Messaged'} status={e.status}
+      arg={id ? <ThreadChip id={id} plain /> : title ? <code>{title}</code> : undefined} box
+      body={<ToolBox e={{ ...e, params: e.params?.map(([n, v]) => [n, n === 'thread' ? S.threads.find(x => x.id === v)?.title ?? v : v]) }} failed={failed} />} />;
+  }
   const kind = kindOf(e), [verb, icon] = VERB[e.name] || [KIND[kind][0] || e.name, KIND[kind][1]];
   // a command, in the foreground or the background
   if (kind === 'command' && e.arg && e.name !== 'BashOutput' && e.name !== 'KillShell') return <Command e={e} c={c} f={f} src={src} />;
@@ -332,16 +347,19 @@ function Command({ e, c, f, src }: { e: Ev<'tool'>; c: TranscriptCtx; f: Folds; 
 
 /** What a run of steps did, weightiest first ("Edited 2 files, read 3 files, ran a command"), and the icon of the first. */
 function summary(run: Step[]): { text: string; icon: IconName } {
-  const n = { edit: new Set<string>(), read: 0, search: 0, list: 0, command: 0, web: 0, ask: 0, tool: 0, think: 0 };
+  const n = { edit: new Set<string>(), start: 0, msg: 0, read: 0, search: 0, list: 0, command: 0, web: 0, ask: 0, tool: 0, think: 0 };
   for (const e of run) {
     if (e.t === 'edit') n.edit.add(e.path);
     else if (e.t === 'thinking') n.think++;
+    else if (skeinTool(e.name) === 'start_thread') n.start++;   // the Skein MCP's thread tools count as what they did
+    else if (skeinTool(e.name) === 'message_thread') n.msg++;
     else if (e.name === 'AskUserQuestion') n.ask += parseInt(e.meta ?? '', 10) || 1;   // its row's meta: "3 questions"
     else { const k = kindOf(e); if (k === 'mcp' || k === 'other') n.tool++; else n[k]++; }
   }
   const files = (x: number) => `${x} file${x > 1 ? 's' : ''}`, times = (x: number) => (x === 1 ? 'once' : x === 2 ? 'twice' : `${x} times`);
   const parts: [number, string, IconName][] = [
-    [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
+    [n.edit.size, `edited ${files(n.edit.size)}`, 'diff'],
+    [n.start, `started ${n.start === 1 ? 'a thread' : n.start + ' threads'}`, 'compose'], [n.msg, `messaged ${n.msg === 1 ? 'a thread' : n.msg + ' threads'}`, 'chat'], [n.read, `read ${files(n.read)}`, 'file'], [n.search, `searched ${times(n.search)}`, 'search'],
     [n.list, `listed ${n.list} folder${n.list > 1 ? 's' : ''}`, 'folder'], [n.command, `ran ${n.command === 1 ? 'a command' : n.command + ' commands'}`, 'terminal'],
     [n.web, `fetched ${n.web === 1 ? 'a page' : n.web + ' pages'}`, 'globe'], [n.ask, `asked ${n.ask === 1 ? 'a question' : n.ask + ' questions'}`, 'ask'], [n.tool, `used ${n.tool === 1 ? 'a tool' : n.tool + ' tools'}`, 'wrench'], [n.think, 'thought', 'brain'],
   ];
@@ -406,7 +424,20 @@ function Edited({ edits, c, since, until }: { edits: Ev<'edit'>[]; c: Transcript
 const CLIP = 280;
 const OPEN = new Set<string>();
 
-function UserMsg({ e, c, src }: { e: Ev<'user'>; c: TranscriptCtx; src: string }) {
+/** A message another thread sent here (message_thread): who sent it, then its words as a message. Not editable: they
+ *  aren't yours. */
+function FromMsg({ e, c, src, from }: { e: Ev<'user'>; c: TranscriptCtx; src: string; from: NonNullable<ReturnType<typeof parseFrom>> }) {
+  return (
+    <>
+      <div className="m-from"><span className="lbl">From</span><ThreadChip id={from.thread} label={S.threads.some(t => t.id === from.thread) ? undefined : from.title} /></div>
+      <UserMsg e={{ ...e, text: from.text }} c={{ ...c, onEdit: undefined }} src={src} inner />
+    </>
+  );
+}
+
+function UserMsg({ e, c, src, inner }: { e: Ev<'user'>; c: TranscriptCtx; src: string; inner?: boolean }) {
+  const from = inner ? null : parseFrom(e.text);
+  if (from) return <FromMsg e={e} c={c} src={src} from={from} />;
   const clip = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false), [open, setOpen] = useState(() => OPEN.has(src));
   const shut = long && !open;

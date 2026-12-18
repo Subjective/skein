@@ -11,7 +11,7 @@ import { machine as machineOf, S, thread, update, ws } from '../../state/store';
 export interface Ctx { machine: string; dir: string }
 export const ctxOf = (t: Tab): Ctx => {
   const th = thread(t.thread);
-  if (t.kind === 'file' && t.dir) return { machine: t.machine || th?.machine || ws().machine, dir: t.dir };
+  if ((t.kind === 'file' || t.kind === 'page') && t.dir) return { machine: t.machine || th?.machine || ws().machine, dir: t.dir };
   if (th) return { machine: th.machine, dir: th.dir };
   return { machine: t.machine || ws().machine, dir: t.dir || ws().dir };
 };

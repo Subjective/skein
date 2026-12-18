@@ -6,6 +6,7 @@ import type { Harness, Question, QuestionAnswer, Queued, ThreadEvent, ThreadMeta
 import { answeredNote, answerWords } from '@shared/questions';
 import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer } from '@shared/commands';
 import { SettingsNotices } from '@shared/models';
+import { fromText } from '@shared/skein';
 
 const shot = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="system-ui,sans-serif">
 <rect width="640" height="360" fill="#1b1b1b"/><rect width="150" height="360" fill="#151515"/>
@@ -147,6 +148,51 @@ export const histories: Record<string, ThreadEvent[]> = {
     user('CI fails on install. Regenerate the lockfile.'),
     tool('Shell', 'pnpm install --lockfile-only', { out: 'ERR_PNPM_FETCH_503  registry unavailable', status: 'failed', exit: 1, ms: 3_400 }),
     { t: 'error', id: id(), kind: 'rate', text: 'Rate limit reached. Resets at 3:40 PM' },
+  ],
+  // thread groups: g0 coordinates the threads it started (the Skein MCP's start_thread); they talk with message_thread
+  g0: [
+    { ...user('Build the thread groups spec as stacked PRs: store, sidebar view, the Skein MCP and thread chips. Start a thread for each and keep me posted.'), at: Date.now() - 200 * 60_000 } as ThreadEvent,
+    { t: 'thinking', id: id(), text: 'Store first, everything reads it. The MCP needs linux for the SSH path, so start it there.' },
+    tool('Read', 'docs/DECISIONS.md', { meta: '412 lines' }),
+    tool('skein: list_threads', '', { params: [['scope', 'group']], out: '1 thread (you)', ms: 120 }),
+    tool('skein: start_thread', '', { params: [['title', 'Thread store and groups'], ['harness', 'codex'], ['machine', 'This PC'], ['cwd', '~/projects/skein'], ['prompt', 'Add a Skein thread store and move archiving onto it. Open a PR when green.']], out: 'Started [Thread store and groups](skein://thread/g1) (thread g1, group "Skein: thread groups"). Mention it in your reply with that link.', ms: 900 }),
+    tool('skein: start_thread', '', { params: [['title', 'Groups view in the sidebar'], ['harness', 'claude'], ['machine', 'This PC'], ['cwd', '~/projects/skein'], ['prompt', 'Add the Groups view to the sidebar.']], out: 'Started [Groups view in the sidebar](skein://thread/g2) (thread g2, group "Skein: thread groups"). Mention it in your reply with that link.', ms: 900 }),
+    tool('skein: start_thread', '', { params: [['title', 'Skein MCP server'], ['harness', 'claude'], ['machine', 'linux'], ['cwd', '~/src/skein-mcp'], ['prompt', 'Build the Skein MCP server and test it over SSH.']], out: 'Started [Skein MCP server](skein://thread/g3) (thread g3, group "Skein: thread groups"). Mention it in your reply with that link.', ms: 900 }),
+    tool('skein: start_thread', '', { params: [['title', 'Thread chips in replies'], ['harness', 'agy'], ['machine', 'This PC'], ['cwd', '~/projects/skein'], ['prompt', 'Render skein://thread links as chips.']], out: 'Started [Thread chips in replies](skein://thread/g5) (thread g5, group "Skein: thread groups"). Mention it in your reply with that link.', ms: 900 }),
+    { t: 'worked', id: id(), ms: 48_000 },
+    text('Four threads are running:\n\n- [Thread store and groups](skein://thread/g1) goes first, because the others read it.\n- [Groups view in the sidebar](skein://thread/g2) builds on the store.\n- [Skein MCP server](skein://thread/g3) runs on linux, so the SSH path gets tested from the start.\n- [Thread chips in replies](skein://thread/g5) draws these links.'),
+    { ...user(fromText('g1', 'Thread store and groups', 'Thread store is in. `core/threads/store.ts` keeps machine, cwd, harness, group, parent and archived for every thread, and archiving moved onto it. [PR #226](https://github.com/Subjective/skein/pull/226) is green.')), at: Date.now() - 140 * 60_000 } as ThreadEvent,
+    tool('skein: message_thread', '', { params: [['thread', 'g2'], ['message', 'The store merged in #226. Rebase onto main and read groups from it.']], out: 'Delivered to [Groups view in the sidebar](skein://thread/g2). It is busy, so the message is queued there.', ms: 40 }),
+    { t: 'worked', id: id(), ms: 6_000 },
+    text('Merged #226. I told [Groups view in the sidebar](skein://thread/g2) to rebase onto it.'),
+    { ...user('Merge #227 once the Windows job is green.'), at: Date.now() - 50 * 60_000 } as ThreadEvent,
+    tool('Bash', 'gh pr checks 227 --watch', { ms: 252_000, desc: 'Wait for the PR checks', out: 'build (ubuntu)   pass   2m10s\nbuild (windows)  pass   4m12s' }),
+    tool('Bash', 'gh pr merge 227 --squash', { ms: 2_100, out: '✓ Squashed and merged pull request #227' }),
+    { t: 'worked', id: id(), ms: 258_000 },
+    text('Merged #227. Windows passed in 4m12s.'),
+    { ...user('Ask the MCP thread to add a whoami tool so a thread can find its own id.'), at: Date.now() - 60_000 } as ThreadEvent,
+    tool('skein: message_thread', '', { params: [['thread', 'g3'], ['message', 'Please add a whoami tool to the Skein MCP: it returns the calling thread id, its group and its parent. Read the id from SKEIN_THREAD_ID.']], out: 'Delivered to [Skein MCP server](skein://thread/g3). It is waiting on an approval, so the message is queued there.', ms: 38 }),
+    { t: 'worked', id: id(), ms: 5_000 },
+    text('Asked [Skein MCP server](skein://thread/g3) to add whoami. It is waiting on your approval for the inspector install, so the message sits in its queue until you answer.'),
+  ],
+  g1: [
+    { ...user('Add a Skein thread store: machine, cwd, harness, group, parent (fork, side or spawned) and archived. Move archiving onto it. Open a PR when green.'), at: Date.now() - 190 * 60_000 } as ThreadEvent,
+    tool('Shell', 'rg -n "archived" src/core', { ms: 300, out: 'src/core/threads.ts:41\nsrc/core/side.ts:88' }),
+    { t: 'edit', id: id(), path: 'src/core/threads/store.ts', add: 142, del: 0, status: 'done' },
+    { t: 'edit', id: id(), path: 'src/core/threads.ts', add: 18, del: 31, status: 'done' },
+    tool('Shell', 'pnpm test core/threads', { ms: 5_800, out: 'Tests: 34 passed, 34 total' }),
+    tool('skein: message_thread', '', { params: [['thread', 'g0'], ['message', 'Thread store is in. core/threads/store.ts keeps machine, cwd, harness, group, parent and archived for every thread, and archiving moved onto it. PR #226 is green.']], out: 'Delivered to [Coordinate thread groups](skein://thread/g0).', ms: 35 }),
+    { t: 'worked', id: id(), ms: 412_000 },
+    text('Done. [PR #226](https://github.com/Subjective/skein/pull/226) adds the store and moves archiving onto it; the old `archived.json` is read once and folded in.'),
+  ],
+  g3: [
+    { ...user('Build the Skein MCP server: get_group, list_groups, update_group, list_threads, read_thread, start_thread, message_thread, archive_thread, move_thread, get_layout and set_layout. Test it over SSH from linux.'), at: Date.now() - 170 * 60_000 } as ThreadEvent,
+    { t: 'edit', id: id(), path: 'src/core/mcp/server.ts', add: 288, del: 0, status: 'done' },
+    tool('skein: start_thread', '', { params: [['title', 'Eval the MCP tool picks'], ['harness', 'codex'], ['machine', 'linux'], ['cwd', '~/src/skein-mcp'], ['prompt', 'Check models pick the right tool from 40 prompts.']], out: 'Started [Eval the MCP tool picks](skein://thread/g4) (thread g4, group "Skein: thread groups"). Mention it in your reply with that link.', ms: 900 }),
+    text('The server builds and lists its 11 tools. I started [Eval the MCP tool picks](skein://thread/g4) to check models pick the right tool from 40 prompts.'),
+    { ...user('Run the inspector against it too.'), at: Date.now() - 4 * 60_000 } as ThreadEvent,
+    tool('Bash', 'npm i -g @modelcontextprotocol/inspector', { status: 'running', desc: 'Install the MCP inspector' }),
+    { t: 'approval', id: 'ga1', request: { requestId: 'gr1', kind: 'command', title: 'Run this command?', body: 'npm i -g @modelcontextprotocol/inspector', detail: 'Install the MCP inspector to exercise the server', options: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'always', label: 'Always allow' }, { id: 'deny', label: 'Deny' }] } },
   ],
   // a long thread: more messages of yours than the timeline rail has room for
   // every 7th item changes a file (the timeline's green dot)

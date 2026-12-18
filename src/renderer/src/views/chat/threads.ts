@@ -70,7 +70,7 @@ export function openSide(id: string) {
 
 /** Fork into a new thread from that reply, opened as a tab. */
 export async function forkAt(th: ThreadMeta, at: string) {
-  const f = await api.threads.create({ harness: th.harness, machine: th.machine, dir: th.dir, model: th.model, effort: th.effort, perm: th.perm, view: 'chat', parent: { id: th.id, at } });
+  const f = await api.threads.create({ harness: th.harness, machine: th.machine, dir: th.dir, model: th.model, effort: th.effort, perm: th.perm, view: 'chat', parent: { id: th.id, at }, group: th.group });
   addThread(f);
   A.openThread(f.id, { view: 'chat' });
   toast('Forked into a new thread', { icon: 'branch' });

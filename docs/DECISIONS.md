@@ -188,6 +188,37 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
     shows its folder and name under the pointer.
 
 
+- **Thread groups and the Skein MCP** (owner, 2026-12-18). A group is Skein's own (`core/groups`, kv `groups`):
+  a name, one of 8 colours (`--grp-*`, Chrome tab group style) and an optional default workspace; a thread names
+  its group (`ThreadMeta.group`) and the thread that started it (`spawnedBy`). The sidebar's third view, Groups,
+  draws groups as rows with their colour pill and nests each thread under the thread that started it; Ungrouped
+  holds the rest. A thread tab takes its group's colour. There is no group page or notes folder: a page is a file a
+  thread opens, and a parent's folder is where its children find shared notes (list_threads gives machine and cwd).
+  Every session Skein starts gets one MCP server, `skein` (`core/skein`): an HTTP server on this computer's
+  127.0.0.1 with a token per thread in its path, reached from an SSH machine through `ssh -R` (`core/forward`
+  Reverses). Claude Code: the SDK's mcpServers (its TUI: `--mcp-config`), its tools allowed without asking; Codex:
+  a `mcp_servers.skein.url` config override on the thread (an unattached TUI: `-c`); Antigravity: ACP mcpServers
+  where it takes HTTP. Who the thread is, its group, parent and children reach the model as the server's
+  instructions. Tools: list_groups, get_group, update_group, list_machines (each machine's harnesses and their models,
+  the model picker's lists), list_threads, read_thread (`full`: the whole transcript as JSONL in
+  ~/.skein/transcripts on the caller's machine), start_thread (harness, model and machine by id or display name; `mode` defaults to the caller's, the same level on another harness, and is never looser, `models.ts` PERM_RANK),
+  message_thread, rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread (with the threads under it, as the sidebar's Add to group does), get_layout, set_layout (`state/skeinLayout`: a workspace's tree, by name, default the one on screen, with the others' names only; a new name in set_layout makes a workspace, `switch` brings it to the front; the tree as
+  typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
+  message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
+  the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
+  In replies the only thread UI is the link: `skein://thread/<id>` draws as a live pill (harness, title, state);
+  start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
+  work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).
+- **Pages and the skein bridge** (owner, 2026-12-18): an HTML page Skein previews gets a read-only `skein` object
+  (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). No preload:
+  core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
+  the page, and the page's hello/open come back as marked console lines (webview) or postMessage (dev iframe). Skein
+  has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread
+  the bridge's doc and a group dashboard to save, change and open with set_layout. Skein copies it into
+  ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity) on each machine whose harnesses need it, at
+  start for this computer and when an SSH machine comes up, rewriting a file only when it differs (a skill only, no
+  tool and no other path, per the owner). PRs per thread are left to the thread (it writes them into the page).
+
 ## Design decisions that are settled
 
 - **Unsaved files ask before closing** (2026-12-02, Josh: "like VS Code"): closing the last tab on a file with unsaved

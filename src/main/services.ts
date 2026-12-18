@@ -11,9 +11,13 @@ import type { Machine, Settings, ThreadMeta } from '../shared/types';
 import { unimplemented, type ChatDriver, type Harnesses } from '../core/chat';
 import { emit } from '../core/events';
 import { Watcher } from '../core/watch';
-import { Forwards } from '../core/forward';
+import { Forwards, Reverses } from '../core/forward';
+import { Groups } from '../core/groups';
+import { SkeinMcp } from '../core/skein/mcp';
+import { skeinTools } from '../core/skein/tools';
 import { log } from '../core/log';
 import * as files from '../core/files';
+import { installSkill } from '../core/skein/skill';
 import * as git from '../core/git';
 import { Pages } from '../core/pages';
 import { toInbox } from '../core/images';
@@ -62,6 +66,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const machines = new Machines(store);
   const pages = new Pages((m, p, cap) => files.readBytes(M(m), p, cap));
   const threads = new Threads(store);
+  const groups = new Groups(store);
   const ptys = new Ptys(id => machines.get(id), { whenUp: id => machines.whenUp(id) });
   // each time an SSH machine comes up, pick up sessions that were started there outside Skein
   const sessionsOn = async (m: Machine, limit: number) => (harnesses.sessions ? harnesses.sessions(m, limit) : []);
@@ -88,6 +93,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     closing: (id: string, on: boolean) => ownUntil.set(id, on || ['running', 'wait'].includes(threads.get(id).status) ? Infinity : Date.now() + 5000),
     drop: (thread: string, ids: string[]) => { if (ids.length) emit({ type: 'chat.drop', thread, ids }); },
     own: (id: string) => { if ((ownUntil.get(id) ?? 0) < Date.now() + 5000) ownUntil.set(id, Date.now() + 5000); },
+    skein: (id: string) => skeinUrl(id),
   };
   const driver = (id: string) => {
     let d = drivers.get(id);
@@ -106,7 +112,43 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const M = (id: string) => machines.get(id);
   const watcher = new Watcher(M, (machine, paths) => emit({ type: 'fs.changed', machine, paths }));
   machines.onUp(m => watcher.up(m.id));
+  // the skein-pages skill in every harness's skills folder, on this computer now and on each machine as it comes up
+  const putSkill = (m: Machine) => { installSkill(m, files).then(w => { if (w.length) log('skill', m.id, 'wrote', w.join(', ')); }, e => log('skill', m.id, 'not installed', (e as Error).message)); };
+  machines.onUp(putSkill);
+  putSkill(machines.get('local'));
   const forwards = new Forwards(M);
+  // The Skein MCP (core/skein): every session Skein starts gets it, with a URL of its own that says which thread asks
+  const layoutAsks = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
+  const mcp = new SkeinMcp(skeinTools({
+    threads: () => threads.list(),
+    thread: id => threads.list().find(t => t.id === id),
+    update: (id, patch) => threads.update(id, patch),
+    machines: () => machines.all(),
+    groups,
+    create: spec => api.threads.create({ ...spec, view: 'chat' }),
+    send: async (id, text) => {
+      const t = threads.get(id);
+      const busy = t.status === 'running' || t.status === 'wait';
+      await api.chat.send(id, { text, queue: true });
+      return busy ? 'queued' : 'sent';
+    },
+    history: id => historyOf(id),
+    options: (m, h) => api.harness.options(m, h),
+    save: async (m, path, text) => { await files.write(M(m), path, text); return files.resolve(M(m), path); },
+    layout: (op, layout, version, at) => new Promise((ok, fail) => {
+      const id = randomUUID();
+      const timer = setTimeout(() => { layoutAsks.delete(id); fail(new Error("Skein's window didn't answer.")); }, 10_000);
+      layoutAsks.set(id, { ok: v => { clearTimeout(timer); ok(v); }, fail: e => { clearTimeout(timer); fail(e); } });
+      emit(op === 'get' ? { type: 'layout', id, op, workspace: at?.workspace } : { type: 'layout', id, op, layout, version, workspace: at?.workspace, switch: at?.switch });
+    }),
+  }));
+  const mcpUp = mcp.start();
+  const reverses = new Reverses(M, () => mcp.port);
+  /** The Skein MCP's address for a thread's session, as its machine reaches it. null when it can't be reached. */
+  const skeinUrl = async (id: string): Promise<string | null> => {
+    try { await mcpUp; const t = threads.get(id); return `http://127.0.0.1:${await reverses.port(t.machine)}${mcp.path(id)}`; }
+    catch (e) { log('mcp', id, 'no Skein MCP:', (e as Error).message); return null; }
+  };
   // Live follow (core/follow): sessions written outside Skein's chat driver show up as they happen, and one
   // written by another process is that process's until you take over (ThreadMeta.external).
   const follows = new Follows({
@@ -402,6 +444,10 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
           const a = await harnesses.attach(t).catch(() => null);
           if (a) return ptys.spawn({ ...spec, run: { kind: 'codex', args: [...a.args, ...(spec.run.args || [])] } }, a.env);
         }
+        // a thread's TUI gets the Skein MCP too (an attached Codex TUI has it from the app-server's thread)
+        const url = t && spec.run.kind !== 'shell' ? await skeinUrl(t.id) : null;
+        if (url && spec.run.kind === 'claude') spec = { ...spec, run: { ...spec.run, args: [...(spec.run.args || []), '--mcp-config', JSON.stringify({ mcpServers: { skein: { type: 'http', url } } }), '--allowedTools', 'mcp__skein'] } };
+        if (url && spec.run.kind === 'codex') spec = { ...spec, run: { ...spec.run, args: ['-c', `mcp_servers.skein.url=${JSON.stringify(url)}`, ...(spec.run.args || [])] } };
         return ptys.spawn(spec);
       },
       write: (id, data) => ptys.write(id, data),
@@ -450,6 +496,16 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       forward: (m, port) => forwards.forward(m, port),
       keys: keys => shell.browserKeys?.(keys),
     },
+    groups: {
+      list: async () => groups.list(),
+      create: async (name, ids) => { const g = groups.create(name); for (const id of ids ?? []) threads.update(id, { group: g.id }); return g; },
+      update: async (id, patch) => groups.update(id, patch),
+      move: async (id, target, edge) => groups.move(id, target, edge),
+      remove: async id => { for (const t of threads.list()) if (t.group === id) threads.update(t.id, { group: undefined }); groups.remove(id); },
+    },
+    layout: {
+      answer: (id, result, error) => { const a = layoutAsks.get(id); if (!a) return; layoutAsks.delete(id); if (error) a.fail(new Error(error)); else a.ok(result); },
+    },
     harness: {
       // asked from the harness on that machine (core/harness/options.ts); the bundled lists when it can't be
       options: async (m, h) => {
@@ -462,5 +518,5 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
     },
   };
-  return { api, pages, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); watcher.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
+  return { api, pages, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); watcher.dispose(); mcp.dispose(); reverses.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
 }

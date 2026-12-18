@@ -9,6 +9,7 @@
   --line: rgba(255, 255, 255, .08); --line-2: rgba(255, 255, 255, .15);
   --fg: #ececec; --fg-2: #b6b6b6; --fg-3: #8c8c8c; --fg-4: #5c5c5c;
   --link: #6aabf2;
+  --grp-grey: #9a9a9a; --grp-blue: #5b9dff; --grp-violet: #a58bf5; --grp-pink: #ea76a8; --grp-red: #ef6b6b; --grp-orange: #ec9250; --grp-green: #4fbf7f; --grp-cyan: #45bcc9;
   --blue: #4aa3ff; --amber: #e2a53c; --caution: #e8834f; --red: #f0616d; --green: #45b97c; --claude: #d97757; --violet: #a58bf5; --pink: #ea76a8;
   --add-bg: rgba(69, 185, 124, .15); --del-bg: rgba(240, 97, 109, .15);
   --scrim: rgba(0, 0, 0, .45); --shadow: 0 14px 44px rgba(0, 0, 0, .5);
@@ -46,6 +47,7 @@
   --fg: #1a1a1a; --fg-2: #4a4a4a; --fg-3: #707070; --fg-4: #adadad;
   --quote-hot: rgba(11, 126, 245, .1);
   --link: #2a62c5;
+  --grp-grey: #6e6e6e; --grp-blue: #1f6fe0; --grp-violet: #7a5ae0; --grp-pink: #c4457f; --grp-red: #cf3a3a; --grp-orange: #c4620f; --grp-green: #1b8a4c; --grp-cyan: #13808f;
   --blue: #0b7ef5; --amber: #b8770f; --caution: #b04e1c; --red: #d43d4b; --green: #1b8f50; --claude: #c96442; --violet: #7a5ae0; --pink: #cc4f86;
   --add-bg: rgba(27, 143, 80, .13); --del-bg: rgba(212, 61, 75, .12);
   --scrim: rgba(0, 0, 0, .18); --shadow: 0 12px 36px rgba(0, 0, 0, .14);
@@ -164,6 +166,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .s-d .project-folder { color: var(--fg-3); }
 .s-d .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-name-input { width: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
+.sidebar-name-input.fit { width: auto; min-width: 1ch; max-width: 100%; field-sizing: content; vertical-align: top; }   /* a group's name is edited in its pill, which grows and shrinks with it */
 .s-d .add { opacity: 0; }
 .s-d:hover .add { opacity: 1; }
 /* a pinned project's pin sits where its compose button shows on hover */
@@ -1005,7 +1008,6 @@ textarea.vn.op::selection { background: transparent; color: inherit; }
 .s-h .ch { width: 11px; height: 11px; opacity: 0; transform: rotate(90deg); transition: opacity var(--ease), transform var(--ease); }
 .s-h:hover .ch { opacity: .7; }
 .s-h.shut .ch { opacity: .7; transform: none; }
-.s-h .n { font-size: 11.500px; color: var(--fg-4); }
 .s-h { justify-content: flex-start; }
 
 /* Menu triggers follow the same disclosure motion as expandable summaries. */
@@ -1477,3 +1479,59 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 [data-theme="light"] #task-output .to-l.cur:empty::before { background: #1a1a1a; }
 #task-output .to-l.sel { background: var(--sel); }
 #task-output .to-out { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 12px 12px; font: var(--mono-w) 12px/1.55 var(--mono); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; user-select: text; }
+
+/* ---------- thread groups and the Skein MCP ---------- */
+/* a thread named by a skein://thread link: harness mark, title, machine (SSH), live state. A pill in a reply; plain
+   (no box) in step rows and From lines */
+.tchip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 8px 0 7px; vertical-align: -1px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.tchip:hover { background: var(--hover); }
+.thread .prose .tchip { user-select: text; }   /* a visual selection goes through it, as through a link */
+.tchip.rowcur { background: var(--active); border-color: var(--fg-3); box-shadow: none; border-radius: 8px; }   /* the reader's cursor takes the whole pill */
+.tchip svg.i { width: 13px; height: 13px; flex: none; }
+.tchip .tt { min-width: 0; line-height: 1.350; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tchip .tm { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-3); font-size: 12px; }
+.tchip .tm svg.i { width: 11px; height: 11px; }
+.tchip .spin { width: 11px; height: 11px; }
+.tchip .thread-state svg.i { width: 13px; height: 13px; }
+.tchip .thread-state:has(.i-shield) { color: var(--amber); }
+.tchip.gone { color: var(--fg-3); cursor: default; }
+.tchip.plain { height: auto; padding: 0; border: 0; background: none; gap: 5px; vertical-align: 0; }
+.tchip.plain:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.prose .tchip.plain { vertical-align: -1px; }
+.origin-line { gap: 7px; margin-bottom: 6px; }
+.origin-line .tchip { font-size: 12.5px; height: 22px; vertical-align: 0; }
+.qfrom { display: inline-flex; align-items: center; flex: none; }
+.qfrom .tchip { height: 22px; font-size: 12.5px; }
+/* a message another thread sent: who sent it, over the message */
+.m-from { align-self: flex-end; display: flex; align-items: center; gap: 6px; margin: 16px 4px -6px 0; color: var(--fg-3); font-size: 12.5px; }
+.m-from .tchip { height: 22px; font-size: 12.5px; }
+.m-from .lbl { user-select: none; }
+
+/* the sidebar's view switch: Repo, Recent, Groups */
+.side-seg { padding: 2px; }
+.side-seg button { width: 26px; height: 22px; }
+.side-seg svg.i { width: 14px; height: 14px; }
+/* Groups view: a group is a row like a project, its name a tinted pill (Chrome tab group style); its threads nest
+   under the thread that started them, guides in its colour. The tail shows the group's state, ⋯ on hover. */
+.row.kid::before { content: ''; position: absolute; left: calc(var(--d) * 18px - 1px); top: 0; bottom: 0; width: 1px; background: var(--line); }
+.grp .row.kid::before { left: calc((var(--d) - 1) * 18px + 17px); background: color-mix(in srgb, var(--gc) 55%, transparent); }
+.row .mbadge { max-width: 80px; }
+.row .thread-state:has(.i-shield) { color: var(--amber); }
+.g-d .gl { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--gc) 20%, transparent); color: color-mix(in srgb, var(--gc) 75%, var(--fg)); font-weight: 600; font-size: 12.5px; line-height: 18px; }
+.g-d .t { padding-left: 0; margin-left: -2px; }
+.g-d .gs { display: grid; place-items: center; width: 24px; transition: opacity var(--ease); }
+.g-d .gs .spin { width: 11px; height: 11px; }
+.g-d .gw { color: var(--amber); display: inline-flex; }
+.g-d .gw svg.i { width: 14px; height: 14px; }
+.g-d:hover .gs, .g-d.cur .gs { opacity: 0; }
+.g-d.cur .add { opacity: 1; }
+.g-d.cur { box-shadow: inset 0 0 0 1px var(--line-2); }
+.g-d.drop { background: var(--hover); }
+#side .grp { position: relative; transition: transform var(--ease); }
+#side .grp.g-drag { z-index: 2; transition: none; }
+#side .grp.g-drag > .g-d { background: var(--active); box-shadow: 0 4px 14px var(--shadow); }   /* the group under the pointer, where it will go */
+.tab.grp { position: relative; }
+.tab.grp::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--gc); }
+.gswatches { display: flex; gap: 8px; padding: 6px 10px; }
+.gsw { width: 16px; height: 16px; border: 0; padding: 0; border-radius: 50%; background: var(--gc); cursor: pointer; }
+.gsw.on, .gsw:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--pop), 0 0 0 3.5px var(--gc); }
