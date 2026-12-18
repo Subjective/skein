@@ -3,7 +3,7 @@
 // NORMAL cursor is the reader's block (fg on bg), search hits are --hit.
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
-import { tags as t } from '@lezer/highlight';
+import { tagHighlighter, tags as t, type Tag } from '@lezer/highlight';
 
 export const skeinTheme = EditorView.theme({
   '&': { height: '100%', color: 'var(--fg)', backgroundColor: 'transparent', font: 'var(--mono-w) 12px/1.650 var(--mono)' },
@@ -139,20 +139,37 @@ export const skeinTheme = EditorView.theme({
   '.cm-panels input': { background: 'none', border: 0, outline: 0, color: 'var(--fg)', font: 'inherit' },
 });
 
+/** Code's token kinds: the Lezer tags each --sx-* colour draws, for every grammar. The editor, the composer's
+ *  fences and chat code blocks (as sx-* classes) all read this one table. */
+const CODE: [kind: string, tags: Tag[]][] = [
+  ['k', [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword, t.operatorKeyword, t.modifier, t.self, t.null, t.bool]],
+  ['s', [t.string, t.special(t.string), t.regexp, t.inserted]],
+  ['n', [t.number, t.integer, t.float, t.atom]],
+  ['c', [t.comment, t.lineComment, t.blockComment, t.docComment]],
+  ['t', [t.typeName, t.className, t.namespace, t.tagName, t.standard(t.typeName)]],
+  ['f', [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.attributeName]],
+  ['d', [t.deleted]],
+];
+const sx = (k: string) => ({ color: `var(--sx-${k})`, ...(k === 'c' && { fontStyle: 'italic' }) });
+const code = CODE.map(([k, tag]) => ({ tag, ...sx(k) }));
+
+/** Code only, none of Markdown's own marks: the composer's fences, where its prose stays as the field draws it. */
+export const codeHighlight = syntaxHighlighting(HighlightStyle.define(code));
+/** The same colours as sx-* classes, for code drawn outside an editor (chat code blocks). */
+export const codeClasses = tagHighlighter(CODE.map(([k, tag]) => ({ tag, class: `sx-${k}` })));
+
 const style = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword, t.operatorKeyword, t.modifier, t.self, t.null, t.bool], color: 'var(--sx-k)' },
-  { tag: [t.string, t.special(t.string), t.character, t.regexp, t.url, t.inserted], color: 'var(--sx-s)' },
-  { tag: [t.number, t.integer, t.float, t.atom, t.escape], color: 'var(--sx-n)' },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--sx-c)', fontStyle: 'italic' },
-  { tag: [t.typeName, t.className, t.namespace, t.tagName, t.standard(t.typeName), t.heading], color: 'var(--sx-t)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.attributeName, t.labelName], color: 'var(--sx-f)' },
+  ...code,
+  { tag: [t.character, t.url], ...sx('s') },
+  { tag: t.escape, ...sx('n') },
+  { tag: t.heading, ...sx('t'), fontWeight: '600' },
+  { tag: t.labelName, ...sx('f') },
   { tag: [t.meta, t.processingInstruction, t.punctuation, t.separator, t.angleBracket], color: 'var(--fg-3)' },
-  { tag: t.heading, fontWeight: '600' },
   { tag: t.strong, fontWeight: '600' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.link, color: 'var(--blue)' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: [t.deleted, t.invalid], color: 'var(--red)' },
-  { tag: t.monospace, color: 'var(--sx-s)' },
+  { tag: t.invalid, color: 'var(--red)' },
+  { tag: t.monospace, ...sx('s') },
 ]);
 export const skeinHighlight = syntaxHighlighting(style);

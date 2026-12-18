@@ -10,7 +10,8 @@ import { openLightbox } from '../../ui/Lightbox';
 import { isMermaid, ownIds, svgUrl, useMermaid } from '../../ui/mermaid';
 import { FileIcon } from '../../ui/FileIcon';
 import { cx, Icon, IconButton } from '../../ui/primitives';
-import { fenceLabel, langOfFence, tokenizeAll } from '../tools/highlight';
+import { fenceTokens } from '../../ui/editor/lang';
+import { fenceLabel, langOfFence, tokenizeAll, type Tok } from '../tools/highlight';
 import { chatLink, codePath } from './links';
 
 /** A bare URL in prose, cut where GFM's autolinks end it: trailing punctuation (`.`, `,`, `:`, quotes…) and a
@@ -299,14 +300,31 @@ function MdImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+/** A code block's coloured lines: by its fence's grammar (ui/editor/lang.ts, as the Markdown preview colours it),
+ *  loaded the first time a fence needs it; until then, or for a language with no grammar, by the small highlighter
+ *  (views/tools/highlight.ts). Null: plain text. */
+function useTokens(lang: string, code: string): Tok[][] | null {
+  const f = useMemo(() => (lang ? fenceTokens(lang, code) : null), [lang, code]);
+  const [late, setLate] = useState<{ f: typeof f; toks: Tok[][] | null } | null>(null);
+  useEffect(() => {
+    if (!f || f.now !== undefined) return;
+    let ok = true;
+    f.later().then(toks => ok && setLate({ f, toks }), () => {});
+    return () => { ok = false; };
+  }, [f]);
+  const lz = f?.now !== undefined ? f.now : late?.f === f ? late.toks : undefined;
+  if (lz) return lz;
+  const l = lang ? langOfFence(lang) : null;
+  return l ? tokenizeAll(code.split('\n'), l) : null;
+}
+
 const CodeBlock = memo(function CodeBlock({ ml, lang, code, fence, tool, note }: { ml: string; lang: string; code: string; fence?: boolean; tool?: ReactNode; note?: string }) {
-  const l = lang ? langOfFence(lang) : null, name = fenceLabel(lang);
-  const lines = code.split('\n');
+  const name = fenceLabel(lang), toks = useTokens(lang, code);
   return (
     <div className={cx('cblk', !name && 'bare', tool != null && 'mmd src')}>
       <div className="cb-head" data-lang={name || undefined}>{tool}<IconButton small icon="copy" label="Copy code" onClick={() => copyCode(code)} /></div>
       <pre className="out code" data-ml={ml} data-fence={fence ? '' : undefined}>
-        {l ? tokenizeAll(lines, l).map((toks, i) => <Fragment key={i}>{i > 0 && '\n'}{toks.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}</Fragment>) : code}
+        {toks ? toks.map((line, i) => <Fragment key={i}>{i > 0 && '\n'}{line.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}</Fragment>) : code}
       </pre>
       {note && <div className="mmd-err">{note}</div>}
     </div>

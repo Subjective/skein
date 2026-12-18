@@ -16,7 +16,8 @@ import { imageSource, imageUrl, type ImgBase } from '../images';
 import { openLightbox } from '../Lightbox';
 import { drawMermaid, drawnMermaid, isMermaid, onRetheme, ownIds, svgUrl, type Drawn } from '../mermaid';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { markdownLang } from './lang';
+import { fenceLanguage, markdownLang } from './lang';
+import { codeHighlight } from './theme';
 import { cellOf, tableAt, tableEditing } from './mdtable';
 
 class Bullet extends WidgetType {
@@ -406,7 +407,7 @@ export function mdHeadings(state: EditorState): { pos: number; text: string }[] 
 
 // ---------- a composer's light preview ----------
 // Inline marks (inline code, bold, italic, strikethrough, links), quote lines, `#` headings and lists, drawn as a chat
-// reply draws them; fences, tables and Setext headings stay as typed. A mark's syntax shows while the cursor (or a
+// reply draws them; fences, tables and Setext headings stay as typed (a fence's code coloured in its language). A mark's syntax shows while the cursor (or a
 // selection) touches that span, not the whole line: a prompt is mostly one line, and it would never read rendered. A
 // quote's `>` shows while the cursor is on its line. A list item's marker (`- `, `1. `, `- [ ] `, with its indent) is
 // drawn as a bullet, a number or a task box, its wrapped lines hung under the text; it shows as typed while the cursor
@@ -578,8 +579,9 @@ function buildInline(view: EditorView, skip: () => RegExp | undefined): Decorati
 
 /** The composer's light Markdown preview (see above). `chips` is the field's quoted-selection pattern, if any. */
 export const inlinePreview = (chips: () => RegExp | undefined = () => undefined): Extension => [
-  // no Markdown keymap: enter, shift-enter and backspace stay the field's own
-  markdown({ base: markdownLanguage, addKeymap: false }),
+  // no Markdown keymap: enter, shift-enter and backspace stay the field's own; a fence's code is coloured in its language
+  markdown({ base: markdownLanguage, addKeymap: false, codeLanguages: fenceLanguage }),
+  codeHighlight,
   ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     constructor(v: EditorView) { this.decorations = buildInline(v, chips); }

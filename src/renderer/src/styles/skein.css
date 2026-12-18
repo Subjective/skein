@@ -14,7 +14,7 @@
   --scrim: rgba(0, 0, 0, .45); --shadow: 0 14px 44px rgba(0, 0, 0, .5);
   /* the one selection colour (VISUAL, V-LINE, a mouse selection) and syntax colours, shared by every view of code */
   --hit: rgba(226, 165, 60, .28); --hit-now: rgba(226, 165, 60, .6);
-  --sx-k: #c678dd; --sx-s: #98c379; --sx-n: #d19a66; --sx-c: var(--fg-4); --sx-t: #61afef; --sx-f: #e5c07b;
+  --sx-k: #c678dd; --sx-s: #98c379; --sx-n: #d19a66; --sx-c: var(--fg-4); --sx-t: #61afef; --sx-f: #e5c07b; --sx-d: var(--red);
   --sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
   --mono-w: 350;
@@ -1368,7 +1368,7 @@ svg.fi { width: 14px; height: 14px; flex: none; display: block; overflow: visibl
 .gst { margin-left: auto; font: 600 11px var(--sans); }
 .gst.m { color: var(--amber); } .gst.a { color: var(--green); }
 .ig i { font-style: normal; box-shadow: inset 1px 0 0 var(--line); }
-.sx-k { color: var(--sx-k); } .sx-s { color: var(--sx-s); } .sx-n { color: var(--sx-n); } .sx-c { color: var(--sx-c); font-style: italic; } .sx-t { color: var(--sx-t); } .sx-f { color: var(--sx-f); }
+.sx-k { color: var(--sx-k); } .sx-s { color: var(--sx-s); } .sx-n { color: var(--sx-n); } .sx-c { color: var(--sx-c); font-style: italic; } .sx-t { color: var(--sx-t); } .sx-f { color: var(--sx-f); } .sx-d { color: var(--sx-d); }
 
 /* Sidebar hover actions: one column at the right edge. A machine's + adds a project, a project's compose starts a
    thread there, a thread's pin and archive take the place of its status (spinner, request, age, unread) on hover. */
