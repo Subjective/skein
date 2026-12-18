@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Group, Machine, ThreadMeta } from '../../shared/types';
 import { fromText, parseFrom } from '../../shared/skein';
 import { SkeinMcp } from './mcp';
+import { installSkill } from './skill';
 import { compact, skeinTools, type SkeinCtx } from './tools';
 
 const meta = (id: string, x: Partial<ThreadMeta> = {}): ThreadMeta => ({ id, harness: 'claude', machine: 'local', dir: '/w', title: id, createdAt: 0, updatedAt: 0, status: 'idle', ...x });
@@ -154,11 +155,16 @@ describe('rename_thread', () => {
   });
 });
 
-describe('get_page_kit', () => {
-  it('explains the bridge and gives a dashboard for the caller\'s group', async () => {
-    const f = fake();
-    const r = await call(f, 'a', 'get_page_kit');
-    expect(r).toMatch(/skein\.threads\(\{ group \}\)/);
-    expect(r).toContain('const GROUP = "Skein";');
+describe('the skein-pages skill', () => {
+  it('goes to the skills folder of each harness on the machine, and is rewritten only when it changed', async () => {
+    const disk = new Map<string, string>();
+    const fs = { read: async (_m: Machine, p: string) => { if (!disk.has(p)) throw new Error('ENOENT'); return disk.get(p)!; }, write: async (_m: Machine, p: string, t: string) => { disk.set(p, t); } };
+    const m = { id: 'box', name: 'box', link: 'up', has: ['claude', 'agy'] } as Machine;
+    expect((await installSkill(m, fs)).sort()).toEqual(['~/.agents/skills/skein-pages/SKILL.md', '~/.agents/skills/skein-pages/dashboard.html', '~/.claude/skills/skein-pages/SKILL.md', '~/.claude/skills/skein-pages/dashboard.html']);
+    expect(await installSkill(m, fs)).toEqual([]);
+    expect(disk.get('~/.claude/skills/skein-pages/SKILL.md')).toMatch(/^---\nname: skein-pages\ndescription: /);
+    disk.set('~/.agents/skills/skein-pages/dashboard.html', 'old');
+    expect(await installSkill(m, fs)).toEqual(['~/.agents/skills/skein-pages/dashboard.html']);
+    expect(await installSkill({ ...m, has: [] }, fs)).toEqual([]);
   });
 });

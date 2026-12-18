@@ -213,8 +213,11 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). No preload:
   core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
   the page, and the page's hello/open come back as marked console lines (webview) or postMessage (dev iframe). Skein
-  has no built-in group page: get_page_kit gives a thread the bridge's doc and a group dashboard to save, change and
-  open with set_layout. PRs per thread are left to the thread (it writes them into the page).
+  has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread
+  the bridge's doc and a group dashboard to save, change and open with set_layout. Skein copies it into
+  ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity) on each machine whose harnesses need it, at
+  start for this computer and when an SSH machine comes up, rewriting a file only when it differs (a skill only, no
+  tool and no other path, per the owner). PRs per thread are left to the thread (it writes them into the page).
 
 ## Design decisions that are settled
 

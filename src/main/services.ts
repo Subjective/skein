@@ -17,6 +17,7 @@ import { SkeinMcp } from '../core/skein/mcp';
 import { skeinTools } from '../core/skein/tools';
 import { log } from '../core/log';
 import * as files from '../core/files';
+import { installSkill } from '../core/skein/skill';
 import * as git from '../core/git';
 import { Pages } from '../core/pages';
 import { toInbox } from '../core/images';
@@ -111,6 +112,10 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const M = (id: string) => machines.get(id);
   const watcher = new Watcher(M, (machine, paths) => emit({ type: 'fs.changed', machine, paths }));
   machines.onUp(m => watcher.up(m.id));
+  // the skein-pages skill in every harness's skills folder, on this computer now and on each machine as it comes up
+  const putSkill = (m: Machine) => { installSkill(m, files).then(w => { if (w.length) log('skill', m.id, 'wrote', w.join(', ')); }, e => log('skill', m.id, 'not installed', (e as Error).message)); };
+  machines.onUp(putSkill);
+  putSkill(machines.get('local'));
   const forwards = new Forwards(M);
   // The Skein MCP (core/skein): every session Skein starts gets it, with a URL of its own that says which thread asks
   const layoutAsks = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();

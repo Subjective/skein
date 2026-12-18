@@ -92,19 +92,26 @@ test('groups: typing a name no group has offers to create it, with the thread in
   assert.deepEqual(await p.locator('.menu .mi').allInnerTexts(), ['Release prep', 'Create group “release”'], 'a part match lists the group and still offers a new one');
 });
 
-test('thread pills in a reply: the reader\'s cursor lands on one like a link, and enter opens its thread', async p => {
+test('thread pills in a reply: the reader\'s cursor takes the whole pill, steps over it, and enter opens its thread', async p => {
   await groupsView(p);
   await row(p, 'g0').click(); await settle(p, 400);
   await p.locator('.m-asst p', { hasText: 'Four threads are running' }).last().click(); await settle(p, 200);
-  const on = () => p.evaluate(() => { const n = [...(CSS.highlights.get('vcur') || [])][0]?.startContainer; const el = n && (n.nodeType === 1 ? n : n.parentElement); return el?.closest('.tchip')?.dataset.thread ?? null; });
+  const on = () => p.evaluate(() => document.querySelector('.tchip.rowcur')?.dataset.thread ?? null);
+  const char = () => p.evaluate(() => { const r = [...(CSS.highlights.get('vcur') || [])][0]; return r ? r.toString() : null; });
   await keys(p, 'j'); await settle(p, 150);
-  assert.equal(await on(), 'g1', 'j goes onto the first pill');
+  assert.equal(await on(), 'g1', 'j lands on the first pill, the whole of it');
+  assert.equal(await char(), null, 'no character cursor inside it');
+  await keys(p, 'l'); await settle(p, 100);
+  assert.equal(await on(), null);
+  assert.equal(await char(), 'g', 'l steps over the pill to the text after it ("goes first")');
+  await keys(p, 'b'); await settle(p, 100);
+  assert.equal(await on(), 'g1', 'b comes back onto the pill');
   await keys(p, 'Enter'); await settle(p, 400);
   assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the thread');
 });
 
-test('page bridge: the group dashboard from get_page_kit lists the group by state with live pills, and a pill opens its thread', async p => {
-  const src = (await import('node:fs')).readFileSync('src/core/skein/pageKit.ts', 'utf8');
+test('page bridge: the group dashboard from the skein-pages skill lists the group by state with live pills, and a pill opens its thread', async p => {
+  const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
   const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
   await groupsView(p);
   await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/dash.html', h), html);

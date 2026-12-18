@@ -46,7 +46,7 @@ const HL = typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown a
 declare const Highlight: { new (...r: Range[]): unknown };
 
 /** Lines that are a single thing rather than prose. */
-export const ROWS = '.tool > summary, .tool > .sum, .ag, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .mmd:not(.src), .m-more, .ec-head, .ec-file, .ec-more';
+export const ROWS = '.tool > summary, .tool > .sum, .ag, .prose .tchip, .sc-link, .sc-anchor, .appr .af, .m-acts, .err-row, .note-row, .think > summary, .m-pic, .mmd:not(.src), .m-more, .ec-head, .ec-file, .ec-more';
 /** Rows of buttons: h / l move between the buttons, enter / space press one. */
 const KROWS = '.af, .m-acts, .ec-head';
 const BLOCKS = '[data-src], .ag, .sc-link, .sc-anchor';
@@ -793,6 +793,16 @@ export class Reader {
       if (row.matches('.turn > summary') && (k === 'v' || k === 'V')) {   // nor on "Worked for": start at the answer below it
         const bd = row.closest(SEL_BLOCK), ns = bd ? this.texts(bd).filter(n => selectable(n) && !part(n)) : [];
         if (!ns[0]) return true; this.f = { n: ns[0], o: ns[0].data.length - ns[0].data.trimStart().length };
+      }
+      if (row.matches('.tchip')) {   // a thread pill in the text is one step: h / l (w / b / e) to the text either side of it
+        const d = ['l', 'right', 'w', 'e'].includes(k) ? 1 : ['h', 'left', 'b'].includes(k) ? -1 : 0;
+        if (d) {
+          const bd = row.closest(SEL_BLOCK) ?? row.parentElement!, ns = this.texts(bd).filter(n => selectable(n) && n.data.trim());
+          const i = d > 0 ? ns.findIndex(n => !row.contains(n) && (row.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) : ns.map(n => !row.contains(n) && !!(row.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING)).lastIndexOf(true);
+          const n = i >= 0 ? ns[i] : null;
+          if (n) { const o = d > 0 ? n.data.length - n.data.trimStart().length : Math.max(0, n.data.trimEnd().length - 1); this.f = this.a = { n, o }; this.x = null; this.draw(); }
+          return true;
+        }
       }
       if (row.matches('.sc-link')) {   // a reply's side chat links sit on one line: h / l (w / b / e, 0 / $) step along them
         const ls = [...row.parentElement!.querySelectorAll<HTMLElement>(':scope > .sc-link')], i = ls.indexOf(row);

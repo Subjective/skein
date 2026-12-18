@@ -1,7 +1,10 @@
-// What get_page_kit hands a thread: how the skein bridge works in a page Skein shows (shared/pageBridge), and a
-// starting page, a group's dashboard, for the thread to copy, change and open beside the user with set_layout.
+// The skein-pages skill: how to build a page Skein shows live in a tab with the skein bridge (shared/pageBridge),
+// and a group dashboard to start from. Skein copies it into each harness's own user skills folder on every machine
+// it reaches (Claude Code: ~/.claude/skills; Codex and Antigravity: ~/.agents/skills, the shared Agent Skills folder),
+// and rewrites it there whenever it changes, so a thread on any harness finds it the way it finds its other skills.
+import type { Harness, Machine } from '../../shared/types';
 
-export const BRIDGE_DOC = `A page Skein shows (an .html file opened in a tab: its Preview) has a read-only \`skein\` object, ready before your scripts run:
+const BRIDGE_DOC = `A page Skein shows (an .html file opened in a tab: its Preview) has a read-only \`skein\` object, ready before your scripts run:
 
   await skein.threads({ group })  // threads, most recently active first: [{ id, title, state, harness, machine, machineId, cwd, group, parent, branch, updated, archived }]
                                   //   state: running | needs-you | unread | idle | failed. group: a group id or name. { archived: true } adds archived ones.
@@ -15,7 +18,7 @@ Skein's theme is on the page as CSS variables: --skein-bg, --skein-bg-2, --skein
 
 The page runs sandboxed: it cannot read files with fetch or XHR (scripts, stylesheets and images beside it load), and it cannot change threads. To show something only you know (a PR, test results), write it into the page or into a .js file beside it that the page loads with <script src>, and rewrite that file when it changes; the preview reloads when the file changes on disk.
 
-To show the page beside the user: save it (in your folder, or the group's workspace), then get_layout, add a tab { "kind": "file", "path": "<absolute path to the .html>" } next to your chat (a split), and set_layout.`;
+To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a tab { "kind": "file", "path": "<absolute path to the .html>" } next to your chat (a split), and set_layout.`;
 
 /** The dashboard: the group's threads by state, each with its pill, where it runs and what started it. */
 export const DASHBOARD = String.raw`<!doctype html>
@@ -40,7 +43,6 @@ export const DASHBOARD = String.raw`<!doctype html>
   .meta { display: flex; gap: 10px; min-width: 0; margin-left: auto; color: var(--skein-fg-3, #777); font-size: 12.5px; white-space: nowrap; }
   .meta span { overflow: hidden; text-overflow: ellipsis; }
   .meta code { font: 12px var(--skein-mono, ui-monospace, monospace); }
-  .kid { padding-left: calc(12px + var(--d, 0) * 18px); }
   .empty { color: var(--skein-fg-3, #777); }
 </style>
 </head>
@@ -61,7 +63,6 @@ export const DASHBOARD = String.raw`<!doctype html>
     if (g) document.documentElement.style.setProperty('--gc', g.colorValue);
     document.title = (g ? g.name : GROUP) + ' · dashboard';
     document.getElementById('count').textContent = threads.length + (threads.length === 1 ? ' thread' : ' threads');
-    const depth = t => { let d = 0, p = t.parent; while (p && d < 6) { const up = threads.find(x => x.id === p); if (!up) break; d++; p = up.parent; } return d; };
     const main = document.getElementById('main');
     main.replaceChildren();
     if (!threads.length) { main.append(el('p', 'empty', 'No threads in this group yet.')); return; }
@@ -71,8 +72,7 @@ export const DASHBOARD = String.raw`<!doctype html>
       const sec = el('section'), h = el('h2', null, label), ul = el('ul');
       h.append(el('span', 'n', String(list.length)));
       for (const t of list) {
-        const li = el('li', depth(t) ? 'kid' : '');
-        li.style.setProperty('--d', depth(t));
+        const li = el('li');
         const pill = document.createElement('skein-thread');
         pill.id = t.id;
         const meta = el('span', 'meta');
@@ -93,4 +93,45 @@ export const DASHBOARD = String.raw`<!doctype html>
 </html>
 `;
 
-export const dashboardFor = (group: string) => DASHBOARD.replace('__GROUP__', JSON.stringify(group).slice(1, -1).replace(/</g, '\\u003c'));
+export const SKILL_NAME = 'skein-pages';
+export const SKILL_MD = `---
+name: ${SKILL_NAME}
+description: Build an HTML page that Skein shows live in a tab, such as a dashboard of a group's threads, with the skein bridge (threads, live thread pills, Skein's theme). Use when asked for a dashboard, board or page about threads or groups in Skein.
+---
+
+# Pages in Skein
+
+${BRIDGE_DOC}
+
+## A group dashboard
+
+[dashboard.html](dashboard.html), beside this file, shows a group's threads by state (needs you, working, finished, failed, idle), each with its live pill, where it runs and how long ago it moved. To use it:
+
+1. Copy it to where the page should live (your folder, or the group's workspace), named for the group.
+2. Set \`const GROUP = "..."\` to the group's name or id (list_groups, or get_group for your own).
+3. Change what the user asked for: other sections, columns, a PR per thread written in as data.
+4. Open it beside the user with get_layout and set_layout, as above.
+`;
+
+/** The skill's files, by name. */
+export const SKILL_FILES: Record<string, string> = { 'SKILL.md': SKILL_MD, 'dashboard.html': DASHBOARD };
+
+/** Where each harness reads a user's skills. */
+const HOMES: [Harness[], string][] = [[['claude'], '~/.claude/skills'], [['codex', 'agy'], '~/.agents/skills']];
+
+/** Copy the skill to the machine's harnesses that are installed there, rewriting a file only when it differs. Answers
+ *  the files written. */
+export async function installSkill(m: Machine, fs: { read(m: Machine, p: string): Promise<string>; write(m: Machine, p: string, t: string): Promise<void> }): Promise<string[]> {
+  const wrote: string[] = [];
+  for (const [hs, home] of HOMES) {
+    if (!hs.some(h => m.has.includes(h))) continue;
+    for (const [name, text] of Object.entries(SKILL_FILES)) {
+      const p = `${home}/${SKILL_NAME}/${name}`;
+      const now = await fs.read(m, p).catch(() => null);
+      if (now === text) continue;
+      await fs.write(m, p, text);
+      wrote.push(p);
+    }
+  }
+  return wrote;
+}
