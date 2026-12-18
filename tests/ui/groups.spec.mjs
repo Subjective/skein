@@ -204,4 +204,10 @@ test('groups: the Groups heading\'s + makes a group named in place; J / K and a 
   for (let i = 0; i < 11; i++) await p.keyboard.press('Backspace');
   await keys(p, 'Enter'); await settle(p, 300);
   assert.deepEqual((await names()).slice(-1), ['Release']);
+  // an empty group is deleted, not archived
+  await p.locator('#side .g-d', { hasText: 'Release' }).click({ button: 'right' }); await settle(p, 200);
+  assert.deepEqual((await p.locator('.menu.side-menu .mi:not(.head) .ml').allInnerTexts()).slice(-1), ['Delete group']);
+  await keys(p, 'd'); await settle(p, 300);
+  assert.equal((await names()).includes('Release'), false);
+  assert.match(await p.locator('.toast').last().innerText(), /Deleted Release/);
 });

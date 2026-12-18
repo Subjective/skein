@@ -587,7 +587,10 @@ function groupItems(g: GroupT): MenuItem<Act>[] {
       <button key={c} type="button" className={cx('gsw', c === g.color && 'on')} title={c[0].toUpperCase() + c.slice(1)} aria-label={c} style={{ ['--gc' as string]: `var(--grp-${c})` }}
         onClick={() => { void api.groups.update(g.id, { color: c }); topLayer()?.close(); }} />))}</div> },
     menuSep(),
-    { label: 'Archive group', icon: <Icon name="archive" />, kbd: 'A', data: () => archiveGroup(g) },
+    // an empty group has nothing to archive: it is deleted (Undo in the toast brings it back)
+    S.threads.some(t => t.group === g.id && !t.archived)
+      ? { label: 'Archive group', icon: <Icon name="archive" />, kbd: 'A', data: () => archiveGroup(g) }
+      : { label: 'Delete group', icon: <Icon name="trash" />, kbd: 'D', data: () => archiveGroup(g) },
   ];
 }
 /** A thread in the group: a new tab where the group's threads run (its workspace, else its newest thread's folder). */
@@ -597,11 +600,12 @@ function newInGroup(g: GroupT) {
   const p = A.focusedPane();
   update(s => { A.addTab(p, mkTab('new', { ...at, group: g.id })); s.sideFocus = false; s.tick++; });
 }
-/** Archive a group: its threads go to Archived (one toast, Undo brings them and the group back). */
+/** Archive a group (delete it, when it has no threads): its threads go to Archived (one toast, Undo brings them and
+ *  the group back). */
 function archiveGroup(g: GroupT) {
   const ids = S.threads.filter(t => t.group === g.id && !t.archived).map(t => t.id);
   void api.groups.remove(g.id);
-  A.archiveThreads(ids, <span>Archived <b>{g.name}</b></span>, 'archive', () => {
+  A.archiveThreads(ids, <span>{ids.length ? 'Archived' : 'Deleted'} <b>{g.name}</b></span>, ids.length ? 'archive' : 'trash', () => {
     void api.groups.create(g.name, ids).then(n => api.groups.update(n.id, { color: g.color, ...(g.workspace ? { workspace: g.workspace } : {}) }));
   });
 }
