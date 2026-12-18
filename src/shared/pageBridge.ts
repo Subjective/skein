@@ -25,7 +25,7 @@ export interface BridgeState {
    *  --skein-<name>; `icons` are the harness marks and state glyphs as SVG. */
   theme: { dark: boolean; vars: Record<string, string>; icons: Record<string, string> };
 }
-export type BridgeRequest = { hello: true } | { open: string };
+export type BridgeRequest = { hello: true; title?: string } | { open: string } | { title: string };
 
 /** A <script> for the page at `rel` (relative, so it works at any depth and under any base). */
 export function bridgeTag(rel: string): string {
@@ -125,6 +125,9 @@ export const BRIDGE_JS = String.raw`(() => {
     }
   }
   if (!customElements.get('skein-thread')) customElements.define('skein-thread', SkeinThread);
-  send({ hello: true });
+  send({ hello: true, title: document.title });
+  // the page's <title> names its tab (a Page tab): tell the host when it changes
+  let told = document.title;
+  new MutationObserver(() => { if (document.title !== told) { told = document.title; send({ title: told }); } }).observe(document, { subtree: true, childList: true, characterData: true });
 })();
 `;

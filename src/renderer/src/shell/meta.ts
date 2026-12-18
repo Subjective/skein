@@ -46,6 +46,7 @@ export function tabMeta(t: Tab): { icon: string; title: string; hint?: string; s
       return { icon: 'file', title: base(t.path), hint: same && same.some(x => x.path !== t.path) ? base((t.path || '').replace(/[\\/][^\\/]*$/, '')) : undefined };
     }
     case 'sub': { const s = subNames(t); return { icon: 'agent', title: s.name, ...(s.task ? { hint: s.task } : {}) }; }
+    case 'page': return { icon: 'code', title: t.title || base(t.path), ssh };
     case 'browser': return { icon: 'globe', title: t.title || hostOf(t.url || '') || 'Browser', ssh };
     default: return { icon: 'compose', title: 'New thread' };
   }

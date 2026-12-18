@@ -301,7 +301,7 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     },
     {
       name: 'set_layout',
-      description: 'Change the window\'s layout: the whole tree as get_layout gives it. Tabs left out close; a file with unsaved edits or a shell is never closed (the call fails and says which). Use it to open a page or file beside the user (a file tab with an .html path shows its preview). A stale `version` fails with the current layout.',
+      description: 'Change the window\'s layout: the whole tree as get_layout gives it. Tabs left out close; a file with unsaved edits or a shell is never closed (the call fails and says which). Use it to open a file or a page beside the user: a Page tab { "page": "/abs/path.html" } shows an HTML page alone, named by its <title>. A stale `version` fails with the current layout.',
       inputSchema: { type: 'object', properties: { layout: { type: 'object' }, version: { type: 'string' } }, required: ['layout', 'version'] },
       run: async (_caller, a) => json(await ctx.layout('set', a.layout, str(a.version))),
     },

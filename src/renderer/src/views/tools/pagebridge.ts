@@ -40,7 +40,7 @@ export function bridgeState(): BridgeState {
 
 /** Serve one page's bridge: answer its hello, follow the app's state while it is open, open the threads it asks
  *  for. The returned function stops it. */
-export function serveBridge(fr: () => Frame | undefined): { request(r: BridgeRequest): void; dispose(): void } {
+export function serveBridge(fr: () => Frame | undefined, onTitle?: (t: string) => void): { request(r: BridgeRequest): void; dispose(): void } {
   let last = '', live = false;
   const push = (force = false) => {
     const f = fr();
@@ -58,6 +58,7 @@ export function serveBridge(fr: () => Frame | undefined): { request(r: BridgeReq
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
   return {
     request: r => {
+      if ('title' in r && typeof r.title === 'string') onTitle?.(r.title.slice(0, 200));
       if ('hello' in r) { live = true; push(true); }
       else if ('open' in r && typeof r.open === 'string' && S.threads.some(t => t.id === r.open)) A.openThread(r.open);
     },

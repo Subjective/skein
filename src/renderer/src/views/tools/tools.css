@@ -213,3 +213,7 @@
 .disk-note > span:not(.sp) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .disk-note b { color: var(--fg); font-weight: 500; }
 .disk-note .btn.sm { flex: none; margin: 0; }
+/* a Page tab: the page alone, edge to edge */
+.page-v { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 100%; }
+.page-v .html-page { margin: 0; border-top: 0; outline: none; }
+.page-v > .r-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; }

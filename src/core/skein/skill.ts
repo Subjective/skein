@@ -4,7 +4,7 @@
 // and rewrites it there whenever it changes, so a thread on any harness finds it the way it finds its other skills.
 import type { Harness, Machine } from '../../shared/types';
 
-const BRIDGE_DOC = `A page Skein shows (an .html file opened in a tab: its Preview) has a read-only \`skein\` object, ready before your scripts run:
+const BRIDGE_DOC = `A page Skein shows (a Page tab, or an .html file's Preview) has a read-only \`skein\` object, ready before your scripts run:
 
   await skein.threads({ group })  // threads, most recently active first: [{ id, title, state, harness, machine, machineId, cwd, group, parent, branch, updated, archived }]
                                   //   state: running | needs-you | unread | idle | failed. group: a group id or name. { archived: true } adds archived ones.
@@ -18,7 +18,7 @@ Skein's theme is on the page as CSS variables: --skein-bg, --skein-bg-2, --skein
 
 The page runs sandboxed: it cannot read files with fetch or XHR (scripts, stylesheets and images beside it load), and it cannot change threads. To show something only you know (a PR, test results), write it into the page or into a .js file beside it that the page loads with <script src>, and rewrite that file when it changes; the preview reloads when the file changes on disk.
 
-To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a tab { "kind": "file", "path": "<absolute path to the .html>" } next to your chat (a split), and set_layout.`;
+To show the page beside the user: save it (in your folder, or the group's workspace), then with the Skein MCP's get_layout, add a Page tab { "page": "<absolute path to the .html>" } next to your chat (a split), and set_layout. A Page tab shows the page alone, named by its <title>, and redraws when you rewrite the file.`;
 
 /** The dashboard: the group's threads by state, each with its pill, where it runs and what started it. */
 export const DASHBOARD = String.raw`<!doctype html>

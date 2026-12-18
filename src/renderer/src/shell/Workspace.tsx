@@ -120,7 +120,7 @@ function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
  *  It stays mounted (a terminal keeps its host, a chat its scroll) but holds still: it is not drawn again while hidden
  *  (memo here, Shown for its own subscriptions), and catches up when it shows. */
 const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
-  const live = t.kind === 'browser';
+  const live = t.kind === 'browser' || t.kind === 'page';
   return (
     <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>
       <Shown.Provider value={on}><TabBody t={t} focused={focused} /></Shown.Provider>

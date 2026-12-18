@@ -9,7 +9,7 @@ import { activeTab, leaves, mkTab, type Node, type Pane, type Tab, type TabKind 
 import { S, update, ws } from './store';
 import { save } from './actions';
 
-export type TabSpec = { id?: string; kind: TabKind; thread?: string; view?: 'chat' | 'term'; sub?: string; machine?: string; dir?: string; path?: string; url?: string };
+export type TabSpec = { id?: string; kind: TabKind; page?: string; thread?: string; view?: 'chat' | 'term'; sub?: string; machine?: string; dir?: string; path?: string; url?: string };
 export type NodeSpec = { split: 'row' | 'col'; id?: string; ratio: number; a: NodeSpec; b: NodeSpec } | { pane: string; active: number; tabs: TabSpec[] };
 
 const FIELDS: (keyof TabSpec)[] = ['thread', 'view', 'sub', 'machine', 'dir', 'path', 'url'];
@@ -32,7 +32,7 @@ export function current() {
   return { version: versionOf(tree), workspace: w.name, focus: w.focus, tree };
 }
 
-const KINDS: TabKind[] = ['thread', 'shell', 'new', 'changes', 'files', 'file', 'browser', 'sub'];
+const KINDS: TabKind[] = ['thread', 'shell', 'new', 'changes', 'files', 'file', 'browser', 'sub', 'page'];
 
 /** The tree a spec describes, built from the workspace's own tabs and panes where it names them. Throws with what is
  *  wrong. `closing`: the tabs it leaves out. Pure apart from reading S.threads, for tests. */
@@ -66,9 +66,10 @@ export function build(spec: NodeSpec, old: Node): { tree: Node; closing: Tab[] }
       if (hit.kind === 'thread' && (t.view === 'chat' || t.view === 'term')) hit.view = t.view;
       return hit;
     }
+    if (t.page && !t.kind) t = { ...t, kind: 'page', path: t.page };   // { page: path } is a Page tab
     if (!KINDS.includes(t.kind)) throw new Error(`${at}: kind is one of ${KINDS.join(', ')}`);
     if ((t.kind === 'thread' || t.kind === 'sub') && !S.threads.some(x => x.id === t.thread)) throw new Error(`${at}: no thread ${t.thread}`);
-    if (t.kind === 'file' && !t.path) throw new Error(`${at}: a file tab needs a path`);
+    if ((t.kind === 'file' || t.kind === 'page') && !t.path) throw new Error(`${at}: a ${t.kind} tab needs a path`);
     if (t.kind === 'browser' && !/^https?:\/\//.test(t.url ?? '')) throw new Error(`${at}: a browser tab needs an http(s) url`);
     const th = t.thread ? S.threads.find(x => x.id === t.thread) : undefined;
     const machine = t.machine ?? th?.machine ?? 'local', dir = t.dir ?? th?.dir ?? '~';
@@ -78,8 +79,8 @@ export function build(spec: NodeSpec, old: Node): { tree: Node; closing: Tab[] }
     return mkTab(t.kind, {
       ...(t.kind === 'thread' ? { thread: t.thread, view: t.view ?? S.settings.defaultView } : {}),
       ...(t.kind === 'sub' ? { thread: t.thread, sub: t.sub } : {}),
-      ...(['shell', 'new', 'changes', 'files', 'file'].includes(t.kind) ? { machine, dir: d } : {}),
-      ...(t.kind === 'file' ? { path } : {}),
+      ...(['shell', 'new', 'changes', 'files', 'file', 'page'].includes(t.kind) ? { machine, dir: d } : {}),
+      ...(t.kind === 'file' || t.kind === 'page' ? { path } : {}),
       ...(t.kind === 'browser' ? { url: t.url, ...(th ? { thread: th.id } : {}) } : {}),
     });
   };

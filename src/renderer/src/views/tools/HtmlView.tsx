@@ -45,8 +45,9 @@ function pageKey(tabId: string, e: KeyLike) {
   update(s => { s.tick++; });
 }
 
-export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave }: {
+export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, onTitle }: {
   tabId: string; focused: boolean; ctx: Ctx; path: string; text: string; onSource: () => void; onSave: () => void;
+  /** The page's <title>, as it changes (a Page tab is named by it). */ onTitle?: (t: string) => void;
 }) {
   const st = stateOf(tabId);
   const host = useRef<HTMLDivElement>(null);
@@ -76,7 +77,7 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave }: 
         bridge: r => bridge.request(r),
       }, { partition: 'skein-page', sandbox: PAGE_SANDBOX });
       // the page's skein bridge (shared/pageBridge): threads, groups and theme, live
-      const bridge = serveBridge(() => frames.get(tabId));
+      const bridge = serveBridge(() => frames.get(tabId), t => onTitle?.(t));
       f.el.setAttribute('title', 'Page preview');
       frames.set(tabId, f);
       const off = routeKeys(f, e => pageKey(tabId, e));

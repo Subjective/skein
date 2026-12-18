@@ -62,7 +62,7 @@ test('thread tools: start_thread and message_thread are steps with the thread ch
   assert.equal(await pane.locator('.prose .tchip:not(.plain)', { hasText: 'Skein MCP server' }).first().locator('.thread-state').count(), 1, 'a pill shows the thread\'s state (needs you)');
   assert.ok(await pane.locator('.qrow .qfrom .tchip', { hasText: 'Group menus' }).count(), 'a queued message names its sender');
   await pane.locator('.prose .tchip', { hasText: 'Skein MCP server' }).first().click(); await settle(p, 500);
-  assert.equal(await S(p, () => { const w = window.__skein.S.workspaces.find(x => x.id === window.__skein.S.wid); return JSON.stringify(w.tree).includes('"thread":"g3"'); }), true, 'a pill opens its thread');
+  assert.equal(await S(p, () => { const w = window.__skein.S.workspaces.find(x => x.id === window.__skein.S.wid); return JSON.stringify(w.tree).includes('"thread":"g3"'); }), true, 'a row opens its thread');
   assert.ok(await p.locator('.pane.focus .origin-line .tchip', { hasText: 'Coordinate thread groups' }).count(), 'the child says who started it');
 });
 
@@ -110,27 +110,34 @@ test('thread pills in a reply: the reader\'s cursor takes the whole pill, steps 
   assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the thread');
 });
 
-test('page bridge: the group dashboard from the skein-pages skill lists the group by state with live pills, and a pill opens its thread', async p => {
+test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists the group by state, follows renames, and a row opens its thread', async p => {
   const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
   const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
   await groupsView(p);
   await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/dash.html', h), html);
+  await S(p, () => window.__skein.api.fs.write('local', '~/projects/skein/dashboard-data.js', 'window.DASHBOARD = { threads: { g1: { summary: "Store with group, parent and archived", pr: { n: 226, state: "merged" } } } };'));
   const got = await S(p, () => window.__skein.layout('get'));
-  const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ kind: 'file', machine: 'local', dir: '~/projects/skein', path: 'dash.html' }] } };
+  const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ page: '~/projects/skein/dash.html' }] } };
   await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree, v: got.version });
+  assert.ok(await p.locator('.page-v').count(), 'a Page tab: the page alone, no file bar');
+  assert.equal(await p.locator('.file-v').count(), 0);
   let fr;
   for (let i = 0; i < 50 && !fr; i++) { fr = p.frames().find(f => f.url().includes('/dash.html')); if (!fr) await p.waitForTimeout(100); }
   assert.ok(fr, 'the preview loads');
-  await fr.waitForFunction(() => document.querySelectorAll('skein-thread').length >= 4 && document.querySelector('skein-thread').shadowRoot?.querySelector('.t'), null, { timeout: 5000 });
-  assert.equal(await fr.locator('#gname').innerText(), 'Skein: thread groups');
-  const heads = await fr.locator('h2').allInnerTexts();
-  assert.ok(heads.some(h => /^Needs you/.test(h)) && heads.some(h => /^Working/.test(h)), 'threads by state: ' + heads.join(' | '));
-  const g1 = fr.locator('skein-thread#g1');
-  assert.equal(await g1.evaluate(e => e.shadowRoot.querySelector('.t').textContent), 'Thread store and groups');
+  await fr.waitForFunction(() => document.querySelectorAll('.row').length >= 4 && document.querySelector('skein-thread')?.shadowRoot?.querySelector('.t'), null, { timeout: 5000 });
+  assert.equal(await fr.locator('#name').innerText(), 'Skein: thread groups');
+  const heads = await fr.locator('.head').allInnerTexts();
+  assert.ok(heads.some(h => /^Needs you · 1/.test(h)) && heads.some(h => /^Running/.test(h)), 'threads by state: ' + heads.join(' | '));
+  await p.waitForFunction(() => [...document.querySelectorAll('.tab')].some(t => t.textContent.includes('Skein: thread groups')), null, { timeout: 3000 });
+  await fr.waitForFunction(() => document.body.textContent.includes('Store with group, parent and archived'), null, { timeout: 4000 });
+  assert.match(await fr.locator('.row', { hasText: 'Thread store and groups' }).innerText(), /#226/, 'its data file adds a summary and a PR');
+  assert.equal(await fr.locator('#lead skein-thread').getAttribute('id'), 'g0', 'the lead thread\'s pill heads the page');
+  const g1 = fr.locator('.row', { hasText: 'Thread store and groups' });
+  assert.ok(await g1.count());
   assert.ok(await fr.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--skein-bg').trim()), 'the theme is on the page');
   // live: a renamed thread's pill follows
   await S(p, () => window.__skein.api.threads.update('g1', { title: 'Store, renamed' }));
-  await fr.waitForFunction(() => document.querySelector('skein-thread#g1')?.shadowRoot?.querySelector('.t')?.textContent === 'Store, renamed', null, { timeout: 3000 });
-  await g1.evaluate(e => e.shadowRoot.querySelector('button').click()); await settle(p, 400);
-  assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a pill opens its thread');
+  await fr.waitForFunction(() => [...document.querySelectorAll('.row .t')].some(e => e.textContent === 'Store, renamed'), null, { timeout: 3000 });
+  await fr.locator('.row', { hasText: 'Store, renamed' }).click(); await settle(p, 400);
+  assert.ok(await p.locator('.tab.on', { hasText: 'Store, renamed' }).count(), 'a row opens its thread');
 });
