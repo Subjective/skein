@@ -1,5 +1,5 @@
 // Thread groups and the Skein MCP's thread tools (2026-12-18): the Groups view (groups as rows with their colour, threads
-// nested under the thread that started them, Ungrouped), a group's menu, adding a thread to a group, the Archived count,
+// nested under the thread that started them, Ungrouped), a group's menu, adding a thread to a group,
 // start_thread / message_thread as tool steps with the started threads' pills, a message from another thread, and
 // get_layout / set_layout.
 import { assert, keys, settle, test, URL } from './harness.mjs';
@@ -16,7 +16,6 @@ test('groups view: groups as coloured rows, threads under the thread that starte
   assert.equal(await d('g1'), 2, 'a thread it started nests under it');
   assert.equal(await d('g4'), 3, 'and one that thread started, under that');
   assert.ok(await p.locator('#side .s-h', { hasText: 'Ungrouped' }).count());
-  assert.equal(await p.locator('#side .s-h', { hasText: 'Archived' }).locator('.n').innerText(), '3', 'Archived shows its count');
   // the group's state: one of its threads waits on you
   assert.equal(await p.locator('#side .g-d[data-group="skein"] .gw').count(), 1);
 });

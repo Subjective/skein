@@ -1007,7 +1007,6 @@ textarea.vn.op::selection { background: transparent; color: inherit; }
 .s-h .ch { width: 11px; height: 11px; opacity: 0; transform: rotate(90deg); transition: opacity var(--ease), transform var(--ease); }
 .s-h:hover .ch { opacity: .7; }
 .s-h.shut .ch { opacity: .7; transform: none; }
-.s-h .n { font-size: 11.500px; color: var(--fg-4); }
 .s-h { justify-content: flex-start; }
 
 /* Menu triggers follow the same disclosure motion as expandable summaries. */

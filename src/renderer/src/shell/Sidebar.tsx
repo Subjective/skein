@@ -497,7 +497,7 @@ const Row = memo(function Row({ t, d, sfx, badge }: { t: ThreadMeta; d?: number;
   );
 });
 
-function Head({ k, label, m, n }: { k: string; label: string; m?: Machine; n?: number }) {
+function Head({ k, label, m }: { k: string; label: string; m?: Machine }) {
   const s = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const cur = s.sideFocus && s.sideCursor === 'fold:' + k;
@@ -505,7 +505,7 @@ function Head({ k, label, m, n }: { k: string; label: string; m?: Machine; n?: n
   return (
     <div ref={ref} className={cx('s-h', shut(k, s.collapsed) && 'shut', cur && 'cur')} onClick={toggle}
       onContextMenu={m ? e => { e.preventDefault(); sideMenu('fold:' + k, pointAt(e)); } : undefined} title={m ? (m.ssh ? 'Remote machine (SSH)' : 'Local machine') : undefined} data-machine={m?.id}>
-      <span>{label}</span>{n != null && n > 0 && <span className="n">{n}</span>}
+      <span>{label}</span>
       {m && <Icon name={m.ssh ? 'host' : 'laptop'} className="machine-kind" />}
       {m?.ssh && (m.link === 'auth' || m.link === 'down'
         ? <button className="mlink" title={m.link === 'auth' ? `Sign in to ${m.name}` : m.note || LINK[m.link][2]} aria-label={m.link === 'auth' ? `Sign in to ${m.name}` : `Connect to ${m.name}`} onClick={e => { e.stopPropagation(); if (m.link !== 'auth' || !showAuth(m.id)) void api.machines.connect(m.id); }}><Dot color={LINK[m.link][0]} label={LINK[m.link][2]} /></button>
@@ -666,7 +666,7 @@ export function Sidebar() {
               </div>
             );
           })}
-        <Head k="h:archived" label="Archived" n={archived.length} /><Group k="h:archived">{archived.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group>
+        <Head k="h:archived" label="Archived" /><Group k="h:archived">{archived.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group>
       </div>
       <div className="s-foot">
         <button className="mbtn" title="Machines" aria-label="Machines" onClick={e => openMachines(e.currentTarget.getBoundingClientRect())}><Icon name="host" /></button>
