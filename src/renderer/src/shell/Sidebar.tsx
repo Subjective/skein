@@ -368,7 +368,6 @@ const sideSurface: Surface = {
         if (t && row) moveMenu(t.id, row);
         return true;
       }
-      case 'G': if (t && !t.archived) { const row = rowEl(t.id); if (row) groupMenu(t, row); return true; } break;
       case 'c': {
         if (isFold && key!.startsWith('g:')) { const g = S.groups.find(x => x.id === key!.slice(2)); if (g) newInGroup(g); return true; }
         const target = t || (key && !key.startsWith('h:') ? { machine: key.split(':')[0], dir: key.slice(key.indexOf(':') + 1) } : null);

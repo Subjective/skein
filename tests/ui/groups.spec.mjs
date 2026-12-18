@@ -2,10 +2,10 @@
 // nested under the thread that started them, Ungrouped), a group's menu, adding a thread to a group, the Archived count,
 // start_thread / message_thread as tool steps with the started threads' pills, a message from another thread, and
 // get_layout / set_layout.
-import { assert, keys, settle, test } from './harness.mjs';
+import { assert, keys, settle, test, URL } from './harness.mjs';
 
 const S = (p, f, a) => p.evaluate(f, a);
-const groupsView = async p => { await p.locator('#side .side-seg [aria-label="Groups"]').click(); await settle(p, 200); };
+const groupsView = async p => { await p.goto(URL + '?groups'); await p.waitForSelector('#side .row'); await settle(p, 300); await p.locator('#side .side-seg [aria-label="Groups"]').click(); await settle(p, 200); };
 const row = (p, id) => p.locator(`#side .row[data-thread="${id}"]`);
 
 test('groups view: groups as coloured rows, threads under the thread that started them, then Ungrouped', async p => {
@@ -61,13 +61,14 @@ test('thread tools: start_thread and message_thread are steps with the thread ch
   assert.ok(await pane.getByText(/^Started 4 threads, read 1 file, used a tool, thought/).count(), 'the run sums them up');
   assert.equal(await pane.locator('.m-from .tchip .tt').first().innerText(), 'Thread store and groups', 'a message from another thread names it');
   assert.equal(await pane.locator('.prose .tchip:not(.plain)', { hasText: 'Skein MCP server' }).first().locator('.thread-state').count(), 1, 'a pill shows the thread\'s state (needs you)');
-  assert.ok(await pane.locator('.qrow .qfrom .tchip', { hasText: 'Group page template' }).count(), 'a queued message names its sender');
+  assert.ok(await pane.locator('.qrow .qfrom .tchip', { hasText: 'Group menus' }).count(), 'a queued message names its sender');
   await pane.locator('.prose .tchip', { hasText: 'Skein MCP server' }).first().click(); await settle(p, 500);
   assert.equal(await S(p, () => { const w = window.__skein.S.workspaces.find(x => x.id === window.__skein.S.wid); return JSON.stringify(w.tree).includes('"thread":"g3"'); }), true, 'a pill opens its thread');
   assert.ok(await p.locator('.pane.focus .origin-line .tchip', { hasText: 'Coordinate thread groups' }).count(), 'the child says who started it');
 });
 
 test('layout tools: get_layout reads the tree, set_layout splits it and refuses a stale version', async p => {
+  await groupsView(p);
   const got = await S(p, () => window.__skein.layout('get'));
   assert.ok(got.version && got.tree.pane);
   const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ kind: 'thread', thread: 't3', view: 'chat' }] } };

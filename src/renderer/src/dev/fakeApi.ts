@@ -40,25 +40,27 @@ const threads: ThreadMeta[] = [
   T('t8', 'codex', 'build', '~/ci', 'Bump lockfile to fix CI', 300, { status: 'error' }),
 ];
 threads.push(...extraThreads(T));
-// thread groups: a coordinator (g0) started the rest with the Skein MCP; g4 was started by g3
-{
+// thread groups (?groups): a coordinator (g0) started the rest with the Skein MCP; g4 was started by g3. Behind a
+// flag, so the other specs keep their sample
+const groupScene = typeof location !== 'undefined' && new URLSearchParams(location.search).has('groups');
+if (groupScene) {
   const G = (id: string, h: Harness, m: string, dir: string, title: string, age: number, created: number, x: Partial<ThreadMeta>) => T(id, h, m, dir, title, age, { createdAt: now - created * min, ...x });
   threads.push(
-    G('g0', 'claude', 'local', '~/projects/skein', 'Coordinate thread groups', 0, 200, { status: 'running', group: 'skein', queue: [{ id: 'qn1', text: fromText('g6', 'Group page template', 'The group page is in notes/dashboard.html. Opened it beside you for a look.') }] }),
+    G('g0', 'claude', 'local', '~/projects/skein', 'Coordinate thread groups', 0, 200, { status: 'running', group: 'skein', queue: [{ id: 'qn1', text: fromText('g6', 'Group menus', 'Group menus are in: rename, colour and archive with Undo. Ready for a look.') }] }),
     G('g1', 'codex', 'local', '~/projects/skein', 'Thread store and groups', 12, 190, { status: 'unread', group: 'skein', spawnedBy: 'g0', branch: 'store/groups' }),
     G('g2', 'claude', 'local', '~/projects/skein', 'Groups view in the sidebar', 0, 180, { status: 'running', group: 'skein', spawnedBy: 'g0' }),
-    G('g3', 'claude', 'linux', '~/src/skein', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0' }),
-    G('g4', 'codex', 'linux', '~/src/skein', 'Eval the MCP tool picks', 0, 120, { status: 'running', group: 'skein', spawnedBy: 'g3' }),
+    G('g3', 'claude', 'linux', '~/src/skein-mcp', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0' }),
+    G('g4', 'codex', 'linux', '~/src/skein-mcp', 'Eval the MCP tool picks', 0, 120, { status: 'running', group: 'skein', spawnedBy: 'g3' }),
     G('g5', 'agy', 'local', '~/projects/skein', 'Thread chips in replies', 9, 160, { status: 'error', group: 'skein', spawnedBy: 'g0' }),
-    G('g6', 'claude', 'local', '~/projects/skein', 'Group page template', 1, 150, { status: 'unread', group: 'skein', spawnedBy: 'g0' }),
+    G('g6', 'claude', 'local', '~/projects/skein', 'Group menus', 1, 150, { status: 'unread', group: 'skein', spawnedBy: 'g0' }),
     G('a1', 'claude', 'local', '~/projects/skein', 'Spike: tmux control mode', 9000, 9100, { archived: true }),
     G('a2', 'codex', 'linux', '~/repo/trade-ticker', 'Old orders index', 12000, 12100, { archived: true }),
     G('a3', 'claude', 'local', '~/projects/dotfiles', 'Try zsh plugins', 15000, 15100, { archived: true }),
-    G('g7', 'codex', 'local', '~/projects/skein', 'Group colours and menus', 95, 140, { group: 'skein', spawnedBy: 'g0' }),
+    G('g7', 'codex', 'local', '~/projects/skein', 'Group colour tokens', 95, 140, { group: 'skein', spawnedBy: 'g0' }),
   );
   for (const [id, g, by] of [['t6', 'ticker', undefined], ['t5', 'ticker', 't6'], ['t8', 'ticker', 't6'], ['t7', 'etl', undefined]] as const) Object.assign(threads.find(t => t.id === id)!, { group: g, spawnedBy: by });
 }
-let groups: Group[] = [
+let groups: Group[] = !groupScene ? [] : [
   { id: 'skein', name: 'Skein: thread groups', color: 'violet', createdAt: now - 200 * min },
   { id: 'ticker', name: 'Trade ticker latency', color: 'green', createdAt: now - 300 * min },
   { id: 'etl', name: 'ETL to TOML', color: 'orange', createdAt: now - 400 * min },
