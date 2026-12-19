@@ -1,6 +1,7 @@
 // The host end of the skein bridge (shared/pageBridge): an HTML preview's page asks with hello, and gets the threads,
 // groups and theme now and again whenever they change; open(id) opens that thread. What a page sees is only what the
 // sidebar shows (titles, states, where threads run), and nothing it sends can change a thread.
+import { openLink, openLinkMenu, webUrl } from './linkmenu';
 import type { BridgeRequest, BridgeState, BridgeThreadState } from '../../../../shared/pageBridge';
 import type { ThreadMeta } from '../../../../shared/types';
 import * as A from '../../state/actions';
@@ -61,6 +62,11 @@ export function serveBridge(fr: () => Frame | undefined, onTitle?: (t: string) =
       if ('title' in r && typeof r.title === 'string') onTitle?.(r.title.slice(0, 200));
       if ('hello' in r) { live = true; push(true); }
       else if ('open' in r && typeof r.open === 'string' && S.threads.some(t => t.id === r.open)) A.openThread(r.open);
+      else if ('link' in r && webUrl(r.link)) openLink(r.link, r.tab ? 'tab' : 'os');
+      else if ('menu' in r && webUrl(r.menu)) {
+        const box = fr()?.el.getBoundingClientRect(), x = (box?.left ?? 0) + (Number(r.x) || 0), y = (box?.top ?? 0) + (Number(r.y) || 0);
+        openLinkMenu(r.menu, new DOMRect(x, y, 0, 0));
+      }
     },
     dispose: () => { off(); mo.disconnect(); if (timer) clearTimeout(timer); },
   };

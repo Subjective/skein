@@ -13,11 +13,13 @@ function fake() {
   let groups: Group[] = [{ id: 'g1', name: 'Skein', color: 'violet', createdAt: 0 }];
   const sent: [string, string][] = [];
   const saved: [string, string, string][] = [];
+  const configured: [string, object][] = [];
   let n = 0;
   const ctx: SkeinCtx = {
     threads: () => [...threads.values()],
     thread: id => threads.get(id),
     update: (id, p) => { const t = { ...threads.get(id)!, ...p }; threads.set(id, t); return t; },
+    configure: async (id, p) => { configured.push([id, p]); const t = { ...threads.get(id)!, ...p }; threads.set(id, t); return t; },
     machines: () => [{ id: 'local', name: 'This PC', link: 'up', has: ['claude', 'codex'] } as Machine],
     groups: {
       list: () => groups, get: id => groups.find(g => g.id === id), find: r => groups.find(g => g.id === r || g.name === r),
@@ -33,7 +35,7 @@ function fake() {
       ? [{ id: 'astra-6.3', label: 'Astra 6.3', efforts: ['low', 'medium', 'high'] }, { id: 'astra-6.3-mini', label: 'Astra 6.3 mini', efforts: [] }]
       : [{ id: 'opus', label: 'Opus 5.5', efforts: ['high'] }] }),
   };
-  return { ctx, threads, sent, saved, host: skeinTools(ctx) };
+  return { ctx, threads, sent, saved, configured, host: skeinTools(ctx) };
 }
 const call = async (f: ReturnType<typeof fake>, caller: string, name: string, args: Record<string, unknown> = {}) => {
   const t = f.host.tools.find(x => x.name === name)!;
@@ -81,6 +83,20 @@ describe('Skein MCP tools', () => {
     f.threads.set('a', { ...f.threads.get('a')!, perm: 'auto' });
     await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex' });
     expect(made.perm).toBe('auto-review');
+  });
+
+  it('message_thread switches the thread\'s model and effort first, and sends nothing when the switch is impossible', async () => {
+    const f = fake();
+    f.threads.set('c', { ...f.threads.get('c')!, harness: 'codex', model: 'astra-6.3-mini' });
+    const out = await call(f, 'a', 'message_thread', { thread: 'c', message: 'think harder', model: 'Astra 6.3', effort: 'High' });
+    expect(f.configured).toEqual([['c', { model: 'astra-6.3', effort: 'high' }]]);
+    expect(out).toMatch(/switched to model Astra 6\.3, effort high/);
+    expect(f.sent.length).toBe(1);
+    await expect(call(f, 'a', 'message_thread', { thread: 'c', message: 'x', model: 'Opus 5.5' })).rejects.toThrow(/No model "Opus 5\.5" for Codex on This PC\. Models there: Astra 6\.3 \(astra-6\.3\)/);
+    await expect(call(f, 'a', 'message_thread', { thread: 'c', message: 'x', effort: 'max' })).rejects.toThrow(/No effort "max" for Astra 6\.3\. Efforts: low, medium, high/);
+    expect(f.sent.length).toBe(1);   // neither was sent
+    await call(f, 'a', 'message_thread', { thread: 'c', message: 'plain' });
+    expect(f.configured.length).toBe(1);
   });
 
   it('makes a group for a caller in none, and moves threads between groups', async () => {

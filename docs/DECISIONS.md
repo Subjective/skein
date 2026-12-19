@@ -202,7 +202,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   instructions. Tools: list_groups, get_group, update_group, list_machines (each machine's harnesses and their models,
   the model picker's lists), list_threads, read_thread (`full`: the whole transcript as JSONL in
   ~/.skein/transcripts on the caller's machine), start_thread (harness, model and machine by id or display name; `mode` defaults to the caller's, the same level on another harness, and is never looser, `models.ts` PERM_RANK),
-  message_thread, rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread (with the threads under it, as the sidebar's Add to group does), get_layout, set_layout (`state/skeinLayout`: a workspace's tree, by name, default the one on screen, with the others' names only; a new name in set_layout makes a workspace, `switch` brings it to the front; the tree as
+  message_thread (optional `model` / `effort` switch the receiving thread first, as its picker does; an impossible one fails and nothing is sent), rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread (with the threads under it, as the sidebar's Add to group does), get_layout, set_layout (`state/skeinLayout`: a workspace's tree, by name, default the one on screen, with the others' names only; a new name in set_layout makes a workspace, `switch` brings it to the front; the tree as
   typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
   message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
   the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
@@ -210,7 +210,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
   work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).
 - **Pages and the skein bridge** (owner, 2026-12-18): an HTML page Skein previews gets a read-only `skein` object
-  (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). No preload:
+  (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). Its links go as a reply's: click = default browser, modifier or middle click = Browser tab beside, right-click = link menu, skein://thread opens the thread. No preload:
   core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
   the page, and the page's hello/open come back as marked console lines (webview) or postMessage (dev iframe). Skein
   has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread

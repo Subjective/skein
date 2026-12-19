@@ -12,6 +12,8 @@ export interface SkeinCtx {
   threads(): ThreadMeta[];
   thread(id: string): ThreadMeta | undefined;
   update(id: string, patch: Partial<ThreadMeta>): ThreadMeta;
+  /** Change a thread's model or effort as its model picker does (the thread notes the change). */
+  configure(id: string, patch: { model?: string; effort?: string }): Promise<unknown>;
   machines(): Machine[];
   groups: {
     list(): Group[];
@@ -76,6 +78,22 @@ function modelOf(models: ModelDef[], ref: string, where: string): ModelDef {
   const near = models.filter(m => norm(m.label).startsWith(n) || norm(m.id).startsWith(n));
   if (near.length === 1) return near[0];
   throw new Error(`No model "${ref}" ${where}. Models there: ${models.map(m => `${m.label} (${m.id})`).join(', ') || 'none listed'}.`);
+}
+
+/** A model and effort asked for by id or display name, as the harness offers them on the machine; throws with the
+ *  choices there are. An effort alone is checked against the model given, else `current` (the thread's own). */
+async function pick(ctx: SkeinCtx, m: Machine, h: Harness, model?: string, effort?: string, current?: string): Promise<{ model?: string; effort?: string; label?: string }> {
+  if (!model && !effort) return {};
+  const o = await ctx.options(m.id, h);
+  const where = `for ${HARNESS_NAMES[h]} on ${m.name}`;
+  const md = model ? modelOf(o.models, model, where) : current ? o.models.find(x => x.id === current) : undefined;
+  let e: string | undefined;
+  if (effort) {
+    const ok = md?.efforts.length ? md.efforts : o.efforts.map(x => x.id);
+    e = ok.find(x => norm(x) === norm(effort));
+    if (!e) throw new Error(`No effort "${effort}" ${md ? 'for ' + md.label : where}. Efforts: ${ok.join(', ') || 'none'}.`);
+  }
+  return { model: model ? md!.id : undefined, effort: e, label: md?.label };
 }
 
 /** One line per thread, the way list_threads and get_group show them. */
@@ -246,19 +264,7 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
         if (m.has.length && !m.has.includes(harness)) throw new Error(`${HARNESS_NAMES[harness]} is not installed on ${m.name}. It has: ${m.has.map(h => HARNESS_NAMES[h]).join(', ')}.`);
         const dir = str(a.cwd) ?? (ws && ws.machine === m.id ? ws.dir : m.id === self.machine ? self.dir : '~');
         const same = harness === self.harness;
-        let model = str(a.model), effort = str(a.effort);
-        if (model || effort) {
-          const o = await ctx.options(m.id, harness);
-          const where = `for ${HARNESS_NAMES[harness]} on ${m.name}`;
-          const md = model ? modelOf(o.models, model, where) : undefined;
-          model = md?.id;
-          if (effort) {
-            const ok = md?.efforts.length ? md.efforts : o.efforts.map(e => e.id);
-            const e = ok.find(x => norm(x) === norm(effort!));
-            if (!e) throw new Error(`No effort "${effort}" ${md ? 'for ' + md.label : where}. Efforts: ${ok.join(', ') || 'none'}.`);
-            effort = e;
-          }
-        }
+        const { model, effort } = await pick(ctx, m, harness, str(a.model), str(a.effort));
         const perm = modeFor(self, harness, str(a.mode));
         const t = await ctx.create({ harness, machine: m.id, dir, model: model ?? (same ? self.model : undefined), effort: effort ?? (same ? self.effort : undefined), perm });
         const title = str(a.title) ?? prompt.split('\n')[0].slice(0, 60);
@@ -270,14 +276,25 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     },
     {
       name: 'message_thread',
-      description: 'Send a message to another thread: it arrives as its next message, from you (queued if it is busy). Use it to hand over work, answer, or report back to the thread that started you.',
-      inputSchema: { type: 'object', properties: { thread: { type: 'string', description: 'Thread id' }, message: { type: 'string' } }, required: ['thread', 'message'] },
+      description: 'Send a message to another thread: it arrives as its next message, from you (queued if it is busy). Use it to hand over work, answer, or report back to the thread that started you. `model` and `effort` switch the thread\'s model or reasoning effort first (as its model picker does), from this message on; one its harness doesn\'t offer there fails the call and nothing is sent (list_machines has the choices).',
+      inputSchema: { type: 'object', properties: {
+        thread: { type: 'string', description: 'Thread id' }, message: { type: 'string' },
+        model: { type: 'string', description: 'Switch it to this model (id or display name) its harness offers on its machine' },
+        effort: { type: 'string', description: 'Switch it to this reasoning effort' },
+      }, required: ['thread', 'message'] },
       run: async (caller, a) => {
         const t = target(a.thread), text = str(a.message);
         if (!text) throw new Error('message_thread needs a message.');
         if (t.id === caller) throw new Error('That is you.');
+        const m = ctx.machines().find(x => x.id === t.machine);
+        const sw = m ? await pick(ctx, m, t.harness, str(a.model), str(a.effort), t.model) : {};
+        if (!m && (str(a.model) || str(a.effort))) throw new Error(`${t.title}'s machine (${t.machine}) is not set up in Skein.`);
+        const patch = { ...(sw.model && sw.model !== t.model ? { model: sw.model } : {}), ...(sw.effort && sw.effort !== t.effort ? { effort: sw.effort } : {}) };
+        if (patch.model || patch.effort) await ctx.configure(t.id, patch);
+        const now = [patch.model && `model ${sw.label ?? patch.model}`, patch.effort && `effort ${patch.effort}`].filter(Boolean).join(', ');
         const how = await ctx.send(t.id, fromText(caller, me(caller).title, text));
-        return how === 'sent' ? `Delivered to ${link(t.id, t.title)}.` : `Delivered to ${link(t.id, t.title)}. It is ${t.status === 'wait' ? 'waiting on an approval' : 'busy'}, so the message is queued there.`;
+        const done = `Delivered to ${link(t.id, t.title)}${now ? `, switched to ${now}` : ''}.`;
+        return how === 'sent' ? done : `${done} It is ${t.status === 'wait' ? 'waiting on an approval' : 'busy'}, so the message is queued there.`;
       },
     },
     {
