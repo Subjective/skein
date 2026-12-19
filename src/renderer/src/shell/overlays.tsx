@@ -565,7 +565,7 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
   const sections: [string, string, Group[]][] = [
     ['General', 'sliders', [{ rows: [
       { label: 'Default view', desc: 'How new threads open', seg: [['chat', 'Chat'], ['term', 'Terminal']], get: () => s.settings.defaultView, set: v => setSetting({ defaultView: v as never }) },
-      { label: 'Sidebar', desc: 'How threads are listed', seg: [['grouped', 'By folder'], ['recent', 'Recent']], get: () => s.settings.sideView, set: v => setSetting({ sideView: v as never }) },
+      { label: 'Sidebar', desc: 'How threads are listed', seg: [['grouped', 'Folder'], ['groups', 'Group'], ['harness', 'Harness'], ['recent', 'Recent']], get: () => s.settings.sideView, set: v => setSetting({ sideView: v as never }) },
       { label: 'Messages during a turn', desc: 'Queue them for when it ends, or steer it now', seg: [['queue', 'Queue'], ['steer', 'Steer']], get: () => s.settings.followUp || 'queue', set: v => setSetting({ followUp: v as never }) },
       { label: 'On launch', desc: 'Reopen your last workspaces or start fresh', seg: [['restore', 'Restore'], ['empty', 'Start empty']], get: () => s.settings.launch || 'restore', set: v => setSetting({ launch: v as never }) },
     ] }]],

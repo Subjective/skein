@@ -5,7 +5,7 @@
 import { assert, keys, settle, test, URL } from './harness.mjs';
 
 const S = (p, f, a) => p.evaluate(f, a);
-const groupsView = async p => { await p.goto(URL + '?groups'); await p.waitForSelector('#side .row'); await settle(p, 300); await p.locator('#side .side-seg [aria-label="Groups"]').click(); await settle(p, 200); };
+const groupsView = async p => { await p.goto(URL + '?groups'); await p.waitForSelector('#side .row'); await settle(p, 300); await p.locator('#side [aria-label="Organize"]').click(); await p.locator('.menu .mi', { hasText: 'By group' }).click(); await p.keyboard.press('Escape'); await settle(p, 200); };
 const row = (p, id) => p.locator(`#side .row[data-thread="${id}"]`);
 
 test('groups view: groups as coloured rows, threads under the thread that started them, then Ungrouped', async p => {

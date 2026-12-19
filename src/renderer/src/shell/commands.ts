@@ -12,7 +12,7 @@ import { pathTo, resize } from '../state/layout';
 import { here, knownDirs, openCmdline, openKeys, openMachines, openPalette, openPaneSearch, openSettings, openWorkspaces } from './overlays';
 import { scrollback } from '../views/terminal/scrollback';
 import { tabHook } from '../views/tools/hooks';
-import { searchSidebar } from './Sidebar';
+import { organize, searchSidebar } from './Sidebar';
 import { openTool, saveFile } from '../views/tools/open';
 import { FILE_ACTIONS, fileAction, openFileMenu } from '../views/tools/fileactions';
 import { liveTab, quoteSelection } from '../views/chat/threads';
@@ -126,6 +126,9 @@ const RUN: Record<string, (args: string[]) => void | boolean> = {
   detailed: () => void setSetting({ density: 'detailed' }),
   recent: () => void setSetting({ sideView: 'recent' }),
   grouped: () => void setSetting({ sideView: 'grouped' }),
+  groups: () => void setSetting({ sideView: 'groups' }),
+  harness: () => void setSetting({ sideView: 'harness' }),
+  organize: () => organize(),
   theme: () => void setSetting({ theme: themeNow() === 'dark' ? 'light' : 'dark' }),
   novim: () => void setSetting({ vim: !S.settings.vim }),
 };

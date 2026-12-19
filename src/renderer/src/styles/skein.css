@@ -1508,9 +1508,6 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 .m-from .lbl { user-select: none; }
 
 /* the sidebar's view switch: Repo, Recent, Groups */
-.side-seg { padding: 2px; }
-.side-seg button { width: 26px; height: 22px; }
-.side-seg svg.i { width: 14px; height: 14px; }
 /* Groups view: a group is a row like a project, its name a tinted pill (Chrome tab group style); its threads nest
    under the thread that started them, guides in its colour. The tail shows the group's state, ⋯ on hover. */
 .row.kid::before { content: ''; position: absolute; left: calc(var(--d) * 18px - 1px); top: 0; bottom: 0; width: 1px; background: var(--line); }

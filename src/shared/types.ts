@@ -201,7 +201,11 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system';
   vim: boolean;
   leader: 'ctrl-space' | 'ctrl-\\';
-  sideView: 'grouped' | 'recent' | 'groups';
+  sideView: 'grouped' | 'recent' | 'groups' | 'harness';
+  /** Order of threads under each sidebar heading. */
+  sideSort?: 'updated' | 'created' | 'name';
+  /** Which threads the sidebar lists. */
+  sideShow?: 'all' | 'needs' | 'running';
   defaultView: ViewKind;
   notify: 'waiting' | 'replies' | 'off';
   vimrc: string;
