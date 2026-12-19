@@ -118,12 +118,14 @@ export const Ticks = memo(function Ticks({ scroller, version }: { scroller: Reac
   useEffect(() => {
     const th = scroller.current; if (!th) return;
     const f = () => {
-      // You read at 40% down the pane. Over the last 60% of a pane of scrolling (or all of it, in a thread that barely
-      // scrolls) that line slides down to the bottom, so at the end of the thread the last message is the one you read
-      // even when it starts below 40%, and the ones in between come on in turn rather than skipped (Josh, 2026-12-18).
-      const max = th.scrollHeight - th.clientHeight, ramp = Math.min(th.clientHeight * 0.6, max);
-      const k = ramp > 0 ? Math.min(1, Math.max(0, max - th.scrollTop) / ramp) : 0;
-      const y = th.scrollTop + th.clientHeight * (1 - 0.6 * k);
+      // You read at 40% down the pane. Near either end of the thread that line slides to the end of the pane: down to
+      // the top over the first 40% of a pane of scrolling, and to the bottom over the last 60%. So at the top the first
+      // message is the one you read, at the bottom the last, even when it starts above or below 40%, and the ones in
+      // between come on in turn rather than skipped. A thread that scrolls less than a pane slides the line from top to
+      // bottom as it scrolls; one that doesn't scroll at all reads its last message (Josh, 2026-12-18).
+      const h = th.clientHeight, max = th.scrollHeight - h, t = Math.max(0, Math.min(max, th.scrollTop));
+      const frac = max <= 0 ? 1 : max <= h ? t / max : t < 0.4 * h ? t / h : t > max - 0.6 * h ? 1 - (max - t) / h : 0.4;
+      const y = th.scrollTop + h * frac;
       let lo = 0; for (let i = 0; i < us.length; i++) if (us[i].offsetTop <= y) lo = i;
       setOn(lo);
       // the thread moved: its tick comes back into view, also when it is the same tick (the rail was wheeled away from it)

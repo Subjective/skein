@@ -1737,6 +1737,34 @@ await test('timeline ticks: a long thread caps the rail to the pane; it scrolls,
 });
 
 // Josh, 2026-12-18: at the very bottom the last tick stayed light when your last message started below 40% of the pane
+// Josh, 2026-12-18: at the very top the first tick stayed light when your second message started above 40% of the pane
+await test('timeline ticks: scrolled to the top of the thread, the first tick is the dark one', async p => {
+  await openChat(p, 'Tidy PowerShell profile');   // a short first turn
+  for (const m of ['Also skip the module autoload', 'And the posh-git prompt', 'Now time it again']) {
+    await composer(p).fill(m); await composer(p).press('Enter');
+    await p.locator('.pane.focus .keep.on .live').waitFor();
+    await p.waitForFunction(() => !document.querySelector('.pane.focus .keep.on .live, .pane.focus .keep.on .shine'));
+  }
+  await settle(p, 300);
+  const th = p.locator('.pane.focus .keep.on .thread');
+  const near = await th.evaluate(el => {
+    el.scrollTop = 0;
+    const us = el.querySelectorAll('[data-user]');
+    return { second: us[1].getBoundingClientRect().top - el.getBoundingClientRect().top, line: el.clientHeight * 0.4, scrolls: el.scrollHeight > el.clientHeight * 1.5 };
+  });
+  assert.ok(near.scrolls && near.second < near.line, `the thread scrolls and the second message starts above the 40% line (${JSON.stringify(near)})`);
+  await p.waitForFunction(() => document.querySelector('.pane.focus .keep.on .ticks button').classList.contains('on'));
+  assert.equal(await p.locator('.pane.focus .keep.on .ticks button.on').count(), 1);
+  // scrolling down from there to the end, the ticks come on in turn, none skipped
+  const seen = await th.evaluate(async el => {
+    const on = () => [...document.querySelectorAll('.pane.focus .keep.on .ticks button')].findIndex(b => b.classList.contains('on'));
+    const out = [];
+    for (let y = 0; y <= el.scrollHeight; y += 6) { el.scrollTop = y; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); if (out.at(-1) !== on()) out.push(on()); }
+    return out;
+  });
+  assert.deepEqual(seen, [0, 1, 2, 3], 'no tick skipped');
+}, { viewport: { width: 1280, height: 620 } });
+
 await test('timeline ticks: scrolled to the end of the thread, the last tick is the dark one', async p => {
   // a pane short enough that the thread scrolls, yet the last message starts below 40% of it at the bottom
   await p.setViewportSize({ width: 1200, height: 780 });
