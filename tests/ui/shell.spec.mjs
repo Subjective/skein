@@ -838,14 +838,14 @@ test('menus: tab picks like enter, space picks and stays open', async p => {
   assert.equal(await p.locator('.menu.mach').count(), 1, 'space keeps it open');
 });
 
-test('sidebar: a click gives it the keys, the view switch names its three views, Archived is always there', async p => {
+test('sidebar: a click gives it the keys, one Organize button, Archived is always there', async p => {
   await p.locator('#side .s-h', { hasText: 'Pinned' }).click();
   assert.equal(await p.evaluate(() => window.__skein.S.sideFocus), true);
   await keys(p, 'j');
   assert.ok(await p.evaluate(() => window.__skein.S.sideCursor));
   await p.locator('.pane').first().click({ position: { x: 300, y: 300 } });
   assert.equal(await p.evaluate(() => window.__skein.S.sideFocus), false);
-  assert.deepEqual(await p.locator('#side .side-seg button').evaluateAll(b => b.map(x => x.getAttribute('aria-label'))), ['Repo: by machine and folder', 'Recent: most recently active', 'Groups']);
+  assert.equal(await p.locator('#side .s-top button[aria-label="Organize"]').count(), 1);
   assert.equal(await p.locator('#side .s-h', { hasText: 'Archived' }).count(), 1);
 });
 

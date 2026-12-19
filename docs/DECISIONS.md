@@ -243,7 +243,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
 - **Words:** "Thread", never "session". A "workspace" is a whole layout per project (tmux's session).
 - **Layout:** no top bar and no global mode. Arbitrary nested splits; every pane is a tab group; any tab can
   float as a popup. A thread tab toggles between chat and terminal view per tab.
-- **Sidebar:** global across workspaces. Two views: pinned + machine > folder, or most recent. Remote
+- **Sidebar:** global across workspaces. One Organize menu (as Codex's filter menu): by machine > folder, by
+  group, by harness, or a recent list; sort by last updated, created or name; show all, needs me or running. Remote
   machines show a green or red dot and nothing else.
 - **Vim first, and the app's own Vim**, not the harness's. Leader is `ctrl-space`. `H` / `L` tabs, `|` and
   `\` split. Everything rebindable goes through the vimrc. Vim can be turned off in Settings.

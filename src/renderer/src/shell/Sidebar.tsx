@@ -1,21 +1,22 @@
 // The sidebar: threads across workspaces, pinned first, then machine > project > thread (or most recent).
 // It is a pane (VIM-MODEL section 4): leader h / alt-h from the leftmost pane focuses it.
 import { subtree } from '../../../shared/skein';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { GROUP_COLORS, type Group as GroupT, type Machine, type ThreadMeta } from '@shared/types';
 import { kb } from '../input/platform';
 import type { Surface } from '../input/dispatcher';
 import { api } from '../api';
 import * as A from '../state/actions';
 import { allTabs, mkTab } from '../state/layout';
-import { S, toast, topLayer, update, useApp, useSel, ws } from '../state/store';
+import { openLayer, S, toast, topLayer, update, useApp, useSel, ws } from '../state/store';
 import { cx, Dot, Icon, IconButton, Spinner } from '../ui/primitives';
+import type { IconName } from '../ui/icons';
 import { animate, MOTION } from '../ui/motion';
 import { run } from './commands';
 import { projectName } from './meta';
 import { moveMenu, startThreadDrag } from './move';
 import { openAddProject, openMachines, openMenu, openSettings } from './overlays';
-import { menuSep, type MenuItem } from '../ui/Menu';
+import { Menu, menuSep, type MenuItem } from '../ui/Menu';
 import { openContextMenu, pointAt, type Act } from '../ui/contextmenu';
 import { revealLabel } from '../views/tools/fileactions';
 import { showAuth } from './AuthDialog';
@@ -44,20 +45,68 @@ function WaitIcon({ id }: { id: string }) {
   return <span className="thread-state" role="img" aria-label={label} title={label}><Icon name="shield" /></span>;
 }
 
+
+/** Threads in the sidebar's chosen order (Sort by). */
+function sorted(ts: ThreadMeta[]): ThreadMeta[] {
+  const by = S.settings.sideSort || 'updated';
+  return [...ts].sort(by === 'name' ? (a, b) => a.title.localeCompare(b.title) : by === 'created' ? (a, b) => b.createdAt - a.createdAt : (a, b) => b.updatedAt - a.updatedAt);
+}
+/** The sidebar's Show filter. */
+function listed(t: ThreadMeta): boolean {
+  const v = S.settings.sideShow || 'all';
+  return v === 'all' || (v === 'running' ? t.status === 'running' : t.status === 'unread' || t.status === 'wait');
+}
+const HARNESSES = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']] as const;
+/** The sidebar's filter menu (Codex style): Organize, Sort by, Show. From its button, f in the sidebar or :organize. */
+export function organize() {
+  const b = document.querySelector<HTMLElement>('#side .s-top button[aria-label="Organize"]');
+  if (b) openOrganize(b.getBoundingClientRect());
+}
+function openOrganize(at: DOMRect) { openLayer(close => <OrganizeMenu at={at} close={close} />); }
+/** Stays open while you pick (one choice from each section), its checks following the settings. */
+function OrganizeMenu({ at, close }: { at: DOMRect; close: () => void }) {
+  const st = useApp().settings;
+  const items = useMemo(() => {
+    const set = async (x: Partial<typeof st>) => { const v = await api.app.setSettings(x); update(y => { y.settings = v; }); };
+    const row = <K extends 'sideView' | 'sideSort' | 'sideShow'>(k: K, v: NonNullable<typeof st[K]>, label: string, icon: IconName, kbd: string, cur: unknown): MenuItem<() => void> =>
+      ({ label, icon: <Icon name={icon} />, kbd, on: cur === v, data: () => void set({ [k]: v }) });
+    const sort = st.sideSort || 'updated', show = st.sideShow || 'all';
+    return [
+      { head: true, label: 'Organize' },
+      row('sideView', 'grouped', 'By folder', 'folder', 'F', st.sideView),
+      row('sideView', 'groups', 'By group', 'layers', 'G', st.sideView),
+      row('sideView', 'harness', 'By harness', 'agent', 'H', st.sideView),
+      row('sideView', 'recent', 'Recent list', 'clock', 'R', st.sideView),
+      menuSep<() => void>(), { head: true, label: 'Sort by' },
+      row('sideSort', 'updated', 'Last updated', 'clock', 'U', sort),
+      row('sideSort', 'created', 'Created', 'plus', 'C', sort),
+      row('sideSort', 'name', 'Name', 'pencil', 'N', sort),
+      menuSep<() => void>(), { head: true, label: 'Show' },
+      row('sideShow', 'all', 'All threads', 'chat', 'A', show),
+      row('sideShow', 'needs', 'Needs me', 'hand', 'M', show),
+      row('sideShow', 'running', 'Running', 'play', 'W', show),
+    ] as MenuItem<() => void>[];
+  }, [st]);
+  return <Menu<() => void> anchor={at} place="bottom-end" width={220} letters keep className="organize" items={items} onPick={it => it.data?.()} onClose={close} />;
+}
+
 /** Items in sidebar order, for j / k: headings ('fold:<key>') and threads (ids). */
 function navOrder(): string[] {
   const out: string[] = ['new'];   // New thread first, so k from the top heading reaches it
   const live = S.threads.filter(t => !t.archived && !t.side);
-  const pinned = pinnedOf(live), rest = live.filter(t => !t.pinned);
+  const pinned = pinnedOf(live).filter(listed), rest = sorted(live.filter(t => !t.pinned && listed(t)));
   if (pinned.length) { out.push('fold:h:pinned'); if (!shut('h:pinned')) out.push(...pinned.map(t => t.id)); }
   if (S.settings.sideView === 'groups') {
     if (S.groups.length) { out.push('fold:h:groups'); if (!shut('h:groups')) for (const g of S.groups) { out.push('fold:g:' + g.id); if (!shut('g:' + g.id)) out.push(...tree(rest.filter(t => t.group === g.id), t => t.id, 1)); } }
     out.push('fold:h:ungrouped'); if (!shut('h:ungrouped')) out.push(...tree(rest.filter(t => !t.group || !S.groups.some(g => g.id === t.group)), t => t.id, 0));
-  } else if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
+  } else if (S.settings.sideView === 'harness') for (const [h] of HARNESSES) {
+    const ts = rest.filter(t => t.harness === h); if (!ts.length) continue;
+    out.push('fold:h:hx:' + h); if (!shut('h:hx:' + h)) out.push(...ts.map(t => t.id));
+  } else if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...rest.map(t => t.id)); }
   else for (const m of S.machines) {
     const ts = rest.filter(t => t.machine === m.id); if (!hasProjects(m.id, ts) && !m.ssh) continue;   // as drawn
     out.push('fold:h:' + m.id); if (shut('h:' + m.id)) continue;
-    for (const d of dirsOf(m.id, ts)) { const k = m.id + ':' + d; out.push('fold:' + k); if (!shut(k)) out.push(...ts.filter(t => t.dir === d).sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id)); }
+    for (const d of dirsOf(m.id, ts)) { const k = m.id + ':' + d; out.push('fold:' + k); if (!shut(k)) out.push(...ts.filter(t => t.dir === d).map(t => t.id)); }
   }
   out.push('fold:h:archived'); if (!shut('h:archived')) out.push(...archivedThreads(S.threads).map(t => t.id));
   return out;
@@ -347,7 +396,7 @@ const sideSurface: Surface = {
       case 'home': go(0); return true;
       case 'h': case 'left':
         if (isFold && !shut(key!)) { fold(key!); return true; }
-        if (t) { const parent = t.archived ? 'fold:h:archived' : t.pinned ? 'fold:h:pinned' : S.settings.sideView === 'recent' ? 'fold:h:recent' : S.settings.sideView === 'groups' ? (t.spawnedBy && S.threads.some(x => x.id === t.spawnedBy && x.group === t.group && !x.archived) ? t.spawnedBy : t.group && S.groups.some(g => g.id === t.group) ? 'fold:g:' + t.group : 'fold:h:ungrouped') : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); reveal(parent); }
+        if (t) { const parent = t.archived ? 'fold:h:archived' : t.pinned ? 'fold:h:pinned' : S.settings.sideView === 'recent' ? 'fold:h:recent' : S.settings.sideView === 'harness' ? 'fold:h:hx:' + t.harness : S.settings.sideView === 'groups' ? (t.spawnedBy && S.threads.some(x => x.id === t.spawnedBy && x.group === t.group && !x.archived) ? t.spawnedBy : t.group && S.groups.some(g => g.id === t.group) ? 'fold:g:' + t.group : 'fold:h:ungrouped') : `fold:${t.machine}:${t.dir}`; update(s => { s.sideCursor = parent; }); reveal(parent); }
         return true;
       case 'l': case 'right':
         if (isFold && shut(key!)) { fold(key!); return true; }
@@ -360,6 +409,7 @@ const sideSurface: Surface = {
         return true;
       case '/': searchSidebar(); return true;
       case 'x': if (t) { go(i + 1); archive(t); } return true;
+      case 'f': organize(); return true;
       case 'J': case 'K': if (cur) { shiftItem(cur, k === 'J' ? 1 : -1); reveal(cur); } return true;
       case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:') && !key!.startsWith('g:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
       case 'r':
@@ -698,22 +748,23 @@ export function Sidebar() {
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(i); }, []);
   useEffect(() => restoreEdge(SIDEBAR_EDGE), []);
   const live = s.threads.filter(t => !t.archived && !t.side);
-  const pinned = pinnedOf(live), rest = live.filter(t => !t.pinned), archived = archivedThreads(s.threads);
+  const pinned = pinnedOf(live).filter(listed), rest = sorted(live.filter(t => !t.pinned && listed(t))), archived = archivedThreads(s.threads);
   return (
     <aside id="side" className={cx(s.sideFocus && 'focus')} onMouseDown={e => { if (!(e.target as HTMLElement).closest('input, .s-top, .s-nav, .s-foot, .rsz')) takeKeys(); }}>
       <div className="s-top">
         <IconButton icon="sidebar" label="Hide sidebar" keys="ldr b" onClick={() => run('sidebar')} />
         <IconButton icon="search" label="Search" keys="mod-k" onClick={() => run('palette')} />
         <span className="sp" />
-        <span className="seg side-seg">{([['grouped', 'tree', 'Repo: by machine and folder'], ['recent', 'clock', 'Recent: most recently active'], ['groups', 'layers', 'Groups']] as const).map(([v, ic, l]) =>
-          <IconButton key={v} icon={ic} label={l} small on={s.settings.sideView === v} onClick={async () => { const x = await api.app.setSettings({ sideView: v }); update(y => { y.settings = x; }); }} />)}</span>
+        <IconButton icon="filter" label="Organize" keys="f" onClick={e => openOrganize((e.currentTarget as HTMLElement).getBoundingClientRect())} />
       </div>
       <div className="s-nav"><button className={cx('nav', s.sideFocus && s.sideCursor === 'new' && 'cur')} onClick={() => run('tabnew')}><Icon name="compose" /><span>New thread</span></button></div>
       <div className="s-list">
         {pinned.length > 0 && <><Head k="h:pinned" label="Pinned" /><Group k="h:pinned">{pinned.map(t => <Row key={t.id} now={now} t={t} />)}</Group></>}
         {s.settings.sideView === 'groups' ? <GroupsView now={now} rest={rest} />
+          : s.settings.sideView === 'harness'
+          ? HARNESSES.map(([h, label]) => { const ts = rest.filter(t => t.harness === h); return ts.length ? <div key={h}><Head k={'h:hx:' + h} label={label} /><Group k={'h:hx:' + h}>{ts.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></div> : null; })
           : s.settings.sideView === 'recent'
-          ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{[...rest].sort((a, b) => b.updatedAt - a.updatedAt).map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></>
+          ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{rest.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></>
           : s.machines.map(m => {
             const ts = rest.filter(t => t.machine === m.id);
             if (!hasProjects(m.id, ts) && !m.ssh) return null;
@@ -735,7 +786,7 @@ export function Sidebar() {
                             <IconButton icon="compose" label={`New thread in ${d}`} small className="add" onClick={e => { e.stopPropagation(); newIn(m.id, d); }} />
                           </span>
                         </div>
-                        <div className="project-threads" inert={!!shut}><div>{ts.filter(t => t.dir === d).sort((a, b) => b.updatedAt - a.updatedAt).map(t => <Row key={t.id} now={now} t={t} d={1} />)}</div></div>
+                        <div className="project-threads" inert={!!shut}><div>{ts.filter(t => t.dir === d).map(t => <Row key={t.id} now={now} t={t} d={1} />)}</div></div>
                       </div>
                     );
                   })}
