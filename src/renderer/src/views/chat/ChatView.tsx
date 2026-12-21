@@ -7,10 +7,10 @@ import { flushSync } from 'react-dom';
 import type { Density, QuestionAnswer, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
-import { registerTab, tabSurface } from '../../input/surfaces';
+import { modeChanged, registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
-import { machine, S, Shown, thread, toast, until, update, useApp, ws } from '../../state/store';
+import { machine, S, Shown, thread, toast, until, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames, subName } from '../../shell/meta';
@@ -233,7 +233,7 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
   };
   // The idle keyboard surface closes over the reader. Replace its previous registration and release it on close.
   const unidle = useRef<(() => void) | null>(null);
-  const idle = () => { unidle.current?.(); unidle.current = registerTab(t.id, idleSurface); update(s => { s.tick++; }); };
+  const idle = () => { unidle.current?.(); unidle.current = registerTab(t.id, idleSurface); modeChanged(); };
   useEffect(() => {
     if (!scroller.current?.parentElement?.contains(document.activeElement)) idle();
     return () => unidle.current?.();
@@ -472,7 +472,7 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
       if (detail >= 3) { a = raw.lastIndexOf('\n', at - 1) + 1; z = raw.indexOf('\n', at); if (z < 0) z = raw.length; z = Math.max(a, z - 1); }
       else { const w = /[\p{L}\p{N}_]/u; if (w.test(raw[at] || '')) { while (a > 0 && w.test(raw[a - 1])) a--; while (z < raw.length - 1 && w.test(raw[z + 1])) z++; } }
       f.focus(false); f.at(z, { anchor: a, mode: 'INSERT' });   // a mouse selection: typing replaces it (VIM-MODEL rule 10)
-      update(s => { s.tick++; });
+      modeChanged();
     };
     document.addEventListener('mousedown', onDown, true);
     return () => document.removeEventListener('mousedown', onDown, true);

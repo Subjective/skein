@@ -11,10 +11,10 @@ import { vim, Vim } from '@replit/codemirror-vim';
 import type { Mode, Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
 import { forPut, getReg } from '../../input/register';
-import { registerTab } from '../../input/surfaces';
+import { modeChanged, registerTab } from '../../input/surfaces';
 import { run } from '../../shell/commands';
 import { keymap } from '../../shell/overlays';
-import { S, toast, update } from '../../state/store';
+import { S, toast } from '../../state/store';
 import type { Tab } from '../../state/layout';
 import { chipRanges, fieldText } from './fieldText';
 import { KEEPS } from '../VimField';
@@ -248,7 +248,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
   const sref = useRef(surface); sref.current = surface;
   const proxy = useRef<Surface>({ kind: 'field', local: () => !!props.current.local?.(), mode: () => sref.current.mode(), key: (k, e) => sref.current.key(k, e), imap: f => sref.current.imap!(f) }).current;
   const unreg = useRef<(() => void) | null>(null);
-  const own = () => { unreg.current?.(); unreg.current = registerTab(props.current.tab.id, proxy); update(x => { x.tick++; }); };
+  const own = () => { unreg.current?.(); unreg.current = registerTab(props.current.tab.id, proxy); modeChanged(); };
   useEffect(() => () => unreg.current?.(), []);
 
   // ---------- the view ----------
@@ -289,7 +289,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
     view.current = v;
     const c = cmOf(v);
     // Vim says so in the middle of an update: the chips redraw after it
-    c?.on('vim-mode-change', () => { update(x => { x.tick++; }); queueMicrotask(() => { if (view.current === v) v.dispatch({ annotations: modeAnn.of(true) }); }); });
+    c?.on('vim-mode-change', () => { modeChanged(); queueMicrotask(() => { if (view.current === v) v.dispatch({ annotations: modeAnn.of(true) }); }); });
     // the mode it was left in comes back (a selection as NORMAL); a new field starts in startMode
     const start = same && k ? (k.mode === 'INSERT' ? 'INSERT' : 'NORMAL') : (props.current.startMode ?? 'INSERT');
     if (c && S.settings.vim && start === 'INSERT') feed(c, 'i');

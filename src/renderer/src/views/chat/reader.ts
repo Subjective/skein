@@ -14,8 +14,8 @@
 import type { Mode, Surface } from '../../input/dispatcher';
 import { Count, findAll } from '../../input/readerkeys';
 import { yank } from '../../input/register';
-import { registerTab } from '../../input/surfaces';
-import { S, update } from '../../state/store';
+import { modeChanged, registerTab } from '../../input/surfaces';
+import { S } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { rawAt, rawLines } from './markdown';
 import { menuKey, menuOn } from '../../ui/contextmenu';
@@ -256,7 +256,7 @@ export class Reader {
   private own() {
     document.addEventListener('mousedown', this.offDown, true);
     document.addEventListener('wheel', this.onWheel, { capture: true, passive: true });
-    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); this.pilled = this.mode; update(s => { s.tick++; });
+    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); this.pilled = this.mode; modeChanged();
   }
   /** Text under the cursor that changes in place (a running turn's timer ticking) collapses the drawn range to
    *  nothing, so the cursor vanished: draw it again on the new text, where it was, without scrolling. */
@@ -357,7 +357,7 @@ export class Reader {
     this.row = null; this.on = false; this.mode = 'n';
     this.unreg?.(); this.unreg = null; this.pilled = null;
     this.host.selection?.(null);
-    update(s => { s.tick++; });
+    modeChanged();
   }
   // ---------- the ghost ----------
   /** A hollow cursor where the reader's cursor was left, as the composer keeps one while the reader reads: it shows
@@ -471,7 +471,7 @@ export class Reader {
   }
   /** The status bar's mode pill redraws when the mode changes, not on every move (a redraw is the whole window). */
   private pilled: string | null = null;
-  private pill() { if (this.pilled !== this.mode) { this.pilled = this.mode; update(x => { x.tick++; }); } }
+  private pill() { if (this.pilled !== this.mode) { this.pilled = this.mode; modeChanged(); } }
   draw() {
     const s = getSelection()!, { a, f, mode, root } = this; if (!f || !a || !root) return;
     const end = (p: Pt) => Math.min(p.o + 1, p.n.data.length);
