@@ -691,7 +691,7 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
             : <Transcript events={drawn} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} fork={forkLine} />}
         </div>
       </div>
-      {t.kind !== 'sub' && <Ticks scroller={scroller} version={drawn.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={tc.edit ? drawn.length + ':' + tc.edit.event : drawn.length} />}
       <div className="compw"><div className="col">
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />

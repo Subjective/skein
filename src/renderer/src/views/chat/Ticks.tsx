@@ -39,35 +39,39 @@ const said = (u: Element) => {
 export const Ticks = memo(function Ticks({ scroller, version }: { scroller: React.RefObject<HTMLDivElement | null>; version: unknown }) {
   const [us, setUs] = useState<HTMLElement[]>([]);
   const [on, setOn] = useState(0);
-  const [hover, setHover] = useState(-1);
   /** Where the pointer is along the ticks, in ticks (fractional, so the falloff glides between them); -1 = away. */
-  const [at, setAt] = useState(-1);
+  const [at, setAt] = useState(-1), hover = Math.round(at);
   const posOf = (y: number) => {
-    const bs = box.current?.querySelectorAll(':scope > button'); if (!bs?.length) return -1;
-    const first = (bs[0] as HTMLElement).getBoundingClientRect(), pitch = first.height || 9;
-    return Math.max(0, Math.min(bs.length - 1, (y - first.top - pitch / 2) / pitch));
+    const first = box.current?.firstElementChild?.getBoundingClientRect(); if (!first) return -1;
+    const pitch = first.height || 9;
+    return Math.max(0, Math.min(us.length - 1, (y - first.top - pitch / 2) / pitch));
   };
-  const track = (e: React.MouseEvent) => { if (scrub.current) return; const f = posOf(e.clientY); setAt(f); setHover(Math.round(f)); };
+  const track = (e: React.MouseEvent) => { if (!scrub.current) setAt(posOf(e.clientY)); };
   const go = (i: number, smooth: boolean) => { const u = us[i]; if (u) scroller.current?.scrollTo({ top: u.offsetTop - 24, behavior: smooth && !reduced() ? 'smooth' : 'auto' }); };
   // press and drag along the ticks to scrub: the thread follows the message under the pointer; release stays there
-  const scrub = useRef(false);
+  const scrub = useRef<(() => void) | null>(null);
+  useEffect(() => () => scrub.current?.(), []);
   const press = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    scrub.current = true; document.body.classList.add('scrubbing');
+    scrub.current?.(); document.body.classList.add('scrubbing');
     let last = -1;
     const mv = (ev: MouseEvent) => {
       const f = posOf(ev.clientY), i = Math.round(f);
-      setAt(f); setHover(i);
+      setAt(f);
       if (i !== last) { last = i; go(i, false); show(i); }
     };
-    const up = (ev: MouseEvent) => {
-      scrub.current = false; document.body.classList.remove('scrubbing');
-      removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
+    const up = (ev?: MouseEvent) => {
+      scrub.current?.();
       const r = box.current?.getBoundingClientRect();
-      if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { setAt(-1); setHover(-1); }
+      if (!ev || !r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) setAt(-1);
     };
-    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    const cancel = () => up();
+    scrub.current = () => {
+      scrub.current = null; document.body.classList.remove('scrubbing');
+      removeEventListener('mousemove', mv); removeEventListener('mouseup', up); removeEventListener('blur', cancel);
+    };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up); addEventListener('blur', cancel);
     mv(e.nativeEvent);
   };
   const box = useRef<HTMLDivElement>(null);
@@ -93,18 +97,18 @@ export const Ticks = memo(function Ticks({ scroller, version }: { scroller: Reac
     const ro = new ResizeObserver(fit); ro.observe(th);
     return () => ro.disconnect();
   }, [scroller]);
-  useEffect(() => { if (away) { setAt(-1); setHover(-1); } }, [away]);
+  useEffect(() => { if (away) setAt(-1); }, [away]);
   /** Which ends of the rail have ticks scrolled past them (they fade). */
   const [ends, setEnds] = useState({ up: false, down: false });
   const edges = () => { const el = box.current; if (!el) return; const up = el.scrollTop > 1, down = el.scrollTop + el.clientHeight < el.scrollHeight - 1; setEnds(e => (e.up === up && e.down === down ? e : { up, down })); };
   /** Scroll the rail just enough to show tick i, with a tick of room past it. */
   const show = (i: number) => {
     const el = box.current, t = el?.children[i] as HTMLElement | undefined; if (!el || !t) return;
-    const pad = t.offsetHeight * 2;
+    const top = t.offsetTop, height = t.offsetHeight, pad = height * 2, start = el.scrollTop;
     // a scroll of whole device pixels, so the bars stay on whole pixels too (at 125%, a multiple of 4px)
     const step = [1, 2, 3, 4, 5].find(k => Math.abs(k * dpr - Math.round(k * dpr)) < 0.01) ?? 1, put = (v: number) => { el.scrollTop = Math.round(v / step) * step; };
-    if (t.offsetTop - pad < el.scrollTop) put(t.offsetTop - pad);
-    else if (t.offsetTop + t.offsetHeight + pad > el.scrollTop + el.clientHeight) put(t.offsetTop + t.offsetHeight + pad - el.clientHeight);
+    if (top - pad < start) put(top - pad);
+    else if (top + height + pad > start + el.clientHeight) put(top + height + pad - el.clientHeight);
   };
   useLayoutEffect(() => { if (!scrub.current) show(on); edges(); }, [on, us]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -114,7 +118,10 @@ export const Ticks = memo(function Ticks({ scroller, version }: { scroller: Reac
   }, [us.length >= 2]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { setUs([...(scroller.current?.querySelectorAll<HTMLElement>('[data-user]') ?? [])]); }, [version, scroller]);
   // read once per message list, not on every render: innerText lays the page out, and the rail redraws as you scroll
-  const tips = useMemo(() => us.map(u => ({ changed: edited(u), label: clip(u.innerText.trim(), 60) + (edited(u) ? ' (changed files)' : '') })), [us]);
+  const tips = useMemo(() => us.map(u => {
+    const changed = edited(u);
+    return { changed, label: clip(u.innerText.trim(), 60) + (changed ? ' (changed files)' : '') };
+  }), [us]);
   useEffect(() => {
     const th = scroller.current; if (!th) return;
     const f = () => {
@@ -126,7 +133,12 @@ export const Ticks = memo(function Ticks({ scroller, version }: { scroller: Reac
       const h = th.clientHeight, max = th.scrollHeight - h, t = Math.max(0, Math.min(max, th.scrollTop));
       const frac = max <= 0 ? 1 : max <= h ? t / max : t < 0.4 * h ? t / h : t > max - 0.6 * h ? 1 - (max - t) / h : 0.4;
       const y = th.scrollTop + h * frac;
-      let lo = 0; for (let i = 0; i < us.length; i++) if (us[i].offsetTop <= y) lo = i;
+      // Messages are ordered in one column. Read live offsets (replies can grow) only along the search path.
+      let lo = 0, hi = us.length;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (us[mid].offsetTop <= y) lo = mid; else hi = mid;
+      }
       setOn(lo);
       // the thread moved: its tick comes back into view, also when it is the same tick (the rail was wheeled away from it)
       if (!scrub.current) show(lo);
@@ -134,27 +146,41 @@ export const Ticks = memo(function Ticks({ scroller, version }: { scroller: Reac
     f(); th.addEventListener('scroll', f, { passive: true });
     return () => th.removeEventListener('scroll', f);
   }, [us, scroller]);
+  const marks = useMemo(() => <>
+    {tips.map(({ label, changed }, i) => <button key={i} type="button" tabIndex={-1} className={cx(i === on && 'on', changed && 'changed')} aria-label={label} />)}
+    <svg className="tk-bars" aria-hidden="true" width="30" height={tips.length * pitch}>
+      {tips.map((_, i) => <rect key={i} className={cx(i === on && 'on')} y={i * pitch + (pitch - bar) / 2} height={bar} />)}
+    </svg>
+  </>, [tips, on, pitch, bar]);
+  // Only the pointer and its neighbours change on a move. Beyond six ticks both weights round to zero.
+  useLayoutEffect(() => {
+    const rail = box.current, bars = rail?.lastElementChild;
+    if (!rail || !bars || at < 0) return;
+    const lit: CSSStyleDeclaration[] = [];
+    for (let i = Math.max(0, Math.ceil(at - 6)); i < us.length && i <= at + 6; i++) {
+      const d = i - at, w = Math.exp(-(d * d) / 3.5);
+      for (const el of [rail.children[i], bars.children[i]]) {
+        const style = (el as HTMLElement | SVGElement).style;
+        style.setProperty('--w', w.toFixed(3)); style.setProperty('--c', (w ** 3).toFixed(3));
+        lit.push(style);
+      }
+    }
+    return () => { for (const s of lit) { s.removeProperty('--w'); s.removeProperty('--c'); } };
+  }, [at, us]);
   if (us.length < 2) return null;
   // the preview beside the tick under the pointer, wherever the rail is scrolled
   const popTop = (t?: HTMLElement) => { const host = box.current?.offsetParent; if (!t || !host) return 0; return t.getBoundingClientRect().top - host.getBoundingClientRect().top - 12; };
+  const reply = !away && us[hover] ? said(us[hover]) : null;
   const b = hover >= 0 ? box.current?.children[hover] as HTMLElement | undefined : undefined;
   return (
     <>
-      <div style={grid} className={cx('ticks', away && 'away', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) { setAt(-1); setHover(-1); } }}>{us.map((_, i) => {
-        // --w lengthens, --c darkens; the shade falls off faster than the length, so only the tick under the pointer
-        // is near --fg and each neighbour is lighter than the one before (Josh, 2026-11-22)
-        const d = i - at, w = at < 0 ? 0 : Math.exp(-(d * d) / 3.5);
-        return <button key={i} type="button" tabIndex={-1} className={cx(i === on && 'on', tips[i].changed && 'changed')} aria-label={tips[i].label} style={{ '--w': w.toFixed(3), '--c': (w ** 3).toFixed(3) } as React.CSSProperties} />;
-      })}
-        <svg className="tk-bars" aria-hidden="true" width="30" height={us.length * pitch}>{us.map((_, i) => {
-          const d = i - at, w = at < 0 ? 0 : Math.exp(-(d * d) / 3.5);
-          return <rect key={i} className={cx(i === on && 'on')} y={i * pitch + (pitch - bar) / 2} height={bar} style={{ '--w': w.toFixed(3), '--c': (w ** 3).toFixed(3) } as React.CSSProperties} />;
-        })}</svg>
+      <div style={grid} className={cx('ticks', away && 'away', ends.up && 'fade-up', ends.down && 'fade-down')} ref={box} aria-label="Your messages" onScroll={edges} onMouseMove={track} onMouseDown={press} onMouseLeave={() => { if (!scrub.current) setAt(-1); }}>
+        {marks}
       </div>
       {!away && hover >= 0 && us[hover] && (
         <div className="tick-pop on" role="tooltip" style={{ top: Math.max(8, popTop(b)) }}>
           <b>{clip(us[hover].innerText.replace(/\s+/g, ' ').trim(), 150)}</b>
-          {said(us[hover]) && <span>{clip(said(us[hover]), 160)}</span>}
+          {reply && <span>{clip(reply, 160)}</span>}
         </div>
       )}
     </>

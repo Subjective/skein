@@ -1873,7 +1873,17 @@ await test('timeline ticks: a long thread caps the rail to the pane; it scrolls,
     const r = el.getBoundingClientRect(), pane = el.closest('.pane').getBoundingClientRect(), on = el.querySelector('button.on').getBoundingClientRect();
     return { top: r.top - pane.top, bottom: pane.bottom - r.bottom, sh: el.scrollHeight, ch: el.clientHeight, st: el.scrollTop, cls: el.className, onIn: on.top >= r.top && on.bottom <= r.bottom };
   });
-  await settle(p, 300);
+  await allTicks(p);
+  const reads = await p.locator('.pane.focus .keep.on .thread').evaluate(el => {
+    let count = 0;
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop').get;
+    const messages = el.querySelectorAll('[data-user]');
+    for (const m of messages) Object.defineProperty(m, 'offsetTop', { configurable: true, get() { count++; return offset.call(this); } });
+    el.dispatchEvent(new Event('scroll'));
+    for (const m of messages) delete m.offsetTop;
+    return count;
+  });
+  assert.ok(reads <= 8, `finding a message among 70 took ${reads} offset reads`);
   let s = await m();
   assert.ok(s.sh > s.ch, 'the rail scrolls');
   assert.ok(s.top > 30 && s.bottom > 30, `the rail stays inside the pane (${s.top}, ${s.bottom})`);
