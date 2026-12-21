@@ -14,8 +14,8 @@
 import type { Mode, Surface } from '../../input/dispatcher';
 import { Count, findAll } from '../../input/readerkeys';
 import { yank } from '../../input/register';
-import { registerTab } from '../../input/surfaces';
-import { S, update } from '../../state/store';
+import { modeChanged, registerTab } from '../../input/surfaces';
+import { S } from '../../state/store';
 import { ReaderSearch } from '../../ui/search';
 import { rawAt, rawLines } from './markdown';
 import { menuKey, menuOn } from '../../ui/contextmenu';
@@ -56,12 +56,31 @@ const MARGIN = 24;
 const FOLD = 32;
 /** What bounds a selection: one message, a whole reply (everything up to the next message of yours) or one of
  * your bubbles. Code blocks, paragraphs and tool rows inside a reply are not bounds of their own. */
-export const SEL_BLOCK = '[data-read] > *';
+const SEL_BLOCK = '[data-read] > *';
 /** Text a selection may cover: not a reply's action row (copy, fork, side chat and its age), nor its "Worked for"
  *  header. */
-export const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .mmd:not(.src), .m-more, .ec-view, .ec-more');
+const selectable = (n: Node) => !n.parentElement?.closest('.m-acts, .turn > summary, .m-pic, .mmd:not(.src), .m-more, .ec-view, .ec-more');
 /** A reply's work (under "Worked for") and its answer are selected apart: a selection stays on the side it began. */
 const part = (n: Node) => n.parentElement?.closest('.turn') ?? null;
+
+/** Find just the first or last matching text. A single reply can hold thousands of highlighted code tokens. */
+function textEdge(el: Node, last: boolean, accept: (n: Text) => boolean): Text | null {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  if (last) { let n: Node = el; while (n.lastChild) n = n.lastChild; w.currentNode = n; }
+  for (let n: Node | null = last ? w.currentNode : w.nextNode(); n; n = last ? w.previousNode() : w.nextNode())
+    if (n.nodeType === 3 && (n as Text).data.trim() && accept(n as Text)) return n as Text;
+  return null;
+}
+
+/** A mouse drag stays inside the message where it began, as VISUAL does. */
+export function boundDrag(root: Element) {
+  const s = getSelection(); if (!s || s.isCollapsed || !s.anchorNode || !root.contains(s.anchorNode)) return;
+  const an = s.anchorNode.nodeType === 1 ? s.anchorNode as Element : s.anchorNode.parentElement, block = an?.closest(SEL_BLOCK);
+  if (!block || !s.focusNode || block.contains(s.focusNode)) return;
+  const forward = !!(s.anchorNode.compareDocumentPosition(s.focusNode) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const end = textEdge(block, forward, selectable);
+  if (end) s.extend(end, forward ? end.length : 0);
+}
 
 export class Reader {
   on = false;
@@ -82,7 +101,6 @@ export class Reader {
   private z = false;
   private br: string | null = null;
   private unreg: (() => void) | null = null;
-  private offDown: ((e: MouseEvent) => void) | null = null;
   private count = new Count();
   private nodes: Text[] = [];
   readonly search = new ReaderSearch(() => ({
@@ -121,16 +139,19 @@ export class Reader {
    *  every line of a long transcript. */
   private near(band: { lo: number; hi: number }): Text[] {
     const h = band.hi - band.lo, out: Text[] = [];
-    for (const el of this.root!.children) { const r = el.getBoundingClientRect(); if (r.bottom >= band.lo - h && r.top <= band.hi + h) out.push(...this.texts(el)); }
+    for (const el of this.root!.children) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom >= band.lo - h && r.top <= band.hi + h) for (const n of this.texts(el)) out.push(n);
+    }
     return out;
   }
   /** The first (or last) of `texts(el)`, without walking all of them: a long transcript has thousands. */
   private edgeText(el: Node, last: boolean): Text | null {
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    if (last) { let n: Node = el; while (n.lastChild) n = n.lastChild; w.currentNode = n; }
-    for (let n: Node | null = last ? w.currentNode : w.nextNode(); n; n = last ? w.previousNode() : w.nextNode())
-      if (n.nodeType === 3 && (n as Text).data.trim() && this.inside(n) && !folded(n)) return n as Text;
-    return null;
+    return textEdge(el, last, n => this.inside(n) && !folded(n));
+  }
+  /** Last text outside a shut fold, falling back to the first text if all are folded. */
+  private lastShown(root: Element) {
+    return this.edgeText(root, true) ?? textEdge(root, false, n => this.inside(n));
   }
   texts(el: Node): Text[] {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), out: Text[] = [];
@@ -142,15 +163,15 @@ export class Reader {
     if (node.nodeType === 3) { const t = node as Text; return { n: t, o: solid(t, Math.max(0, Math.min(off, t.data.length - 1))) }; }
     const kid = node.childNodes[off] || node.childNodes[node.childNodes.length - 1] || node;
     if (kid.nodeType === 3 && (kid as Text).data.trim()) return { n: kid as Text, o: 0 };
-    const ns = this.texts(kid); return ns[0] ? { n: ns[0], o: 0 } : null;
+    const n = textEdge(kid, false, n => this.inside(n)); return n ? { n, o: 0 } : null;
   }
-  private firstText(el: Element): Pt | null { const n = this.texts(el)[0]; return n ? { n, o: n.data.length - n.data.trimStart().length } : null; }
+  private firstText(el: Element): Pt | null { const n = textEdge(el, false, n => this.inside(n)); return n ? { n, o: n.data.length - n.data.trimStart().length } : null; }
   private blockOf(p: Pt) { return p.n.parentElement?.closest(SEL_BLOCK) ?? null; }
   private ok(p: Pt) { return this.mode === 'n' || ((!this.bound || this.bound.contains(p.n)) && selectable(p.n) && (!this.a || part(p.n) === part(this.a.n))); }
   /** The first or last character a selection can reach in a message (on the anchor's side of "Worked for"). */
   private edge(el: Element, last: boolean, from: Pt | null = this.a): Pt | null {
     const side = from && el.contains(from.n) ? part(from.n) : undefined;
-    const ns = this.texts(el).filter(n => selectable(n) && !folded(n) && (side === undefined || part(n) === side)), n = last ? ns[ns.length - 1] : ns[0]; if (!n) return null;
+    const n = textEdge(el, last, n => this.inside(n) && selectable(n) && !folded(n) && (side === undefined || part(n) === side)); if (!n) return null;
     return last ? { n, o: Math.max(0, n.data.trimEnd().length - 1) } : { n, o: n.data.length - n.data.trimStart().length };
   }
 
@@ -160,8 +181,7 @@ export class Reader {
    *  the field below). 'back': where the cursor was left, scrolled to (leader [). */
   enter(root: HTMLElement, where: 'end' | 'block' | 'view' | 'back' = 'end'): boolean {
     this.root = root;
-    const ns = this.texts(root);
-    if (!ns.length) return false;
+    const n = this.lastShown(root); if (!n) return false;
     const m = this.mem ?? (where === 'back' ? this.kept : null);
     const mem = m && m.n.isConnected && root.contains(m.n) && this.inside(m.n) && !folded(m.n) ? m : null;
     if (where === 'back' && mem) { this.begin(root, 'n', mem); return true; }
@@ -169,12 +189,11 @@ export class Reader {
       const rest = (p: Pt) => { this.still = true; this.begin(root, 'n', p); this.still = false; return true; };
       const band = this.band(), seen = (r: DOMRect) => r.height > 0 && (!band || (r.top >= band.lo && r.bottom <= band.hi));
       if (mem) { const r = document.createRange(); r.setStart(mem.n, mem.o); r.setEnd(mem.n, Math.min(mem.o + 1, mem.n.data.length)); if (seen(r.getBoundingClientRect())) return rest(mem); }
-      const p = band && this.lastSeen(ns, band, seen);
+      const p = band && this.lastSeen(this.near(band), band, seen);
       if (p) return rest(p);
     }
     // the last line that shows: a running command's timer, or anything else in a shut fold, is drawn nowhere, so
     // the cursor would vanish there and j / k could find no line from it; the fold's own row stands for it
-    const n = lastShown(ns);
     this.begin(root, 'n', { n, o: Math.max(0, n.data.trimEnd().length - 1) });
     if (where === 'end' && !this.row) this.key('0');
     if (where === 'block') this.key('block-start');
@@ -227,24 +246,26 @@ export class Reader {
     this.draw();
     this.watch(root);
   }
+  // Any press outside the quote bar ends reading. A click on the text starts it again on mouseup.
+  private offDown = (e: MouseEvent) => {
+    const el = e.target as Element | null; if (el?.closest?.('.seltb')) return;
+    this.quiet = !!el && !!this.root?.parentElement?.contains(el);   // a press in the transcript moves the cursor there: no ghost meanwhile
+    try { this.clear(); } finally { this.quiet = false; }
+  };
+  private onWheel = () => { this.keep = 0; };   // you scrolled: the view is yours
   private own() {
-    if (!this.offDown) {   // any mousedown outside the quote bar ends reading (the mockup's Reader.off); a click on the text starts it again on mouseup
-      this.offDown = (e: MouseEvent) => {
-        const el = e.target as Element | null; if (!this.on || el?.closest?.('.seltb')) return;
-        this.quiet = !!el && !!this.root?.parentElement?.contains(el);   // a press in the transcript moves the cursor there: no ghost meanwhile
-        try { this.clear(); } finally { this.quiet = false; }
-      };
-      document.addEventListener('mousedown', this.offDown, true);
-      document.addEventListener('wheel', () => { this.keep = 0; }, { capture: true, passive: true });   // you scrolled: the view is yours
-    }
-    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); this.pilled = this.mode; update(s => { s.tick++; }); }
-  /** Stop drawing; the composer or something else takes the keys. */
+    document.addEventListener('mousedown', this.offDown, true);
+    document.addEventListener('wheel', this.onWheel, { capture: true, passive: true });
+    this.unreg?.(); this.unreg = registerTab(this.host.tabId, this.surface); this.pilled = this.mode; modeChanged();
+  }
   /** Text under the cursor that changes in place (a running turn's timer ticking) collapses the drawn range to
    *  nothing, so the cursor vanished: draw it again on the new text, where it was, without scrolling. */
   private watch(root: HTMLElement) {
     this.seen?.disconnect();
     this.seen = new MutationObserver(rs => {
       const f = this.f, a = this.a; if (!this.on || !f || !a) return;
+      // Keep the old offset for lost(), but a change before it can shift every following text node.
+      if (this.place) this.place.node = null;
       if (!f.n.isConnected || !a.n.isConnected) { this.lost(); return; }
       if (this.mode === 'n' && folded(f.n)) { this.shut(f.n); return; }   // a fold shut over it (a turn that ended folds its work)
       if (!rs.some(r => r.target === f.n || r.target === a.n)) return;
@@ -271,11 +292,25 @@ export class Reader {
   /** Where the cursor is as a message and a character offset in its text (set on each draw), so a cursor whose text
    *  is replaced (a streaming reply rendered again, a running turn's "Working" line swapped for its work) goes back to
    *  the same character. */
-  private place: { el: Element; off: number } | null = null;
+  private place: { el: Element; off: number; node: Text | null; base: number } | null = null;
   private mark() {
-    const f = this.f, el = f?.n.parentElement?.closest('[data-read] > *');
-    this.place = null; if (!f || !el) return;
-    let off = 0; for (const n of this.texts(el)) { if (n === f.n) { this.place = { el, off: off + f.o }; return; } off += n.data.length; }
+    const f = this.f, el = f?.n.parentElement?.closest(SEL_BLOCK), prev = this.place;
+    this.place = null; if (!f || !el || !f.n.data.trim() || !this.inside(f.n)) return;
+    // The position counts only readable text, as in texts(). On an unchanged reply, count from the
+    // preceding cursor instead of walking thousands of syntax tokens before it on each motion.
+    const from = prev?.el === el && prev.node && el.contains(prev.node) ? prev : null;
+    let base = from?.base ?? 0;
+    if (from?.node !== f.n) {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const back = from?.node && (from.node.compareDocumentPosition(f.n) & Node.DOCUMENT_POSITION_PRECEDING);
+      if (from?.node) { w.currentNode = from.node; if (!back) base += from.node.length; }
+      let n: Node | null;
+      while ((n = back ? w.previousNode() : w.nextNode()) && n !== f.n)
+        if (this.inside(n) && n.data.trim()) base += back ? -n.length : n.length;
+      if (!n) return;
+      if (back) base -= f.n.length;
+    }
+    this.place = { el, off: base + f.o, node: f.n, base };
   }
   /** The text under the cursor went away while it was drawn: the same character if its message is still there, else
    *  the conversation's last line; in NORMAL (a selection that lost its end ends), without scrolling. */
@@ -299,15 +334,19 @@ export class Reader {
       for (const n of ns) { if (off < n.data.length) { p = { n, o: off }; break; } off -= n.data.length; }
       if (!p && ns.length) { const n = ns[ns.length - 1]; p = { n, o: Math.max(0, n.data.trimEnd().length - 1) }; }
     }
-    if (!p) { const ns = this.texts(root), n = ns.length ? lastShown(ns) : null; if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
+    if (!p) { const n = this.lastShown(root); if (n) p = { n, o: n.data.length - n.data.trimStart().length }; }
     if (!p) return;
     Object.assign(this, { f: p, a: p, mode: 'n', bound: null });
     this.still = true; try { this.draw(); } finally { this.still = false; }
   }
+  /** Stop drawing and release the document listeners, which otherwise keep a closed tab's transcript alive. */
   clear() {
     this.seen?.disconnect(); this.seen = null;
     this.sized?.disconnect(); this.sized = null;
+    this.place = null;
     if (!this.on) return;
+    document.removeEventListener('mousedown', this.offDown, true);
+    document.removeEventListener('wheel', this.onWheel, true);
     this.mem = this.f; this.kept = null;   // where k from the field below (or leader [) comes back to
     this.ghostOn();
     HL?.delete('vcur');
@@ -318,7 +357,7 @@ export class Reader {
     this.row = null; this.on = false; this.mode = 'n';
     this.unreg?.(); this.unreg = null; this.pilled = null;
     this.host.selection?.(null);
-    update(s => { s.tick++; });
+    modeChanged();
   }
   // ---------- the ghost ----------
   /** A hollow cursor where the reader's cursor was left, as the composer keeps one while the reader reads: it shows
@@ -432,7 +471,7 @@ export class Reader {
   }
   /** The status bar's mode pill redraws when the mode changes, not on every move (a redraw is the whole window). */
   private pilled: string | null = null;
-  private pill() { if (this.pilled !== this.mode) { this.pilled = this.mode; update(x => { x.tick++; }); } }
+  private pill() { if (this.pilled !== this.mode) { this.pilled = this.mode; modeChanged(); } }
   draw() {
     const s = getSelection()!, { a, f, mode, root } = this; if (!f || !a || !root) return;
     const end = (p: Pt) => Math.min(p.o + 1, p.n.data.length);
@@ -492,12 +531,19 @@ export class Reader {
     this.f = p; return true;
   }
   private word(k: 'w' | 'b' | 'e'): Pt | null {
-    const w = document.createTreeWalker(this.root!, NodeFilter.SHOW_TEXT), ns: Text[] = []; let n: Node | null;
-    while ((n = w.nextNode())) if ((n as Text).data.length && this.inside(n)) ns.push(n as Text);
-    const step = (p: Pt, d: number): Pt | null => { const o = p.o + d; if (o >= 0 && o < p.n.data.length) return { n: p.n, o }; const m = ns[ns.indexOf(p.n) + d]; return m ? { n: m, o: d > 0 ? 0 : m.data.length - 1 } : null; };
+    // Walk only as far as the next word. Keep whitespace nodes between inline runs as word boundaries.
+    const w = document.createTreeWalker(this.root!, NodeFilter.SHOW_TEXT);
+    w.currentNode = this.f!.n;
+    const step = (p: Pt, d: number): Pt | null => {
+      const o = p.o + d; if (o >= 0 && o < p.n.data.length) return { n: p.n, o };
+      let n: Node | null;
+      while ((n = d > 0 ? w.nextNode() : w.previousNode()))
+        if (this.inside(n) && n.length) return { n, o: d > 0 ? 0 : n.length - 1 };
+      return null;
+    };
     const sp = (p: Pt) => (p.n.data[p.o] ?? ' ').trim() === '';
     const blk = (p: Pt) => p.n.parentElement?.closest('p, li, td, th, div, summary, pre, h1, h2, h3, h4, h5, h6, figcaption, button');
-    const gap = (a: Pt, b: Pt) => blk(a) !== blk(b);
+    const gap = (a: Pt, b: Pt) => a.n !== b.n && blk(a) !== blk(b);
     let q: Pt | null = this.f!, r: Pt | null;
     if (k === 'w') {
       let crossed = sp(q);
@@ -615,8 +661,11 @@ export class Reader {
   /** j / k over a gap taller than the probe reaches (an image, a tall block of anything without text): the next line
    *  of text in that direction, wherever it is, scrolled into view, at the column nearest the cursor's. */
   private across(d: number, rect: DOMRect, x: number, row: HTMLElement | null, sc: HTMLElement): boolean {
-    const ns = this.texts(this.root!), i = ns.indexOf(this.f!.n); if (i < 0) return false;
-    for (const n of d > 0 ? ns.slice(i + 1) : ns.slice(0, i).reverse()) {
+    const from = this.f!.n; if (!from.data.trim() || !this.inside(from)) return false;
+    const w = document.createTreeWalker(this.root!, NodeFilter.SHOW_TEXT); w.currentNode = from;
+    let n: Node | null;
+    while ((n = d > 0 ? w.nextNode() : w.previousNode())) {
+      if (!this.inside(n) || !n.data.trim()) continue;
       if (row?.contains(n) || folded(n)) continue;   // a shut fold's lines still have boxes, drawn nowhere
       const r = document.createRange(); r.selectNodeContents(n);
       const lines = () => [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0), rs = lines();
@@ -921,11 +970,6 @@ export function trimToText(root: Element) {
   if (a[0] === r.startContainer && a[1] === r.startOffset && z[0] === r.endContainer && z[1] === r.endOffset) return;
   const fwd = s.anchorNode === r.startContainer && s.anchorOffset === r.startOffset;
   if (fwd) s.setBaseAndExtent(a[0], a[1], z[0], z[1]); else s.setBaseAndExtent(z[0], z[1], a[0], a[1]);
-}
-/** The last of `ns` not in a shut fold (the first when all are). */
-function lastShown(ns: Text[]): Text {
-  for (let i = ns.length - 1; i >= 0; i--) if (!folded(ns[i])) return ns[i];
-  return ns[0];
 }
 /** Inside a shut fold (and not on the summary that folds it): the browser still gives such text boxes, but it is
  *  not on screen. */

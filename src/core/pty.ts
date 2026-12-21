@@ -97,10 +97,13 @@ interface Live { spec: PtySpec; env: Record<string, string>; term?: IPty; kept: 
 
 export class Ptys {
   private ptys = new Map<string, Live>();
+  private disposed = false;
   private n = 0;
   constructor(private machine: (id: string) => Machine, private link?: PtyLink) {}
 
   spawn(spec: PtySpec, env: Record<string, string> = {}): string {
+    // An app-server attach or SSH setup can finish after the application starts shutting down.
+    if (this.disposed) throw new Error('Skein is closing');
     if (!ptyMod) throw new Error(`Terminals are unavailable: node-pty did not load (${ptyError}). Run pnpm doctor.`);
     const id = 'pty' + ++this.n;
     const live: Live = { spec: { ...spec }, env, kept: false, closed: false };
@@ -180,5 +183,8 @@ export class Ptys {
   /** Close every terminal tied to a thread (it is moving, or chat takes it over: `handoff`). */
   async killThread(thread: string, o: { handoff?: boolean } = {}) { await Promise.all([...this.ptys].filter(([, l]) => l.spec.thread === thread).map(([id]) => this.kill(id, o))); }
   /** App quit: let persistent remote sessions keep running, so a turn survives restarting Skein. */
-  killAll() { for (const [id, l] of [...this.ptys]) { l.closed = true; this.ptys.delete(id); try { l.term?.kill(); } catch { /* gone */ } } }
+  dispose() {
+    this.disposed = true;
+    for (const [id, l] of this.ptys) { l.closed = true; this.ptys.delete(id); try { l.term?.kill(); } catch { /* gone */ } }
+  }
 }

@@ -14,3 +14,14 @@ export const tabSurface = (tabId?: string) => { const l = tabId ? byTab.get(tabI
 
 /** A pane with nothing that takes keys: NORMAL, and the app's normal layer gets every key. */
 export const layoutSurface: Surface = { kind: 'layout', mode: () => 'NORMAL', key: () => false };
+
+// A field taking the keyboard or switching Vim modes changes the status pill. Only notify the
+// pill, after the editor has finished its transaction. A pane or layer change still updates the app.
+const modes = new Set<() => void>();
+let queued = false;
+export const watchMode = (f: () => void) => { modes.add(f); return () => modes.delete(f); };
+export function modeChanged() {
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => { queued = false; for (const f of modes) f(); });
+}

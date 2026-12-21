@@ -1,6 +1,6 @@
 // A Mac app started from the Finder does not get the login shell's PATH, so `claude` and `codex` would not
 // be found. Read the login shell's environment once at startup and merge PATH (what VS Code does too).
-// It runs while the window loads (a login shell can take most of a second); main waits for it before any request.
+// It runs while the window loads. Requests that can launch a command wait for it in main.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { log } from './log';

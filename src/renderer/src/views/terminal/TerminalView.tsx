@@ -2,14 +2,9 @@
 // Instances are cached by tab id, so a tab keeps its terminal while it moves between panes or pops out.
 // VIM-MODEL rule 11: in TERMINAL every key goes to the program except the leader, alt-hjkl and Skein's
 // modifier shortcuts; the dispatcher enforces that before a key reaches xterm.
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useKbRow, type KbRowOptions } from '../../ui/kbrow';
-import { Terminal } from '@xterm/xterm';
-import { FitAddon } from '@xterm/addon-fit';
-import { WebglAddon } from '@xterm/addon-webgl';
-import { ImageAddon } from '@xterm/addon-image';
-import { WebLinksAddon } from '@xterm/addon-web-links';
-import '@xterm/xterm/css/xterm.css';
+import type { Terminal, FitAddon, WebglAddon } from './xterm';
 import type { PtySpec } from '@shared/api';
 import { api } from '../../api';
 import type { Surface } from '../../input/dispatcher';
@@ -24,7 +19,7 @@ import { LinkNote } from '../../ui/LinkNote';
 import { discardUpload, pasteClipboard, pasteImage, uploadCause, uploads } from './paste';
 import { OS } from '../../input/platform';
 import { Button, cx, Icon } from '../../ui/primitives';
-import { isReading, leave, readerKey, scrollback } from './scrollback';
+import { forgetScrollback, isReading, leave, readerKey, scrollback } from './scrollback';
 import { mouseGate, type MouseGate } from './mouse';
 import { closesOnExit } from './exit';
 import { openLinkMenu, webUrl } from '../tools/linkmenu';
@@ -38,6 +33,9 @@ export interface TermEntry {
   gl?: WebglAddon;
   el: HTMLDivElement;
   ptyId: string | null;
+  /** Only this spawn or thread move may attach a program. A close invalidates it. */
+  starting?: symbol;
+  disposed?: boolean;
   exited: number | null | undefined;
   spec: PtySpec;
   onExit?: (code: number | null) => void;
@@ -53,6 +51,18 @@ export interface TermEntry {
   /** Paces wheel and hover reports to the program (mouse.ts). */
   mouse: MouseGate;
 }
+type Xterm = typeof import('./xterm');
+let loaded: Xterm | undefined;
+let loading: Promise<Xterm | undefined> | undefined;
+/** Start loading on pointer down or while main creates a terminal-driven thread. */
+export function loadTerminal() {
+  return loading ??= import('./xterm').then(lib => loaded = lib, err => {
+    loading = undefined; // allow another attempt when the tab gets focus again
+    toast(`Couldn't load the terminal: ${err.message || err}`, { icon: 'alert' });
+    return undefined;
+  });
+}
+
 const cache = new Map<string, TermEntry>();
 export const termOf = (tabId: string) => cache.get(tabId);
 
@@ -84,7 +94,7 @@ function wire() {
   });
 }
 
-export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number | null) => void): TermEntry {
+function ensureTerm({ Terminal, FitAddon, WebLinksAddon, ImageAddon }: Xterm, tabId: string, spec: PtySpec, onExit?: (code: number | null) => void): TermEntry {
   let t = cache.get(tabId);
   if (t) { t.onExit = onExit; return t; }
   wire();
@@ -138,25 +148,38 @@ export function ensureTerm(tabId: string, spec: PtySpec, onExit?: (code: number 
 }
 
 export async function startPty(t: TermEntry) {
-  if (t.ptyId) return;
+  // Moving a tab can mount its view again before the spawn completes. Only the original request owns it.
+  if (t.ptyId || t.starting || t.disposed) return;
+  const request = t.starting = Symbol();
   t.exited = undefined; t.started = Date.now();
   try {
-    t.ptyId = await api.pty.spawn({ ...t.spec, cols: t.term.cols, rows: t.term.rows });
-    byPty.set(t.ptyId, t);
+    const { cols, rows } = t.term;
+    const id = await api.pty.spawn({ ...t.spec, cols, rows });
+    if (t.starting !== request) { api.pty.kill(id); return; } // closed or moved to another machine
+    t.ptyId = id;
+    byPty.set(id, t);
+    if (cols !== t.term.cols || rows !== t.term.rows) api.pty.resize(id, t.term.cols, t.term.rows);
   } catch (e) {
+    if (t.starting !== request) return;
     t.exited = -1;
     t.term.write(`\r\n\x1b[31m${String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}\x1b[0m\r\n`);
     update();
-  }
+  } finally { if (t.starting === request) t.starting = undefined; }
 }
 
 /** A thread is moving: let go of its terminals' programs without treating that as an exit (main closes them).
  *  Returns a function that starts them again at the thread's place then (the new one, or the old one if it failed). */
 export function detachThread(thread: string): (at: { machine: string; cwd: string }) => void {
   const hit = [...cache.values()].filter(t => t.spec.thread === thread);
-  for (const t of hit) if (t.ptyId) { byPty.delete(t.ptyId); t.ptyId = null; t.exited = undefined; }
+  const moving = Symbol();
+  for (const t of hit) {
+    t.starting = moving;
+    if (t.ptyId) { byPty.delete(t.ptyId); t.ptyId = null; t.exited = undefined; }
+  }
   return at => {
     for (const t of hit) {
+      if (t.starting !== moving) continue;
+      t.starting = undefined;
       // the first launch's arguments (model, first prompt) are not sent again
       t.spec = { ...t.spec, machine: at.machine, cwd: at.cwd, run: { ...t.spec.run, args: undefined } as PtySpec['run'] };
       if (t.term.element) { t.term.reset(); void startPty(t); } // one never shown starts when it is
@@ -167,13 +190,15 @@ export function detachThread(thread: string): (at: { machine: string; cwd: strin
 
 export function disposeTerm(tabId: string) {
   const t = cache.get(tabId); if (!t) return;
-  if (t.ptyId) { api.pty.kill(t.ptyId); byPty.delete(t.ptyId); }
+  t.disposed = true; t.starting = undefined;
+  if (t.ptyId) { api.pty.kill(t.ptyId); byPty.delete(t.ptyId); t.ptyId = null; }
+  forgetScrollback(tabId); uploads.delete(tabId);
   t.mouse.dispose(); t.term.dispose(); cache.delete(tabId);
 }
 
 /** Draw with the GPU. A window has room for 16 WebGL contexts: past that the browser takes back the oldest, and that
  *  terminal falls back to the much slower DOM renderer. It gets the GPU back the next time it has the focus. */
-function gpu(t: TermEntry) {
+function gpu({ WebglAddon }: Xterm, t: TermEntry) {
   if (t.gl || !t.term.element) return;
   try {
     const gl = new WebglAddon();
@@ -185,35 +210,46 @@ function gpu(t: TermEntry) {
 /** Mount a cached terminal into this component; register the tab's TERMINAL surface while focused. */
 export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, onExit?: (code: number | null) => void) {
   const host = useRef<HTMLDivElement>(null);
+  const [lib, setLib] = useState(loaded);
+  useLayoutEffect(() => {
+    if (spec && !lib) void loadTerminal().then(setLib);
+  }, [!!spec, lib, focused]);
   useEffect(() => {
-    if (!spec || !host.current) return;
-    const t = ensureTerm(tab.id, spec, onExit);
+    if (!lib || !spec || !host.current) return;
+    const t = ensureTerm(lib, tab.id, spec, onExit);
     host.current.appendChild(t.el);
-    if (!t.term.element) {
-      t.term.open(t.el);
-      gpu(t);
-    }
-    const ro = new ResizeObserver(() => { if (t.el.offsetWidth > 0) { try { t.fit.fit(); } catch { /* hidden */ } } });
+    if (!t.term.element) t.term.open(t.el);
+    // A restored, hidden tab still runs its program but needs no WebGL context until its first paint.
+    let first = true;
+    const ro = new ResizeObserver(([entry]) => {
+      if (t.disposed || !entry.contentRect.width) return;
+      if (first) { first = false; gpu(lib, t); }
+      try { t.fit.fit(); } catch { /* hidden */ }
+    });
     ro.observe(host.current);
     if (t.resume) {
       // the thread's program now (an adopted shell's TUI comes back as the TUI itself); a first prompt is not sent again
       t.spec = { ...spec, run: { ...spec.run, args: undefined } as PtySpec['run'] };
       t.resume = false;
     }
-    requestAnimationFrame(() => { try { t.fit.fit(); } catch { /* hidden */ } if (t.ptyId === null && t.exited === undefined) void startPty(t); });
-    return () => { ro.disconnect(); };
-  }, [tab.id, !!spec]); // eslint-disable-line react-hooks/exhaustive-deps
+    const frame = requestAnimationFrame(() => {
+      if (t.disposed) return;
+      try { t.fit.fit(); } catch { /* hidden */ }
+      if (t.ptyId === null && t.exited === undefined) void startPty(t);
+    });
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [tab.id, !!spec, lib]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!focused || !spec) return;
-    const t = ensureTerm(tab.id, spec, onExit);
+    if (!lib || !focused || !spec) return;
+    const t = ensureTerm(lib, tab.id, spec, onExit);
     const surface: Surface = {
       kind: 'terminal',
       mode: () => (isReading(tab.id) ? 'NORMAL' : 'TERMINAL'),
       key: (k, e) => (isReading(tab.id) ? readerKey(tab.id, k, e) : false),
     };
     const un = registerTab(tab.id, surface);
-    gpu(t);
+    if (t.ptyId) gpu(lib, t);
     // H / L carry the mode you came from (VIM-MODEL rule 15): from NORMAL a terminal opens on its scrollback, so the
     // next H / L steps on instead of typing into the program; from typing (ctrl-pageup / down) it takes the keys
     const step = A.steppedInsert();
@@ -222,10 +258,10 @@ export function useTerminal(tab: Tab, focused: boolean, spec: PtySpec | null, on
     if (!isReading(tab.id)) t.term.focus();
     update(s => { s.tick++; });
     return () => { un(); t.term.blur(); };
-  }, [focused, tab.id, !!spec]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focused, tab.id, !!spec, lib]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = cache.get(tab.id); if (t) t.term.options.theme = theme(); }, [S.settings.theme]); // eslint-disable-line react-hooks/exhaustive-deps
-  return host;
+  return { host, lib };
 }
 
 // Shell detection (mockup scene "detect"): `claude` or `codex` started by hand in a shell tab turns the tab into
@@ -252,7 +288,7 @@ function detect(tab: Tab, e: TermEntry, seen?: Harness) {
 
 export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; spec: PtySpec }) {
   // the shell ended: its tab closes (and its pane with its last tab), unless it failed as it started
-  const host = useTerminal(t, focused, spec, code => {
+  const { host, lib } = useTerminal(t, focused, spec, code => {
     const e = cache.get(t.id);
     if (e && closesOnExit(code, Date.now() - (e.started ?? 0), !!machine(spec.machine)?.ssh)) A.closeExitedShell(t.id);
   });
@@ -262,7 +298,7 @@ export function TerminalView({ t, focused, spec }: { t: Tab; focused: boolean; s
     e.onEnter = () => { for (const ms of [1200, 3500]) setTimeout(() => { if (t.kind === 'shell') detect(t, e); }, ms); };
     // the title the shell gives its terminal names the tab (what it runs); the tab bar reads it through tabMeta
     e.onTitle = title => { if (CLAUDE_TITLE.test(title)) { detect(t, e, 'claude'); return; } if (t.kind === 'shell' && t.title !== title) update(() => { t.title = title; }); };
-  }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t.id, lib]); // eslint-disable-line react-hooks/exhaustive-deps
   const e = cache.get(t.id);
   return (
     <div className="term-wrap">

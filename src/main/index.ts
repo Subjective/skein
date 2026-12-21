@@ -71,13 +71,18 @@ const { api, pages, dispose } = createServices(store, {
 }, harnesses);
 
 // IPC: `ns.method` handlers from API_SHAPE.
+// Restoring a workspace reads local metadata only. Don't hold it (or a subsequent edit to those
+// settings) behind an interactive login shell. Everything that might run a command still waits.
+const localMetadata = new Set(['app.info', 'app.load', 'app.save', 'app.settings', 'app.setSettings', 'app.unsaved', 'app.leave', 'machines.list', 'threads.list', 'groups.list']);
+let disposed = false;
 for (const [ns, methods] of Object.entries(API_SHAPE)) {
   for (const m of methods as string[]) {
     const ch = `${ns}.${m}`;
     const fn = (api as unknown as Record<string, Record<string, (...a: unknown[]) => unknown>>)[ns][m];
-    // every request waits for the login shell's PATH (core/env), which is read while the window loads
-    if (FIRE_AND_FORGET.has(ch)) ipcMain.on(ch, (_e, ...a) => { void loginEnv.then(() => fn(...a)).catch(err => log('ipc', ch, err)); });
-    else ipcMain.handle(ch, async (_e, ...a) => { await loginEnv; return fn(...a); });
+    const ready = localMetadata.has(ch) ? Promise.resolve() : loginEnv;
+    const invoke = async (...args: unknown[]) => { await ready; if (!disposed) return fn(...args); };
+    if (FIRE_AND_FORGET.has(ch)) ipcMain.on(ch, (_e, ...a) => { void invoke(...a).catch(err => log('ipc', ch, err)); });
+    else ipcMain.handle(ch, (_e, ...a) => invoke(...a));
   }
 }
 setSink(send);
@@ -169,5 +174,6 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', e => {
   if (askFirst(true)) { e.preventDefault(); return; }
+  disposed = true;
   dispose(); harnesses.dispose?.(); store.close();
 });

@@ -45,18 +45,18 @@ const VERSION = '0.1.0';
 /** A running app-server and, for a local one, the loopback websocket a TUI can attach to with --remote. */
 export interface Launched { rpc: Rpc; attach?: { url: string; token: string } }
 /** Starts `codex app-server` on a machine. Injected so tests can run a fake server. */
-export type Launch = (m: Machine) => Promise<Launched>;
+export type Launch = (m: Machine, signal?: AbortSignal) => Promise<Launched>;
 
 const quoteWin = (a: string) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a);
 
 /** Spawn the local codex CLI. npm installs a .cmd shim on Windows, which only runs through the shell. */
-function spawnCodex(args: string[]) {
+function spawnCodex(args: string[], signal?: AbortSignal) {
   const exe = which('codex');
   if (!exe) throw Object.assign(new Error('Codex is not installed on this computer (codex was not found on PATH).'), { code: 'ENOENT' });
   const viaShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe);
   return viaShell
-    ? spawn([exe, ...args].map(quoteWin).join(' '), [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: true, env: process.env })
-    : spawn(exe, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env });
+    ? spawn([exe, ...args].map(quoteWin).join(' '), [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: true, env: process.env, signal })
+    : spawn(exe, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: process.env, signal });
 }
 
 const freePort = () => new Promise<number>((resolve, reject) => {
@@ -67,51 +67,79 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 
 /** Local: listen on a loopback websocket with a capability token, so the terminal view can attach to the same
  *  server (`codex --remote`) and both views stay live. Falls back to stdio when that does not come up. */
-async function launchLocalWs(): Promise<Launched> {
+async function launchLocalWs(signal?: AbortSignal): Promise<Launched> {
   if (typeof WebSocket === 'undefined') throw new Error('no WebSocket');
   const port = await freePort();
+  signal?.throwIfAborted();
   const token = randomBytes(24).toString('hex');
   const dir = mkdtempSync(join(tmpdir(), 'skein-codex-'));
   const tokenFile = join(dir, 'token');
-  writeFileSync(tokenFile, token, { mode: 0o600 });
-  const proc = spawnCodex(['app-server', '--listen', `ws://127.0.0.1:${port}`, '--ws-auth', 'capability-token', '--ws-token-file', tokenFile]);
-  let exited: string | null = null, stderr = '';
-  proc.stderr?.on('data', d => { stderr = (stderr + String(d)).slice(-2000); });
-  proc.on('exit', code => {
-    exited = `exited with code ${code}`;
+  const cleanup = () => {
     // in an event handler a throw is an uncaught exception; Windows can refuse the delete for a moment (EBUSY)
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { log('codex', 'token folder', (e as Error).message); }
-  });
-  proc.on('error', e => { exited = e.message; });
+  };
+  let proc;
+  try {
+    writeFileSync(tokenFile, token, { mode: 0o600 });
+    proc = spawnCodex(['app-server', '--listen', `ws://127.0.0.1:${port}`, '--ws-auth', 'capability-token', '--ws-token-file', tokenFile], signal);
+  } catch (e) { cleanup(); throw e; }
+  let exited: string | null = null, stderr = '';
+  proc.stderr?.on('data', d => { stderr = (stderr + String(d)).slice(-2000); });
+  proc.on('exit', code => { exited = `exited with code ${code}`; cleanup(); });
+  proc.on('error', e => { exited = e.message; if (!proc.pid) cleanup(); });
   const url = `ws://127.0.0.1:${port}`;
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline && !exited) {
+    signal?.throwIfAborted();
     const ws = await new Promise<WebSocket | null>(resolve => {
       const w = new (WebSocket as unknown as new (u: string, o: object) => WebSocket)(url, { headers: { Authorization: `Bearer ${token}` } });
-      w.addEventListener('open', () => resolve(w), { once: true });
-      w.addEventListener('error', () => resolve(null), { once: true });
+      // A server can accept TCP without finishing the handshake. Bound this attempt too.
+      const done = (opened: WebSocket | null) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        w.removeEventListener('open', open);
+        w.removeEventListener('error', fail);
+        w.removeEventListener('close', fail);
+        resolve(opened);
+      };
+      const open = () => done(w), fail = () => done(null), cancel = () => { fail(); w.close(); };
+      const timer = setTimeout(cancel, deadline - Date.now());
+      signal?.addEventListener('abort', cancel, { once: true });
+      w.addEventListener('open', open);
+      w.addEventListener('error', fail);
+      w.addEventListener('close', fail);
     });
     if (ws) return { rpc: Rpc.overWebSocket(ws, proc), attach: { url, token } };
+    signal?.throwIfAborted();
     await new Promise(r => setTimeout(r, 250));
   }
   proc.kill();
   throw new Error(exited ? `${exited}: ${stderr.trim().split('\n').slice(-2).join(' ')}` : 'timed out');
 }
 
-export const launchAppServer: Launch = async m => {
+export const launchAppServer: Launch = async (m, signal) => {
   if (m.ssh) return { rpc: Rpc.overProcess(spawnOn(m, ['codex', 'app-server'], { stdio: ['pipe', 'pipe', 'pipe'] })) };
-  try { return await launchLocalWs(); }
+  try { return await launchLocalWs(signal); }
   catch (e) {
+    signal?.throwIfAborted(); // app shutdown must not start a fallback server
     if ((e as { code?: string }).code === 'ENOENT') throw e;
     log('codex', 'websocket app-server unavailable, using stdio:', (e as Error).message);
     return { rpc: Rpc.overProcess(spawnCodex(['app-server'])) };
   }
 };
 
+interface ServerEntry {
+  rpc?: Rpc;
+  attach?: Launched['attach'];
+  ready: Promise<Rpc>;
+}
+
 /** One app-server per machine, started on first use and restarted after it exits. */
 export class CodexServers {
-  private servers = new Map<string, { rpc?: Rpc; attach?: Launched['attach']; ready: Promise<Rpc> }>();
+  private servers = new Map<string, ServerEntry>();
   private listeners = new Map<string, ThreadListener>();
+  private shutdown = new AbortController();
+  get disposed() { return this.shutdown.signal.aborted; }
 
   constructor(private launch: Launch = launchAppServer) {}
 
@@ -121,11 +149,14 @@ export class CodexServers {
   attachInfo(m: Machine) { return this.servers.get(m.id)?.attach; }
 
   get(m: Machine): Promise<Rpc> {
+    const { signal } = this.shutdown;
+    if (signal.aborted) return Promise.reject(signal.reason);
     const cur = this.servers.get(m.id);
     if (cur && (!cur.rpc || cur.rpc.alive)) return cur.ready;
-    const entry: { rpc?: Rpc; attach?: Launched['attach']; ready: Promise<Rpc> } = { ready: null as never };
+    const entry: ServerEntry = { ready: null as never };
     entry.ready = (async () => {
-      const { rpc, attach } = await this.launch(m);
+      const { rpc, attach } = await this.launch(m, signal);
+      if (signal.aborted) { rpc.kill(); signal.throwIfAborted(); }
       entry.rpc = rpc; entry.attach = attach;
       rpc.onNotify = (method, p) => { const id = threadOf(p); if (id) this.listeners.get(id)?.notify(method, p as Params); };
       rpc.onRequest = async (method, p, rpcId) => {
@@ -135,10 +166,12 @@ export class CodexServers {
         return l.request(method, p as Params, rpcId);
       };
       rpc.onExit = (_code, reason) => {
+        if (signal.aborted) return;
         if (this.servers.get(m.id) === entry) this.servers.delete(m.id);
         for (const l of this.listeners.values()) l.exited(reason);
       };
       await rpc.request('initialize', { clientInfo: { name: 'skein', title: 'Skein', version: VERSION }, capabilities: { experimentalApi: true, requestAttestation: false, optOutNotificationMethods: ['mcpServer/startupStatus/updated', 'remoteControl/status/changed', 'thread/realtime/outputAudio/delta'] } });
+      signal.throwIfAborted();
       rpc.notify('initialized');
       return rpc;
     })();
@@ -147,7 +180,15 @@ export class CodexServers {
     return entry.ready;
   }
 
-  dispose() { for (const s of this.servers.values()) s.rpc?.kill(); this.servers.clear(); }
+  dispose() {
+    // The local CLI can be listening before the WebSocket handshake gives us an RPC to kill.
+    this.shutdown.abort();
+    for (const s of this.servers.values()) {
+      s.rpc?.kill();
+      s.rpc?.ended(null, 'Skein is closing');
+    }
+    this.servers.clear();
+  }
 }
 
 /** A Codex queued submission as Skein shows it: its text and images. */
@@ -244,7 +285,11 @@ export class CodexDriver implements ChatDriver {
   /** Settles when the running turn ends (turn/completed, or the app-server exits). */
   private turnEnd = deferred();
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
-  private error(text: string, kind = errorKind(text)) { if (this.muted) return log('codex', 'open', text); this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error'); }
+  private error(text: string, kind = errorKind(text)) {
+    if (this.servers.disposed) return;
+    if (this.muted) return log('codex', 'open', text);
+    this.ev({ t: 'error', id: 'e-' + randomUUID(), kind, text: tidy(text, 600) }); this.status('error');
+  }
 
   async send(msg: ChatSend): Promise<void> {
     if (msg.sub) return this.sendToSub(msg);

@@ -2,53 +2,62 @@
 // Keys: the composer is a Vim field (gg / G stay in its text); k from its first line, { or [[ read the thread
 // with the reader; y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import type { Density, QuestionAnswer, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
-import { registerTab, tabSurface } from '../../input/surfaces';
+import { modeChanged, registerTab, tabSurface } from '../../input/surfaces';
 import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
-import { machine, S, thread, toast, until, update, useApp, ws } from '../../state/store';
+import { machine, S, Shown, thread, toast, until, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
 import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames, subName } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
 import { openPalette } from '../../shell/overlays';
 import { clipImages, Composer, type ComposerHandle, LockedComposer } from './Composer';
-import { onText, Reader, trimToText, SEL_BLOCK, selectable } from './reader';
+import { boundDrag, onText, Reader, trimToText } from './reader';
 import { Ticks } from './Ticks';
 import { fixError, Transcript, transcriptDeps, type TranscriptCtx } from './Transcript';
 import { DENSITY, DENSITY_NAME } from './options';
-import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat, type Draft } from './state';
+import { answer as answerReq, blank, bump, incoming, log, outgoing, pending, rememberQuotes, rewindTo, saveDraft, sessionFor, startChat, tabChat, tokenOf, useChat } from './state';
 import { QueueTray } from './QueueTray';
 import { QuestionTray } from './QuestionTray';
 import { BgTray } from './BgTray';
 import { ThreadChip } from './ThreadChip';
 import { chooseSide, forkAt, newSide, openSide, openSub, quoteToTab, registerChatTab, subList } from './threads';
 import { registerHooks } from '../tools/hooks';
-import { SelBar } from './SelBar';
+import { ChatSelection } from './SelBar';
 import { rawAt } from './markdown';
 import { chatLink, OS_OPENS } from './links';
 import { openInTab, openLinkMenu, webUrl } from '../tools/linkmenu';
 import { openContextMenu, pointAt } from '../../ui/contextmenu';
 import { yank } from '../../input/register';
 import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
-import { recentMouse } from '../../ui/VimField';
-import './chat.css';
 
 /** With Vim keys off, what a tab with nothing focused still takes: enter types, up reads, the mirror bar's arrows. */
 const NOVIM_IDLE = new Set(['enter', 'up', 'left', 'right', 'space', 'esc']);
 
+// A click on the link back to a side chat's source opens it in NORMAL. Remember only the origin of the
+// click, since holding its target would also keep every node of a just-closed pane alive.
+let pressed = { at: 0, anchor: false };
+if (typeof document !== 'undefined') document.addEventListener('mousedown', e => {
+  pressed = { at: Date.now(), anchor: !!(e.target as Element | null)?.closest?.('.sc-anchor') };
+}, true);
+
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
 setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: subName(e.name), task: e.task } : { name: 'Subagent' }; });
 
-export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
+interface ChatProps { t: Tab; focused: boolean; pane?: string; host?: HTMLElement }
+export function ChatView(p: ChatProps) {
   useApp(); useChat(); startChat();
-  const th = thread(t.thread);
-  if (!th) return <div className="empty">This thread is gone.</div>;
-  return <Chat key={th.id + (t.sub || '')} t={t} th={th} focused={focused} />;
+  const th = thread(p.t.thread);
+  if (!th) {
+    const empty = <div className="empty">This thread is gone.</div>;
+    return p.host ? createPortal(empty, p.host) : empty;
+  }
+  return <Chat key={th.id + (p.t.sub || '')} {...p} th={th} />;
 }
 
 /** How many of the last turns a long thread draws first. */
@@ -57,21 +66,44 @@ const RECENT = 12;
  *  frame, in one go: keys pressed meanwhile wait for it, so gg, search and the timeline always see the whole thread. The
  *  turns above are out of view: the thread opens at the bottom. */
 function useRecentFirst(events: ThreadEvent[]): ThreadEvent[] {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), shown = useContext(Shown);
   let cut = 0;
   if (!all) for (let i = events.length - 1, n = 0; i > 0; i--) if (events[i].t === 'user' && ++n === RECENT) { cut = i; break; }
   useEffect(() => {
-    if (!cut) return;
+    if (!cut || !shown) return;
     let t = 0; const f = requestAnimationFrame(() => { t = window.setTimeout(() => flushSync(() => setAll(true))); });
     return () => { cancelAnimationFrame(f); clearTimeout(t); };
-  }, [cut > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cut > 0, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo(() => (cut ? events.slice(cut) : events), [events, cut]);
 }
 
-function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) {
+function Chat({ t, th, focused, pane, host }: ChatProps & { th: ThreadMeta }) {
+  const shown = useContext(Shown);
   useEffect(() => { if (focused && !t.sub) A.markRead(th.id); else if (!focused) A.releaseUnread(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const lg = log(th.id);
   const sub = t.kind === 'sub' ? lg.events.find((e): e is Sub => e.t === 'sub' && e.id === t.sub) : undefined;
+  const running = t.kind === 'sub' ? sub?.status === 'running' : th.status === 'running';
+  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
+  // running render, which would hand that render the previous turn's start (or the time the chat opened)
+  const [since, setSince] = useState(Date.now);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
+  // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
+  useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
+
+  // Restoring a workspace still loads history and follows live events for every open chat. Wait
+  // for its first visit to mount the transcript, editor and portal listeners. Keep them after that.
+  const visited = useRef(shown);
+  useLayoutEffect(() => { if (shown) visited.current = true; }, [shown]);
+  if (!visited.current && !shown) return null;
+  const content = <ChatBody t={t} th={th} focused={focused} pane={pane} lg={lg} sub={sub} running={running} since={since} />;
+  return host ? createPortal(content, host) : content;
+}
+
+function ChatBody({ t, th, focused, pane, lg, sub, running, since }: ChatProps & {
+  th: ThreadMeta; lg: ReturnType<typeof log>; sub?: Sub; running: boolean; since: number;
+}) {
+  const shown = useContext(Shown);
   const subTurns = useSubTurns(th, sub);
   const events = t.kind === 'sub' ? subTurns.events : lg.events;
   const drawn = useRecentFirst(events);
@@ -83,7 +115,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const editor = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const read = useRef<HTMLDivElement>(null);
-  const running = t.kind === 'sub' ? sub?.status === 'running' : th.status === 'running';
   // read-only: Skein's own terminal drives it (G4), or the harness runs it in a terminal outside Skein (one writer per session)
   const outside = t.kind !== 'sub' && !!th.external && !(th.harness === 'claude' && th.drive === 'term');
   const mirror = t.kind !== 'sub' && ((th.harness === 'claude' && th.drive === 'term') || outside);
@@ -105,25 +136,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     document.addEventListener('paste', paste);
     return () => document.removeEventListener('paste', paste);
   }, [focused, mirror, tc]);
-  // a mouse drag in the transcript stays inside the message it started in (a whole reply, or one of your bubbles),
-  // live, as it moves (annot.js boundDrag); the reader's v / V use the same bound (SEL_BLOCK)
-  useEffect(() => {
-    let root: Element | null = null;
-    const down = (e: MouseEvent) => { const el = e.target as Element; root = e.button === 0 && read.current?.contains(el) && !el.closest('input, textarea, [contenteditable=true]') ? read.current : null; };
-    const up = () => { root = null; };
-    const bound = () => {
-      const s = getSelection(); if (!root || !s || s.isCollapsed || !s.anchorNode || !root.contains(s.anchorNode)) return;
-      const an = s.anchorNode.nodeType === 1 ? s.anchorNode as Element : s.anchorNode.parentElement, block = an?.closest(SEL_BLOCK);
-      if (!block || !s.focusNode || block.contains(s.focusNode)) return;
-      const forward = !!(s.anchorNode.compareDocumentPosition(s.focusNode) & Node.DOCUMENT_POSITION_FOLLOWING);
-      const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), texts: Text[] = []; let n: Node | null;
-      while ((n = w.nextNode())) if ((n as Text).data.trim() && selectable(n)) texts.push(n as Text);
-      const end = forward ? texts[texts.length - 1] : texts[0];
-      if (end) s.extend(end, forward ? end.length : 0);
-    };
-    document.addEventListener('mousedown', down, true); document.addEventListener('mouseup', up, true); document.addEventListener('selectionchange', bound);
-    return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('mouseup', up, true); document.removeEventListener('selectionchange', bound); };
-  }, []);
   // the terminal hands the thread back: say so (the mockup's hand → chat)
   const wasMirror = useRef(mirror);
   // (not after a switch from the terminal, which gives it back as you'd expect)
@@ -135,19 +147,12 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   mirrorRef.current = outside ? takeOver : mirror && !taking ? takeBack : null;
   // switched here from this tab's terminal: chat takes the thread back at once, or when the terminal's turn ends
   useEffect(() => { if (t.view === 'chat' && A.backToChat.delete(t.id) && mirror && !outside && !taking) { quietBack.current = true; takeBack(); } }, [t.view]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [sel, setSel] = useState<string | null>(null);
+  const selection = useRef<((text: string | null) => void) | null>(null);
   const qref = useRef<number | null>(null);
   const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)
   const aref = useRef(false);   // the question tray has the keys (QuestionTray)
   const below = useRef<() => boolean>(() => false);   // j off the transcript's last line: the tray, the queue or a question, if any
-  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
-  // running render, which would hand that render the previous turn's start (or the time the chat opened)
-  const [since, setSince] = useState(Date.now);
-  const [wasRunning, setWasRunning] = useState(running);
-  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
-  // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
-  useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
-  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // rule 15: a popup over this pane notes where the keyboard was (the reader's cursor, or the composer's mode and
   // position) and puts it back when it closes
   useEffect(() => registerHooks(t.id, {
@@ -191,7 +196,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       read.current?.querySelector('.m-edit .cm-editor')?.scrollIntoView({ block: 'nearest' });
     },
     answer: yes => answerKey(yes),
-    selection: s => setSel(s),
+    selection: s => selection.current?.(s),
     density: d => {
       const i = Math.max(0, Math.min(DENSITY.length - 1, DENSITY.indexOf(densRef.current) + d)), to = DENSITY[i];
       setDens(to); toast(`${DENSITY_NAME[to]} in this view`, { icon: 'layers' });
@@ -243,11 +248,16 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       return false;
     },
   };
-  const idle = () => { registerTab(t.id, idleSurface); update(s => { s.tick++; }); };
-  useEffect(() => { if (!scroller.current?.parentElement?.contains(document.activeElement)) idle(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The idle keyboard surface closes over the reader. Replace its previous registration and release it on close.
+  const unidle = useRef<(() => void) | null>(null);
+  const idle = () => { unidle.current?.(); unidle.current = registerTab(t.id, idleSurface); modeChanged(); };
+  useEffect(() => {
+    if (!scroller.current?.parentElement?.contains(document.activeElement)) idle();
+    return () => unidle.current?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // focus follows the pane: a newly focused chat types into its composer (side chats and subagents open in INSERT)
-  const wasFocused = useRef(false);
+  const wasFocused = useRef(false), previousPane = useRef(pane);
   /** The reader had the keys when something else took them: closing an overlay (a menu, the palette, file search, the
    *  keyboard sheet, rule 15), or coming back from the sidebar or another pane, puts the reading cursor back where it
    *  was rather than handing the keys to the composer. Not after H / L (stepping tabs carries the mode you came from),
@@ -257,10 +267,12 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     // back to the thread from a side chat's anchor line comes up in NORMAL (the mockup's D3); a thread opened from
     // the sidebar still opens ready to type (VIM-MODEL: the composer is a Field, INSERT). Stepping tabs with H / L
     // never changes the mode: the composer takes the keys in NORMAL
-    const by = recentMouse(), listed = !!by?.closest?.('.sc-anchor');
+    const by = Date.now() - pressed.at < 500, listed = by && pressed.anchor;
     const u = readingUnder.current, back = u === 'layer' || (u === 'away' && !by && A.steppedInsert() === undefined && !A.justOpened()); if (focused) readingUnder.current = false;
     const onRow = !!(composer.current?.onControls() || editor.current?.onControls());   // its menu closed: the row keeps the keys
-    if (focused && !wasFocused.current && !reader.on && qref.current == null && bref.current == null && !aref.current && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
+    // Reparenting an existing editor releases DOM focus even if its tab stays active.
+    const moved = previousPane.current !== pane; previousPane.current = pane;
+    if (focused && (!wasFocused.current || moved) && !reader.on && qref.current == null && bref.current == null && !aref.current && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
     if (!focused && wasFocused.current) {
       readingUnder.current = reader.on && (S.layers.length ? 'layer' : 'away');
       const el = document.activeElement as HTMLElement | null;
@@ -276,6 +288,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   // too (a reply's estimated height under content-visibility gives way to its real one), and that must not let go
   const intent = useRef(0);
   useEffect(() => {
+    if (!shown) return;
     const mark = (e: Event) => {
       // typing or sending in the composer isn't scrolling; its NORMAL-mode keys that read the thread (ctrl-u…) can be
       const k = e as KeyboardEvent, typing = e.type === 'keydown' && !reader.on && !k.ctrlKey && !k.metaKey && (k.key === 'Enter' || k.key === 'Backspace' || k.key.length === 1);
@@ -284,7 +297,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const evs = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const;
     for (const e of evs) window.addEventListener(e, mark, { capture: true, passive: true });
     return () => { for (const e of evs) window.removeEventListener(e, mark, { capture: true }); };
-  }, []);
+  }, [shown, reader]);
   const lastTop = useRef(0);
   const onScroll = () => {
     const s = scroller.current; if (!s) return;
@@ -292,7 +305,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (up && performance.now() - intent.current < 500) stick.current = false;   // you moved up, even a line
     else if (s.scrollHeight - s.scrollTop - s.clientHeight < 40) stick.current = true;
   };
-  useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit]);
+  useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit, pane]);
+  // Detaching the portal resets the browser's scroll offset. Keep the reader where it was.
+  useLayoutEffect(() => { const s = scroller.current; if (s && !stick.current) s.scrollTop = lastTop.current; }, [pane]);
   // the reply also grows without a new event (the Thinking line, the action row under a finished reply, a fold
   // opening, a picture loading), and the thread's own height shrinks as a tray grows over the composer (a question):
   // keep following it
@@ -303,7 +318,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   }, []);
 
   // ---- sending ----
-  const setDraft = (d: Draft) => { tc.draft = d; bump(); };
   // while a turn runs, enter queues (or steers, by the setting) and mod-enter does the other; subagents only steer
   const send = (alt?: boolean) => {
     if (tc.queued) { saveQueued(); return; }
@@ -326,7 +340,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   };
   const stop = () => void api.chat.interrupt(th.id);
   // Codex: the last turn was stopped, so with nothing typed send continues it (Codex's ▶; Claude Code has no such call)
-  const canContinue = th.harness === 'codex' && t.kind !== 'sub' && !running && events.filter(e => e.t !== 'worked').at(-1)?.t === 'interrupted';
+  const canContinue = th.harness === 'codex' && t.kind !== 'sub' && !running && events.findLast(e => e.t !== 'worked')?.t === 'interrupted';
 
   // ---- the queue: messages waiting for the running turn (QueueTray) ----
   const queue = t.kind === 'sub' ? [] : th.queue ?? [];
@@ -453,8 +467,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   const bubble = useRef<{ x: number; y: number; off: number; t: number } | null>(null);
   const tcRef = useRef(tc); tcRef.current = tc;
   useEffect(() => {
+    if (!shown) return;
     const onDown = (e: MouseEvent) => {
-      const own = e.detail === 1 && (e.target as Element | null)?.closest?.('.m-user.can-edit .mt');
+      const own = e.detail === 1 && read.current?.contains(e.target as Node) && (e.target as Element | null)?.closest?.('.m-user.can-edit .mt');
       if (own) {   // note where a click on your own message was: it opens the edit box under the pointer
         bubble.current = { x: e.clientX, y: e.clientY, off: offsetAt(own, e.clientX, e.clientY) ?? 0, t: Date.now() }; return;
       }
@@ -474,11 +489,11 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       if (detail >= 3) { a = raw.lastIndexOf('\n', at - 1) + 1; z = raw.indexOf('\n', at); if (z < 0) z = raw.length; z = Math.max(a, z - 1); }
       else { const w = /[\p{L}\p{N}_]/u; if (w.test(raw[at] || '')) { while (a > 0 && w.test(raw[a - 1])) a--; while (z < raw.length - 1 && w.test(raw[z + 1])) z++; } }
       f.focus(false); f.at(z, { anchor: a, mode: 'INSERT' });   // a mouse selection: typing replaces it (VIM-MODEL rule 10)
-      update(s => { s.tick++; });
+      modeChanged();
     };
     document.addEventListener('mousedown', onDown, true);
     return () => document.removeEventListener('mousedown', onDown, true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   // k on the edit box's first line reads the conversation above it, j on its row of controls the conversation below,
   // with the box left open (the mockup's 'up'); j / k in the reader come back into it
   const readBesideEdit = (d: -1 | 1) => {
@@ -558,7 +573,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     thread: th, src: t.kind === 'sub' ? `sub:${t.sub}` : `ev:${th.id}`, main: t.kind !== 'sub' && !th.side, density,
     editing: tc.edit?.event,
     editBox: tc.edit && (
-      <Composer ref={editor} tabId={t.id} thread={th} draft={tc.edit.draft} onDraft={d => { tc.edit!.draft = d; bump(); }} placeholder="Edit message"
+      <Composer ref={editor} tab={t} thread={th} box={tc.edit} placeholder="Edit message"
         onSend={resend} onLeave={cancelEdit} onCommand={onCommand}
         onLeaveUp={() => void readBesideEdit(-1)} onLeaveBelow={() => readBesideEdit(1)} />
     ),
@@ -580,15 +595,27 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   /** Null when the press began outside the thread: a menu item picks on mousedown and closes, so its mouseup lands on
    *  whatever was under the menu, and that is not a click in the transcript (it would take the keys from an edit). */
   const downAt = useRef<{ x: number; y: number } | null>(null);
+  const drag = useRef<AbortController | null>(null);
+  useEffect(() => () => drag.current?.abort(), []);
   const onMouseDown = (e: React.MouseEvent) => {
+    drag.current?.abort();
     downAt.current = { x: e.clientX, y: e.clientY };
-    const root = read.current;
-    if (!root || e.button !== 0 || e.detail < 3 || (e.target as Element).closest('.m-edit, input, textarea')) return;
+    const root = read.current, target = e.target as Element;
+    if (!root || e.button !== 0 || target.closest('input, textarea, [contenteditable=true]')) return;
+    const inside = root.contains(target), triple = e.detail >= 3 && !target.closest('.m-edit');
+    if (!inside && !triple) return;
+    // Listen to page selections only during this drag. Typing in a field changes the page selection too.
+    const ctrl = drag.current = new AbortController(), { signal } = ctrl;
+    const up = () => { ctrl.abort(); drag.current = null; };
+    addEventListener('mouseup', up, { capture: true, signal });
+    addEventListener('blur', up, { signal });
+    if (inside) document.addEventListener('selectionchange', () => boundDrag(root), { signal });
+    if (!triple) return;
     // a triple click: the line's (or paragraph's) text from the press, not on into the next line until mouseup
-    const trim = () => requestAnimationFrame(() => trimToText(root));
-    const up = () => { removeEventListener('mousemove', trim, true); removeEventListener('mouseup', up, true); };
+    let frame = 0;
+    const trim = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (root.isConnected) trimToText(root); }); };
     trim();
-    addEventListener('mousemove', trim, true); addEventListener('mouseup', up, true);
+    addEventListener('mousemove', trim, { capture: true, signal });
   };
   const onMouseUp = (e: React.MouseEvent) => {
     const root = read.current, down = downAt.current; downAt.current = null;
@@ -601,13 +628,14 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (target.closest('summary') && ev.detail < 2) return;   // a click folds; a double-click selects its words (VISUAL)
     if (target.closest('.m-user.can-edit') && !target.closest('.clink, .flink') && !getSelection()?.toString()) return;   // that click opens the edit box
     setTimeout(() => {
+      if (read.current !== root) return;   // never re-enter a reader after its tab closed
       const s = getSelection();
       // a double-click on blank space (beside a line, the margin, next to a bubble) does nothing: no stray VISUAL
       // (a drag that started on text and ended past a line's or paragraph's end keeps its selection). A triple
       // click beside a line selects that line's paragraph, as the browser does; only one off every line does nothing
       const beside = ev.detail >= 3;
-      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY, beside) && !onText(down.x, down.y, beside)) { s?.removeAllRanges(); setSel(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
-      if (s && !s.isCollapsed && root.contains(s.anchorNode)) setSel(s.toString());
+      if (ev.detail >= 2 && !target.closest('.diff .dl > .n') && !onText(ev.clientX, ev.clientY, beside) && !onText(down.x, down.y, beside)) { s?.removeAllRanges(); selection.current?.(null); if (reader.on && reader.mode !== 'n') reader.clear(); return; }
+      if (s && !s.isCollapsed && root.contains(s.anchorNode)) selection.current?.(s.toString());
       // with Vim keys off the mouse clicks and selects as in any app: no reader cursor, no NORMAL / VISUAL
       if (S.settings.vim) reader.fromMouse(ev, root, down);   // first, while the text under the pointer is where it was clicked
       if (tc.edit && (!s || s.isCollapsed)) { tc.edit = undefined; bump(); }
@@ -618,22 +646,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
       }
     }, 0);
   };
-  // the selection toolbar (Add to chat / Add to side chat) goes with a click anywhere else, as in the mockup:
-  // the selection and the reader's VISUAL go with it (a click in this transcript then puts the cursor there)
-  useEffect(() => {
-    if (!sel) return;
-    const away = (e: MouseEvent) => {
-      if ((e.target as Element).closest?.('.seltb')) return;
-      setSel(null);
-      if (reader.mode !== 'n') reader.clear();
-      if (!read.current?.contains(e.target as Node)) getSelection()?.removeAllRanges();
-    };
-    // and when the selection itself goes (by keys or a script), the bar goes too (annot.js selectionchange)
-    const gone = () => { const g = getSelection(); if (!g || g.isCollapsed) setSel(null); };
-    document.addEventListener('mousedown', away, true);
-    document.addEventListener('selectionchange', gone);
-    return () => { document.removeEventListener('mousedown', away, true); document.removeEventListener('selectionchange', gone); };
-  }, [sel, reader]);
   // a link in a reply (.clink) or a file named in a reply or a tool row (.flink): a click follows it (and does not
   // fold its row); with a modifier a file opens in a new split. The reader's keys (enter, g x, g f) click it too.
   // A mouse click follows it after onMouseUp has put the cursor there, so the file it opens keeps the focus.
@@ -699,7 +711,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             : <Transcript events={drawn} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} fork={forkLine} />}
         </div>
       </div>
-      {t.kind !== 'sub' && <Ticks scroller={scroller} version={drawn.length} />}
+      {t.kind !== 'sub' && <Ticks scroller={scroller} version={tc.edit ? drawn.length + ':' + tc.edit.event : drawn.length} />}
       <div className="compw"><div className="col">
         {outside ? (
           <div className="mirror kbrow" role="status" ref={mirrorRow}><Icon name="terminal" />
@@ -733,7 +745,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onLeaveDown={() => { setAcur(false); composer.current?.focus(false); }}
             onLeaveUp={() => { setAcur(false); if (toQueue() || toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onAnswer={answerAsk} />}
-          <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
+          <Composer ref={composer} tab={t} persist={key} thread={th} box={tc} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub ? subName(sub.name) : 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
             showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} model={t.kind === 'sub' ? subTurns.model : undefined} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toAsk() || toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}
@@ -741,7 +753,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
           </>
         )}
       </div></div>
-      {sel && <SelBar tab={t} text={sel} onDone={() => { setSel(null); reader.clear(); }} />}
+      <ChatSelection ref={selection} tab={t} read={read} reader={reader} />
     </div>
   );
 }
@@ -750,7 +762,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
  *  it runs, since a session driven from a terminal streams nothing here), with what streamed in live on top. */
 function useSubTurns(th: ThreadMeta, sub: Sub | undefined): { events: ThreadEvent[]; loaded: boolean; model?: string } {
   const [kept, setKept] = useState<ThreadEvent[] | null>(null), [model, setModel] = useState<string>();
-  const id = sub?.id, agent = sub?.agent, running = sub?.status === 'running';
+  const shown = useContext(Shown), id = shown ? sub?.id : undefined, agent = sub?.agent, running = sub?.status === 'running';
   useEffect(() => {
     if (!id) return;
     let live = true;

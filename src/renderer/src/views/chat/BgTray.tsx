@@ -5,7 +5,7 @@
 // Keys (a List, VIM-MODEL): k from the composer (past the queue) lands on the tray; j / k move, gg / G the ends; on
 // the heading enter / space / l open or shut it; on a row enter / o shows its output (a subagent opens its popup),
 // x / dd stop it (dismiss an ended one), h goes back to the heading. j past the last row and esc return.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BgTask, TaskOutput } from '@shared/types';
 import { dur } from '@shared/duration';
 import { api } from '../../api';
@@ -13,7 +13,7 @@ import { lineCursor, lineKey, lineSpan, type LineCursor, type LineHost } from '.
 import { findAll } from '../../input/readerkeys';
 import { registerTab } from '../../input/surfaces';
 import { yank } from '../../input/register';
-import { openLayer, thread as threadOf, toast, useApp } from '../../state/store';
+import { openLayer, Shown, thread as threadOf, toast, useApp } from '../../state/store';
 import { useDialogSurface } from '../../ui/Dialog';
 import { animate, MOTION } from '../../ui/motion';
 import { placeBy } from '../../ui/place';
@@ -72,13 +72,13 @@ export interface BgTrayProps {
 }
 
 export function BgTray(p: BgTrayProps) {
-  const open = p.open;
+  const open = p.open, shown = useContext(Shown);
   const box = useRef<HTMLDivElement>(null);
   const props = useRef(p); props.current = p;
   const pend = useRef('');
   const live = p.tasks.filter(t => t.status === 'running');
-  const lines = useLastLines(p.thread, p.tasks, open);
-  useTick(live.length > 0);
+  const lines = useLastLines(p.thread, p.tasks, open && shown);
+  useTick(live.length > 0 && shown);
 
   const toggle = (to = !open) => {
     props.current.onOpen(to);

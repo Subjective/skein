@@ -42,14 +42,15 @@ function ViewSeg({ t }: { t: Tab }) {
 
 /** What a tab shows after its title: a thread's state, or a spinner while a subagent runs. */
 export function TabState({ t }: { t: Tab }) {
+  if (t.kind === 'sub' && t.thread) return <SubState id={t.thread} sub={t.sub} />;
+  const th = t.kind === 'thread' && thread(t.thread);
+  return th ? <ThreadStatus t={th} /> : null;
+}
+// Only a subagent's spinner comes from the chat stream. Other tabs need no subscription per token.
+function SubState({ id, sub }: { id: string; sub?: string }) {
   useChat();
-  const th = thread(t.thread);
-  if (t.kind === 'thread') return th ? <ThreadStatus t={th} /> : null;
-  if (t.kind === 'sub' && t.thread) {
-    const e = log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub);
-    return e?.t === 'sub' && e.status === 'running' ? <Spinner /> : null;
-  }
-  return null;
+  const e = log(id).events.find(x => x.t === 'sub' && x.id === sub);
+  return e?.t === 'sub' && e.status === 'running' ? <Spinner /> : null;
 }
 /** A tab's icon: a file shows its language badge (TS, CSS...), everything else its kind's icon. */
 export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' && t.path ? <LangBadge path={t.path} /> : <Icon name={icon} />);
@@ -58,15 +59,15 @@ export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'f
 const grpOf = (t: Tab) => { const g = t.kind === 'thread' ? S.threads.find(x => x.id === t.thread)?.group : undefined; return g ? S.groups.find(x => x.id === g)?.color : undefined; };
 
 function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
-  const m = tabMeta(t);
+  const m = tabMeta(t), group = grpOf(t), dirty = t.kind === 'file' && fileDirty(t);
   return (
-    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty', grpOf(t) && 'grp')} style={grpOf(t) ? { ['--gc' as string]: `var(--grp-${grpOf(t)})` } : undefined} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
+    <div className={cx('tab', on && 'on', dirty && 'dirty', group && 'grp')} style={group ? { ['--gc' as string]: `var(--grp-${group})` } : undefined} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
       onMouseDown={e => { if (e.button === 1) { e.preventDefault(); A.closeTab(t.id); } else if (!(e.target as HTMLElement).closest('.tx')) startTabDrag(e, t, pane.id); }}
       onClick={() => A.activate(pane.id, t.id)} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openTabMenu(t, pointAt(e)); }}>
       <TabIcon t={t} icon={m.icon} />{m.ssh && <Icon name="host" />}
       <span className="t">{m.title}{m.hint && <span className="th">{m.hint}</span>}</span>
       <TabState t={t} />
-      <button className="tx" aria-label={t.kind === 'file' && fileDirty(t) ? 'Close tab (unsaved changes)' : 'Close tab'} title="Close tab · hold alt to pop it out" onClick={e => { e.stopPropagation(); if (e.altKey) A.popOut(t.id); else A.closeTab(t.id); }}><i className="dd" aria-hidden="true" /><Icon name="x" /><Icon name="popout" /></button>
+      <button className="tx" aria-label={dirty ? 'Close tab (unsaved changes)' : 'Close tab'} title="Close tab · hold alt to pop it out" onClick={e => { e.stopPropagation(); if (e.altKey) A.popOut(t.id); else A.closeTab(t.id); }}><i className="dd" aria-hidden="true" /><Icon name="x" /><Icon name="popout" /></button>
     </div>
   );
 }
@@ -77,7 +78,13 @@ function TabBar({ g }: { g: Pane }) {
   const corner = !s.sideOpen && g === leaves(w.tree)[0];
   const tabs = useRef<HTMLDivElement>(null);
   // B8: tabs that don't fit scroll sideways inside their bar; the bar fades at the edge that has more (ovl / ovr)
-  const mark = () => { const b = tabs.current; if (!b) return; b.classList.toggle('ovl', b.scrollLeft > 1); b.classList.toggle('ovr', b.scrollLeft + b.clientWidth < b.scrollWidth - 1); };
+  // Resize, scroll and a change of tab/count cover width and overflow changes. Measuring on every render
+  // would force a layout of the whole window in the middle of a tab switch.
+  const mark = () => {
+    const b = tabs.current; if (!b) return;
+    const left = b.scrollLeft, right = left + b.clientWidth < b.scrollWidth - 1;
+    b.classList.toggle('ovl', left > 1); b.classList.toggle('ovr', right);
+  };
   useEffect(() => {   // the active tab is always scrolled into view (within the bar only)
     const b = tabs.current, on = b?.querySelector<HTMLElement>('.tab.on'); if (!b || !on) return;
     const l = on.offsetLeft - (on.offsetParent === b ? 0 : b.offsetLeft), r = l + on.offsetWidth;
@@ -85,7 +92,6 @@ function TabBar({ g }: { g: Pane }) {
     mark();
   }, [g.active, g.tabs.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const b = tabs.current; if (!b) return; const ro = new ResizeObserver(mark); ro.observe(b); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(mark);
   return (
     <header className={cx('tb', corner && 'corner', corner && s.info.platform === 'mac' && 'lights-pad')}
       onContextMenu={e => { if ((e.target as HTMLElement).closest('button, .tab, .seg')) return; e.preventDefault(); openBarMenu(g, pointAt(e)); }}>
@@ -101,24 +107,55 @@ function TabBar({ g }: { g: Pane }) {
   );
 }
 
+function paneFocused(g: Pane) {
+  const w = ws();
+  return g.id === w.focus && !w.pf && !S.sideFocus && !S.layers.length;
+}
 function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
   const s = useApp(), w = ws();
-  const focused = g.id === w.focus && !w.pf && !s.sideFocus && !s.layers.length;
+  const focused = paneFocused(g);
   const a = activeTab(g);
   return (
-    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)} onMouseDown={() => { if (w.focus !== g.id || w.pf || s.sideFocus) A.focusPane(g.id); }}>
+    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)}>
       <TabBar g={g} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
-        {g.tabs.map(t => <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
+        {g.tabs.map(t => isChat(t)
+          ? <ChatSlot key={t.id} t={t} on={t.id === a.id} />
+          : <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
       </div>
     </section>
   );
 }
-/** A hidden tab is display:none, except a Browser tab's: a page under display:none keeps drawing at full rate (its
- *  webview is never told it is hidden), while visibility:hidden stops its frames and keeps its size for coming back.
- *  It stays mounted (a terminal keeps its host, a chat its scroll) but holds still: it is not drawn again while hidden
- *  (memo here, Shown for its own subscriptions), and catches up when it shows. */
+// React keys are local to a parent. Give all chat views one parent across panes so moving a tab
+// doesn't destroy its editor and rebuild the transcript. The slot moves the portal's contents into
+// the right pane before the chat's own layout effects measure it and take focus.
+const isChat = (t: Tab) => t.kind === 'sub' || (t.kind === 'thread' && t.view === 'chat');
+const hosts = new WeakMap<Tab, HTMLDivElement>();
+function chatHost(t: Tab) {
+  let el = hosts.get(t);
+  if (!el) { el = document.createElement('div'); el.style.display = 'contents'; hosts.set(t, el); }
+  return el;
+}
+const ChatSlot = memo(function ChatSlot({ t, on }: { t: Tab; on: boolean }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = chatHost(t);
+    slot.current!.appendChild(host);
+    return () => {
+      host.remove();
+      // A move reconnects the host during this commit. Switching workspace or view can keep
+      // the tab object alive, but shouldn't retain an empty portal and its event listeners.
+      queueMicrotask(() => { if (!host.isConnected && hosts.get(t) === host) hosts.delete(t); });
+    };
+  }, [t]);
+  return <div className={cx('keep', on ? 'on' : 'paused')} ref={slot} />;
+});
+const PaneChat = memo(function PaneChat({ t, on, pane, focused }: { t: Tab; on: boolean; pane: string; focused: boolean }) {
+  return <Shown.Provider value={on}><ChatView t={t} focused={focused} pane={pane} host={chatHost(t)} /></Shown.Provider>;
+}, (a, b) => !a.on && !b.on && a.t === b.t);
+
+/** A webview needs visibility:hidden to stop drawing. */
 const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
   const live = t.kind === 'browser' || t.kind === 'page';
   return (
@@ -243,15 +280,24 @@ function useAltMark() {
 export function Workspace() {
   const s = useApp(), w = ws();
   useAltMark();
-  const many = leaves(w.tree).length > 1;
+  const panes = leaves(w.tree), many = panes.length > 1;
   const f = A.focusedPane(w), zoom = w.zoom && many, all = boxes(w.tree);
   return (
     <div id="work">
-      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}>
-        {leaves(w.tree).map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}
+        onMouseDown={e => {
+          // A chat in a portal bubbles through here, outside the pane's React tree.
+          const id = (e.target as Element).closest<HTMLElement>('.pane')?.dataset.pane;
+          if (id && (w.focus !== id || w.pf || s.sideFocus)) A.focusPane(id);
+        }}>
+        {panes.map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+        {panes.flatMap(g => {
+          const active = activeTab(g), focused = paneFocused(g);
+          return g.tabs.filter(isChat).map(t => <PaneChat key={t.id} t={t} pane={g.id} on={t === active} focused={focused && t === active} />);
+        })}
         {!zoom && splits(w.tree).map(n => <Divider key={n.id} n={n} box={all.get(n.id)!} />)}
       </div>
-      {w.zoom && many && <div className="rail">{leaves(w.tree).map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
+      {w.zoom && many && <div className="rail">{panes.map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
       <Popups />
       {s.layers.length === 0 && null}
     </div>

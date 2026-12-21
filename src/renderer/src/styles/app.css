@@ -11,6 +11,15 @@
 .peek, .peek *, .pane:not(.at-top) .tb, .scrim, .layer, .menu, .dialog, .toast, .seltb { -webkit-app-region: no-drag; }
 /* the header's spacer too: `.tb .drag` above is more specific than `.peek *`, so without these it still moved the window */
 .peek .tb .drag, .pane:not(.at-top) .tb .drag { -webkit-app-region: no-drag; }
+/* The split preview never moves the native window. Keep mouse moves and mouseup in the
+   renderer even when crossing an embedded browser or PDF in a pane. */
+body.pressing-tab :is(webview, iframe) { pointer-events: none; }
+body > .drop .tb { -webkit-app-region: no-drag; }
+body.dragging-tab:not(.dragging-thread) #side::after,
+body.dragging-tab .pane > .body::after,
+body.dragging-tab .peek::after { content: ""; position: absolute; inset: 0; z-index: 19; cursor: grabbing; user-select: none; }
+body > .drop { left: 0; top: 0; contain: layout paint; transition-property: transform, width, height; }
+@media (prefers-reduced-motion: reduce) { body > .drop { transition: none; } }
 /* The first tab bar takes the sidebar's top row when the sidebar hides: its buttons stay exactly where they were */
 .tb.corner { padding-left: 8px; }
 /* macOS: traffic lights sit over the sidebar's top row (or the first tab bar when the sidebar is hidden) */
@@ -23,6 +32,7 @@
 /* Panes keep every tab mounted; only the active one shows. */
 .keep { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .keep.held { position: absolute; inset: 0; visibility: hidden; }
+.keep.paused { position: absolute; inset: 0; content-visibility: hidden; clip-path: inset(100%); }
 
 /* Terminals */
 .term-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
@@ -93,7 +103,7 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 
 /* moving a thread: the row being dragged follows the pointer (the original stays dimmed as .drag-source) */
 #side .row.lift { position: fixed; margin: 0; z-index: 90; pointer-events: none; background: var(--seg-on); color: var(--fg); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3), 0 0 0 1px var(--line-2); }
-body.dragging-thread { user-select: none; cursor: grabbing; }
+body.dragging-thread #side { user-select: none; cursor: grabbing; }
 
 /* Settings: the section list has the keys (VIM-MODEL section 4); while they are in use its picked section shows the
    cursor, the same 1px ring as the sidebar's */

@@ -1,11 +1,11 @@
 // Live follow of a thread's transcript, for sessions written by something other than Skein's chat driver: a
 // `claude` or `codex` started in another terminal, or Skein's own terminal view while the chat view mirrors it.
-// The transcript is tailed (core/tail), its lines kept parsed, and the whole thread re-read on each change (Claude:
+// The transcript is tailed (core/tail), and the whole thread re-read on each change (Claude: the parsed lines
 // folded with the history parser; Codex: read back through its app-server, host.read); the events that are new or changed since the last fold are pushed as chat events, so
 // ids match history exactly and nothing is sent twice. What the turn is doing (running, or ended) is read from
 // the transcript too, and reported for writes nobody in Skein made, so the sidebar shows them (G13 blue dot).
 import { watch as fsWatch, type FSWatcher } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Machine, ThreadEvent, ThreadMeta } from '../shared/types';
@@ -57,13 +57,17 @@ export function claudeTurnState(entries: Rec[]): TurnState {
 }
 
 /** Whether a Codex rollout's last turn is still going. */
+function codexSignal(l: Rec): TurnState | undefined {
+  if (l.type !== 'event_msg') return;
+  const t = String(((l.payload ?? {}) as Rec).type ?? '');
+  if (t === 'task_started' || t === 'turn_started') return 'running';
+  if (t === 'task_complete' || t === 'turn_complete' || t === 'turn_aborted') return 'idle';
+}
+
 export function codexTurnState(lines: Rec[]): TurnState {
   for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i];
-    if (l.type !== 'event_msg') continue;
-    const t = String(((l.payload ?? {}) as Rec).type ?? '');
-    if (t === 'task_started' || t === 'turn_started') return 'running';
-    if (t === 'task_complete' || t === 'turn_complete' || t === 'turn_aborted') return 'idle';
+    const s = codexSignal(lines[i]);
+    if (s) return s;
   }
   return 'idle';
 }
@@ -97,10 +101,8 @@ export interface FollowHost {
   read?(t: ThreadMeta): Promise<ThreadEvent[]>;
 }
 
-export interface Located { path: string; text: string }
-
-/** Where a thread's transcript is and what it holds now, or null when it doesn't exist (yet). */
-export async function locate(t: ThreadMeta, m: Machine): Promise<Located | null> {
+/** On SSH get the file together with its path. Locally the caller decides how much to read. */
+async function source(t: ThreadMeta, m: Machine): Promise<{ path: string; text?: string } | null> {
   // Antigravity keeps no transcript file to follow: its history is read through agy (harness/agy/history.ts)
   if (t.harness === 'agy' || !t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return null;
   if (m.ssh) {
@@ -114,9 +116,79 @@ export async function locate(t: ThreadMeta, m: Machine): Promise<Located | null>
     return nl < 0 ? null : { path: r.stdout.slice(0, nl), text: r.stdout.slice(nl + 1) };
   }
   const path = await localPath(t.harness, t.sessionId);
-  if (!path) return null;
-  const text = await readFile(path, 'utf8').catch(() => null);
-  return text == null ? null : { path, text };
+  return path ? { path } : null;
+}
+
+export interface Located { path: string; text: string }
+
+/** Where a thread's transcript is and what it holds now, or null when it doesn't exist (yet). */
+export async function locate(t: ThreadMeta, m: Machine): Promise<Located | null> {
+  const f = await source(t, m);
+  if (!f) return null;
+  const text = f.text ?? await readFile(f.path, 'utf8').catch(() => null);
+  return text == null ? null : { path: f.path, text };
+}
+
+// Codex supplies the conversation via thread/read. The rollout is only needed for its last
+// start/stop marker and timestamp. Never keep tool output or images from it in a follower.
+interface Rollout { state?: TurnState; at?: number }
+const codexTime = (line: Rec) => {
+  if (!turnLine('codex', line)) return;
+  const at = Date.parse(String(line.timestamp ?? ''));
+  return Number.isNaN(at) ? undefined : at;
+};
+
+function rolloutEnd(text: string, r: Rollout = {}): Rollout {
+  for (let end = text.lastIndexOf('\n'); end > 0 && (!r.state || r.at == null);) {
+    const start = text.lastIndexOf('\n', end - 1) + 1;
+    try {
+      const line = JSON.parse(text.slice(start, end));
+      if (line && typeof line === 'object') { r.state ??= codexSignal(line); r.at ??= codexTime(line); }
+    } catch { /* not JSON */ }
+    end = start - 1;
+  }
+  return r;
+}
+
+interface Baseline { path: string; offset: number; entries: Rec[]; rollout?: Rollout }
+
+/** Read backwards until we have both markers. Usually that's one small read, even for a
+ *  long history. Only decode whole lines: either edge can bisect a UTF-8 sequence. */
+async function recentRollout(path: string): Promise<Baseline | null> {
+  const file = await open(path, 'r');
+  try {
+    const rollout: Rollout = {};
+    let pos = (await file.stat()).size, chunk = 64 * 1024, offset: number | undefined;
+    while (pos && (!rollout.state || rollout.at == null)) {
+      const start = Math.max(0, pos - chunk);
+      const buf = Buffer.alloc(pos - start);
+      const { bytesRead } = await file.read(buf, 0, buf.length, start);
+      if (bytesRead !== buf.length) return null;   // truncated under us, retry from the start
+      const first = start ? buf.indexOf(10) + 1 : 0;
+      const end = buf.lastIndexOf(10) + 1;
+      // A single tool result can be larger than the chunk. Widen it until a line fits.
+      if (start && (!first || first === end)) { chunk *= 2; continue; }
+      offset ??= start + end;
+      rolloutEnd(buf.toString('utf8', first, end), rollout);
+      pos = start + first;
+      if (chunk < 1 << 20) chunk *= 2;   // a long active turn: fewer trips to disk
+    }
+    return { path, offset: offset ?? 0, entries: [], rollout };
+  } finally { await file.close(); }
+}
+
+async function baseline(t: ThreadMeta, m: Machine): Promise<Baseline | null> {
+  const f = await source(t, m);
+  if (!f) return null;
+  if (t.harness === 'codex' && f.text === undefined) {
+    const recent = await recentRollout(f.path);
+    if (recent) return recent;
+  }
+  const text = f.text ?? await readFile(f.path, 'utf8');
+  // A last line without its newline is still being written: leave it for the tail.
+  const whole = text.slice(0, text.lastIndexOf('\n') + 1);
+  const base = { path: f.path, offset: Buffer.byteLength(whole) };
+  return t.harness === 'codex' ? { ...base, entries: [], rollout: rolloutEnd(whole) } : { ...base, entries: jsonLines(whole) };
 }
 
 export const claudeRoot = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
@@ -160,7 +232,8 @@ export interface FollowerOptions {
 export class Follower {
   path: string | null = null;
   private entries: Rec[] = [];
-  private fresh: Rec[] = [];
+  private rollout?: Rollout;
+  private fresh: 'none' | 'activity' | 'ended' = 'none';
   private snap = new Map<string, string>();
   private tail: { stop(): void; kick?(): void } | null = null;
   private offset = 0;
@@ -174,23 +247,25 @@ export class Follower {
   private get t() { return this.host.thread(this.id); }
   private now() { return (this.o.now ?? Date.now)(); }
 
+  private reset(found: Baseline | null) {
+    this.path = found?.path ?? null;
+    this.offset = found?.offset ?? 0;
+    this.entries = found?.entries ?? [];
+    this.rollout = found?.rollout;
+    this.fresh = 'none';
+  }
+
   /** Read the transcript as it is now: its events, which become the baseline later pushes are measured against.
    *  null: there is no transcript (yet). A running tail continues from the new end. */
   async load(): Promise<ThreadEvent[] | null> {
     const t = this.t; if (!t) return null;
     const m = this.host.machine(t.machine);
-    const found = await locate(t, m).catch(() => null);
+    const found = await baseline(t, m).catch(() => null);
     if (!found) return null;
     const following = !!this.tail;
     this.tail?.stop(); this.tail = null;
     this.flushTimer();
-    // a last line without its newline is still being written: leave it for the tail
-    const end = found.text.lastIndexOf('\n') + 1;
-    const whole = found.text.slice(0, end);
-    this.path = found.path;
-    this.offset = Buffer.byteLength(whole);
-    this.entries = jsonLines(whole);
-    this.fresh = [];
+    this.reset(found);
     const events = await this.fold();
     this.snap = new Map(events.map(e => [e.id, JSON.stringify(e)]));
     this.loaded = true;
@@ -204,12 +279,8 @@ export class Follower {
     const was = this.following;
     this.stop();
     const t = this.t; if (!t) return;
-    const found = await locate(t, this.host.machine(t.machine)).catch(() => null);
-    const end = found ? found.text.lastIndexOf('\n') + 1 : 0;
-    this.path = found?.path ?? null;
-    this.offset = found ? Buffer.byteLength(found.text.slice(0, end)) : 0;
-    this.entries = found ? jsonLines(found.text.slice(0, end)) : [];
-    this.fresh = [];
+    const found = await baseline(t, this.host.machine(t.machine)).catch(() => null);
+    this.reset(found);
     this.loaded = !!found;
     await this.refold();
     if (was) this.start();
@@ -220,7 +291,7 @@ export class Follower {
     if (this.tail || !this.path || !this.loaded) return;
     const t = this.t; if (!t) return;
     const m = this.host.machine(t.machine);
-    const sink: TailSink = { lines: ls => this.onLines(ls), reset: () => { this.entries = []; this.fresh = []; } };
+    const sink: TailSink = { lines: ls => this.onLines(ls), reset: () => { this.entries = []; this.fresh = 'none'; if (this.rollout) this.rollout = {}; } };
     this.tail = this.o.tail ? this.o.tail(this.path, this.offset, sink, m)
       : m.ssh ? new RemoteTail(m, this.path, this.offset, sink) : new LocalTail(this.path, this.offset, sink);
   }
@@ -233,7 +304,19 @@ export class Follower {
 
   private onLines(ls: string[]) {
     let n = 0;
-    for (const l of ls) { try { const o = JSON.parse(l); if (o && typeof o === 'object') { this.entries.push(o); this.fresh.push(o); n++; } } catch { /* not JSON */ } }
+    const harness = this.rollout ? 'codex' : 'claude';
+    for (const l of ls) {
+      try {
+        const o = JSON.parse(l);
+        if (!o || typeof o !== 'object') continue;
+        if (this.rollout) {
+          this.rollout.state = codexSignal(o) ?? this.rollout.state;
+          this.rollout.at = codexTime(o) ?? this.rollout.at;
+        } else this.entries.push(o);
+        if (this.fresh !== 'ended' && turnLine(harness, o)) this.fresh = endsTurn(harness, [o]) ? 'ended' : 'activity';
+        n++;
+      } catch { /* not JSON */ }
+    }
     if (!n) return;
     this.lastWrite = this.now();
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.refold(); }, this.o.throttle ?? 250);
@@ -258,25 +341,25 @@ export class Follower {
   private async refoldOnce() {
     const t = this.t; if (!t) return;
     const owner = this.host.owner(this.id);
-    // the lines this read answers for; any that land while it is out belong to the next one
-    const fresh = this.fresh; this.fresh = [];
+    // The activity this read answers for. Lines that land while it is out belong to the next one.
+    const fresh = this.fresh; this.fresh = 'none';
     const events = await this.fold();
     const next = new Map<string, string>();
     for (const e of events) next.set(e.id, JSON.stringify(e));
-    // a rewind in the terminal (double-esc) leaves the old branch in the file; the chat lets go of what it showed
-    // from it before the new branch's events arrive
-    const gone = [...this.snap.keys()].filter(id => !next.has(id));
-    if (owner !== 'driver' && gone.length) this.host.drop(this.id, gone);
-    for (const e of events) {
-      const j = next.get(e.id)!;
-      // the chat driver pushes its own turn as it streams; the transcript only catches the baseline up
-      if (owner !== 'driver' && this.snap.get(e.id) !== j) this.host.event(this.id, e, this.snap.has(e.id));
+    // The chat driver pushes its own turn as it streams. Only catch the baseline up in that case.
+    if (owner !== 'driver') {
+      // A rewind leaves the old branch in the file. Drop its events before pushing the new ones.
+      const gone = [...this.snap.keys()].filter(id => !next.has(id));
+      if (gone.length) this.host.drop(this.id, gone);
+      for (const e of events) {
+        if (this.snap.get(e.id) !== next.get(e.id)) this.host.event(this.id, e, this.snap.has(e.id));
+      }
     }
     this.snap = next;
     // bookkeeping alone (a process exiting writes some) is nobody using the thread
-    if (owner || !fresh.some(l => turnLine(t.harness, l))) return;
+    if (owner || fresh === 'none') return;
     const state = this.state();
-    this.host.activity(this.id, { state, ended: state === 'idle' && endsTurn(t.harness, fresh) });
+    this.host.activity(this.id, { state, ended: state === 'idle' && fresh === 'ended' });
     if (this.stale) clearTimeout(this.stale);
     this.stale = state === 'running' ? setTimeout(() => { this.stale = null; if (!this.host.owner(this.id)) this.host.activity(this.id, { state: 'idle', ended: false }); }, STALE_MS) : null;
     this.stale?.unref?.();
@@ -285,12 +368,13 @@ export class Follower {
   /** The turn state from the transcript; a write long ago means whoever was writing has stopped. */
   state(): TurnState {
     const t = this.t; if (!t) return 'idle';
-    const s = t.harness === 'claude' ? claudeTurnState(this.entries) : codexTurnState(this.entries);
+    const s = t.harness === 'claude' ? claudeTurnState(this.entries) : this.rollout?.state ?? 'idle';
     return s === 'running' && this.lastWrite && this.now() - this.lastWrite > STALE_MS ? 'idle' : s;
   }
 
   /** ms since the transcript's last conversation entry was written, from its own timestamps (for a first look). */
   lastEntryAge(): number {
+    if (this.rollout) return this.rollout.at == null ? Infinity : this.now() - this.rollout.at;
     const h = this.t?.harness ?? 'claude';
     for (let i = this.entries.length - 1; i >= 0; i--) {
       if (!turnLine(h, this.entries[i])) continue;
@@ -394,10 +478,9 @@ export class Follows {
     if (f?.following && !o.fresh) return f.state();
     // a look of its own: the follower's baseline stays where it is, so live pushes miss nothing
     const t = this.host.thread(id); if (!t) return 'idle';
-    const found = await locate(t, this.host.machine(t.machine)).catch(() => null);
+    const found = await baseline(t, this.host.machine(t.machine)).catch(() => null);
     if (!found) return 'idle';
-    const entries = jsonLines(found.text.slice(0, found.text.lastIndexOf('\n') + 1));
-    return t.harness === 'claude' ? claudeTurnState(entries) : codexTurnState(entries);
+    return t.harness === 'claude' ? claudeTurnState(found.entries) : found.rollout?.state ?? 'idle';
   }
 
   /** Let go of a thread (it moved, or was removed): the next look starts from its record. */

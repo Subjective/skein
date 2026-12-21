@@ -8,7 +8,6 @@ import { FileView } from './FileView';
 import { BrowserView } from './BrowserView';
 import { PageView } from './PageView';
 import { watchTurns } from './repo';
-import './tools.css';
 
 // snapshots for "Last agent turn" are taken whether or not a Changes tab is open
 watchTurns();

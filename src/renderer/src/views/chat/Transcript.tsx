@@ -1,12 +1,12 @@
 // A thread's events as a conversation: your messages as bubbles, each reply as one block of prose,
 // tool rows, diffs, plans and requests. Rows the reader treats as one line carry the classes in reader.ts ROWS.
 import { openLightbox } from '../../ui/Lightbox';
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { BgTask, Density, Harness, StepKind, ThreadEvent, ThreadMeta } from '@shared/types';
 import { dur, workedMs, workedSpan } from '@shared/duration';
 import { api } from '../../api';
-import { machine, S, toast } from '../../state/store';
+import { machine, S, Shown, toast } from '../../state/store';
 import type { IconName } from '../../ui/icons';
 import { Button, cx, Icon, IconButton, Spinner } from '../../ui/primitives';
 import { harnessName, subName } from '../../shell/meta';
@@ -254,8 +254,8 @@ const took = (ms: number) => (ms < 9950 ? `${(ms / 1000).toFixed(1)}s` : dur(ms)
 /** When a running command was first seen, for one whose harness gives no start (Codex): its clock starts here. */
 const SEEN = new Map<string, number>();
 function Ticking({ since }: { since: number }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  const [, tick] = useState(0), shown = useContext(Shown);
+  useEffect(() => { if (!shown) return; const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, [shown]);
   return <>{dur(Date.now() - since)}</>;
 }
 
@@ -288,12 +288,16 @@ const copyOf = (text: string, what: string) => void navigator.clipboard?.writeTe
  *  first frame the element shows in. */
 function observeSize(el: Element, measure: () => void) {
   // one observer for all of them, so the replies that come into view together redraw once
-  sizes ??= new ResizeObserver(es => flushSync(() => { for (const e of es) sized.get(e.target)?.(); }));
+  sizes ??= new ResizeObserver(measureSizes);
   sized.set(el, measure); sizes.observe(el);
   return () => { sized.delete(el); sizes?.unobserve(el); };
 }
 const sized = new Map<Element, () => void>();
 let sizes: ResizeObserver | undefined;
+// The shared observer outlives every tab. Its callback must not share the first cleanup's closure over el.
+function measureSizes(es: ResizeObserverEntry[]) {
+  flushSync(() => { for (const e of es) sized.get(e.target)?.(); });
+}
 /** A long command shows its first lines, fading, with Show more on the fade; the choice is kept per command. */
 const CMD_LINES = 6, CMD_ALL = new Set<string>();
 

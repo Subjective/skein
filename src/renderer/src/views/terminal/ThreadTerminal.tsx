@@ -59,7 +59,7 @@ export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
     void api.chat.drive(cur.id, 'chat');
     if (code === 0) { const e = termOf(t.id); if (e) e.exited = undefined; A.setView(t, 'chat'); toast(<><b>Claude Code</b> exited. Chat has the thread again</>, { icon: 'claude' }); }
   };
-  const host = useTerminal(t, focused, spec, onExit);
+  const { host } = useTerminal(t, focused, spec, onExit);
   const e0 = termOf(t.id);
   if (e0 && th) {
     e0.onTitle = title => onTitle(th.id, title);

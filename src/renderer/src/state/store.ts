@@ -1,6 +1,6 @@
 // App state for the renderer. One mutable object, one version counter: components read `S` and re-render
 // when `update` bumps the version. Simple and fast enough for a window's worth of UI.
-import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { AppInfo } from '@shared/api';
 import type { AuthPrompt, Group, Machine, Settings, ThreadMeta } from '@shared/types';
 import type { Surface } from '../input/dispatcher';
@@ -86,16 +86,15 @@ export function until<T>(get: () => T | undefined, ms: number): Promise<T | unde
 /** False inside a tab that is kept mounted but hidden (Workspace's Keep): its views hold still until it shows again,
  *  so a keystroke or a streamed word redraws only what is on screen, however many tabs are open. */
 export const Shown = createContext(true);
-/** useSyncExternalStore that, inside a hidden tab, keeps the snapshot it last drew with (showing the tab redraws it). */
+// Stop notifying hidden tabs entirely. A change of context renders them with the current snapshot on show.
+const paused = () => () => {};
+const hidden = () => 0;
 export function useStore(sub: (f: () => void) => () => void, snap: () => string | number) {
-  const shown = useContext(Shown), held = useRef<string | number | undefined>(undefined);
-  useSyncExternalStore(sub, () => (shown || held.current === undefined ? (held.current = snap()) : held.current));
+  const shown = useContext(Shown);
+  useSyncExternalStore(shown ? sub : paused, shown ? snap : hidden);
 }
 /** Re-render this component on every state change. */
 export function useApp(): AppState { useStore(subscribe, () => version); return S; }
-/** Re-render this component only when what `pick` reads from the state changes. It returns a string or number made
- *  of everything the component draws from the state (compared by value). For things drawn many times, like rows. */
-export function useSel(pick: () => string | number): AppState { useStore(subscribe, pick); return S; }
 
 export const ws = (): Workspace => S.workspaces.find(w => w.id === S.wid) || S.workspaces[0];
 export const thread = (id?: string) => (id ? S.threads.find(t => t.id === id) : undefined);

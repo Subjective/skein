@@ -65,10 +65,15 @@ export function scrollback(tabId: string) {
   t.term.blur(); paint(tabId); update(s => { s.tick++; });
 }
 
-export function leave(tabId: string) {
-  const t = termOf(tabId), r = reading.get(tabId);
+export function forgetScrollback(tabId: string) {
+  const r = reading.get(tabId);
   if (r) { for (const x of r.marks) { x.d?.dispose(); x.m.dispose(); } }
   reading.delete(tabId);
+}
+
+export function leave(tabId: string) {
+  const t = termOf(tabId);
+  forgetScrollback(tabId);
   if (t) { t.term.clearSelection(); t.term.scrollToBottom(); t.term.focus(); }
   update(s => { s.tick++; });
 }

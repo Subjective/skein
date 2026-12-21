@@ -35,6 +35,7 @@ export function reload(thread: string) {
  *  A harness may name the same message differently in its transcript (Codex numbers its rollout lines, the live
  *  prompt carries a client id), so a snapshot message with the same kind and text as a push is that push, once. */
 export function mergeSnapshot(snap: ThreadEvent[], pushed: ThreadEvent[]): ThreadEvent[] {
+  if (!pushed.length) return snap.slice();
   const ids = new Set(pushed.map(e => e.id));
   const same = new Map<string, number>();
   const sig = (e: ThreadEvent) => ((e.t === 'user' || e.t === 'text') ? e.t + '\0' + e.text.trim() : null);
@@ -46,9 +47,10 @@ export function mergeSnapshot(snap: ThreadEvent[], pushed: ThreadEvent[]): Threa
     if (ids.has(e.id)) continue;
     const k = sig(e), n = k ? same.get(k) ?? 0 : 0;
     if (n) { same.set(k!, n - 1); continue; }
-    kept.unshift(e);
+    kept.push(e);
   }
-  return [...kept, ...pushed];
+  // One reversal keeps a long history linear even when its first live event arrived during the read.
+  return kept.reverse().concat(pushed);
 }
 
 /** Apply a pushed event: replace the one with the same id, else append. */
@@ -133,7 +135,15 @@ export const TOK = /⁣[^⁣]*⁣/g;
 /** A chip's lead: an em space and a thin space, which hold the chat icon the composer draws over them (as Cursor's). */
 export const QI = '\u2003\u2009';
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-export const tokenOf = (q: Quote) => `${TK}${QI}“${clip(q.text.replace(/\s+/g, ' '), 40)}”${TK}`;
+// A large selection is represented by the same short chip across many keystrokes.
+const tokens = new WeakMap<Quote, { text: string; token: string }>();
+export function tokenOf(q: Quote) {
+  const prev = tokens.get(q);
+  if (prev?.text === q.text) return prev.token;
+  const token = `${TK}${QI}“${clip(q.text.replace(/\s+/g, ' '), 40)}”${TK}`;
+  tokens.set(q, { text: q.text, token });
+  return token;
+}
 /** A draft saved before chips had their icon: give each of its quotes the icon's space, so it still sends. */
 export function withIcons(t: string) { return t.replace(/⁣“([^⁣]*)⁣/g, (_, x: string) => `${TK}${QI}“${x}${TK}`); }
 /** A quote as Markdown: a block quote on lines of its own. */
@@ -189,8 +199,11 @@ const gone = new Map<string, Quote>();
 /** Keep quotes in step with the chips in the text, in text order: one was deleted, the text was replaced, a
  *  chip was yanked and put again (the copy points at the same place), or a deletion was undone. */
 export function syncQuotes(d: Draft): Quote[] {
+  if (!d.quotes.length && !d.text.includes(TK)) return d.quotes;
+  const chips = d.text.match(TOK) || [];
+  if (chips.length === d.quotes.length && chips.every((m, i) => m === tokenOf(d.quotes[i]))) return d.quotes;
   const pool = [...d.quotes];
-  const out = (d.text.match(TOK) || []).map(m => {
+  const out = chips.map(m => {
     const i = pool.findIndex(q => tokenOf(q) === m);
     if (i >= 0) return pool.splice(i, 1)[0];
     const twin = d.quotes.find(q => tokenOf(q) === m);
@@ -232,16 +245,24 @@ export function offsetsIn(el: Element, range: Range): { start: number; len: numb
  *  a selection takes its mark off the reply; Undo brings the draft, and the mark, back. */
 function* allQuotes(): Generator<Quote> {
   for (const [k, t] of tabs) {
+    if (!t.draft.quotes.length && !t.edit?.draft.quotes.length) continue;
     if (thread(k.split(':')[0])?.archived) continue;
     yield* t.draft.quotes; if (t.edit) yield* t.edit.draft.quotes;
   }
 }
 let hotQuote: string | null = null, flash: string | null = null;
-/** What was last painted: the quotes (with the hot one) and the ranges drawn for them. */
-let painted = '', drawn: Range[] = [], later = 0;
-const live = (r: Range) => r.startContainer.isConnected && r.endContainer.isConnected;
+/** Live DOM ranges collapse when their source is removed, even when both endpoints remain connected. */
+interface Mark { id: string; range: Range }
+let painted = '', drawn: Mark[] = [], later = 0;
+const live = ({ range: r }: Mark) => !r.collapsed && r.startContainer.isConnected && r.endContainer.isConnected;
+function colorMarks() {
+  if (!HL) return;
+  const norm = new Highlight(), hot = new Highlight();
+  for (const { id, range } of drawn) (id === hotQuote || id === flash ? hot : norm).add(range);
+  HL.set('note', norm); HL.set('note-hot', hot);
+}
 /** Light up every waiting quote's source. Composers call this on every render, so it does the page-wide work only
- *  when the quotes, the hot one or a lit source changed; otherwise it looks again once typing pauses (a source that
+ *  when the quotes or a lit source changed; otherwise it looks again once typing pauses (a source that
  *  appeared since, such as a thread opened in another pane). */
 /** Quotes of things outside Skein's own DOM (an element of a web page, views/tools/annotate): told every paint, so
  *  their pages keep them lit. */
@@ -255,13 +276,13 @@ export function paintQuotes(force = false) {
   outside?.([...allQuotes()], hotQuote, flash);
   if (!HL) return;
   const qs = [...allQuotes()].filter(q => q.src && q.start != null && q.len != null);
-  const key = `${hotQuote}|${flash}|` + qs.map(q => `${q.id}:${q.src}:${q.start}:${q.len}`).join(',');
+  const key = `${flash}|` + qs.map(q => `${q.id}:${q.src}:${q.start}:${q.len}`).join(',');
   if (!force && key === painted && drawn.every(live)) {
     if (qs.length) { clearTimeout(later); later = window.setTimeout(() => paintQuotes(true), 300); }
     return;
   }
   clearTimeout(later);
-  const norm = new Highlight(), hot = new Highlight(), ranges: Range[] = [];
+  const ranges: Mark[] = [];
   // one pass over the page for all the sources, not one per quote
   const want = new Set(qs.map(q => q.src!)), els = new Map<string, Element[]>();
   if (want.size) for (const el of document.querySelectorAll('[data-src]')) {
@@ -270,13 +291,18 @@ export function paintQuotes(force = false) {
   }
   for (const q of qs) for (const el of els.get(q.src!) ?? []) {
     const r = rangeIn(el, q.start!, q.len!);
-    if (r) { (q.id === hotQuote || q.id === flash ? hot : norm).add(r); ranges.push(r); }
+    if (r) ranges.push({ id: q.id, range: r });
   }
   painted = key; drawn = ranges;
-  HL.set('note', norm); HL.set('note-hot', hot);
+  colorMarks();
 }
-/** The quote under the pointer (null when none). */
-export function hoverQuote(id: string | null) { if (hotQuote !== id) { hotQuote = id; paintQuotes(); } }
+/** Hover changes only the colour of a known source. Reuse its range instead of searching every open transcript. */
+export function hoverQuote(id: string | null) {
+  if (hotQuote === id) return;
+  hotQuote = id;
+  if ((!id || drawn.some(mark => mark.id === id)) && drawn.every(live)) colorMarks();
+  else paintQuotes(true);
+}
 /** Scroll a quote's source into view and flash it. false when it is not on screen. */
 export function revealQuote(q: Quote): boolean {
   if (!q.src) return false;

@@ -35,13 +35,16 @@ function send(tabId: string, t: TermEntry, bytes: Uint8Array) {
   const remote = !!m?.ssh;
   const name = `paste-${++n}-${Date.now().toString(36)}.png`;
   const run = async () => {
+    if (t.disposed) return;
     if (remote) setUpload(tabId, { name, host: m!.name, state: 'up', pct: 0, retry: run });
     try {
       const path = await api.images.toInbox(t.spec.machine, bytes, name);
+      if (t.disposed) return;
       setUpload(tabId, null);
       t.term.paste((/\s/.test(path) ? `"${path}"` : path) + ' ');
       t.term.focus();
     } catch (e) {
+      if (t.disposed) return;
       const now = machine(t.spec.machine), msg = String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
       setUpload(tabId, { name, host: now?.name ?? 'this machine', state: 'fail', pct: uploads.get(tabId)?.pct ?? 0, error: msg, retry: run });
     }
@@ -66,7 +69,7 @@ export async function pasteClipboard(tabId: string, t: TermEntry) {
     }
   } catch { /* no permission or no image: fall back to text */ }
   const text = await navigator.clipboard.readText().catch(() => '');
-  if (text) t.term.paste(text);
+  if (text && !t.disposed) t.term.paste(text);
 }
 
 export const discardUpload = (tabId: string) => setUpload(tabId, null);

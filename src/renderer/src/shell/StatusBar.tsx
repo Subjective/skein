@@ -3,6 +3,8 @@
 // pick where its thread starts; the branch
 // opens the branch picker (leader g). The branch is the folder's live one, read again when the tab or the
 // thread's state changes and when the window comes back (no polling here; Changes polls while it shows).
+import { useSyncExternalStore } from 'react';
+import { watchMode } from '../input/surfaces';
 import { kb } from '../input/platform';
 import { tildify } from './meta';
 import * as A from '../state/actions';
@@ -33,7 +35,7 @@ export function StatusBar() {
   const fresh = t.kind === 'new' ? newPlace(t) : null;
   const m = fresh ? fresh.m : machine(th?.machine || t.machine || ws().machine);
   const dir = fresh ? fresh.dir : th?.dir || t.dir || ws().dir;
-  const mode = currentMode();
+  const mode = useSyncExternalStore(watchMode, currentMode);
   // the live branch; the thread's recorded one until the first look answers; none outside a repository
   const branch = branchOf(useRepoLook(m?.id, dir, th?.status), th?.branch);
   const movable = (!!th && !th.side && !th.archived) || !!fresh;

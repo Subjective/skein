@@ -11,6 +11,7 @@ import * as A from '../state/actions';
 import { findPane, leaves, mkPane, mkTab, splitAt, type Tab } from '../state/layout';
 import { S, update, ws } from '../state/store';
 import { reduced } from '../ui/motion';
+import { captureKeys } from './keyboard';
 import { tabMeta } from './meta';
 import { fileIconHtml } from '../ui/FileIcon';
 
@@ -31,7 +32,7 @@ export function zoneOf(r: { left: number; top: number; width: number; height: nu
 
 export interface PaneDrag {
   /** Follow the pointer; returns whether it is over a pane. */
-  track(x: number, y: number): boolean;
+  track(x: number, y: number, target?: Element): boolean;
   /** Let go: lands where the preview showed (false when it was over no pane). */
   drop(x: number, y: number): boolean;
   /** Take everything off the screen without landing. */
@@ -44,66 +45,77 @@ export interface PaneDrag {
 export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | null; dx: number; dy: number; width?: number; outside?: 'popout' | 'none' }): PaneDrag {
   const m = tabMeta(o.tab);
   const lift = mk(`<div class="tab on lift">${o.tab.kind === 'file' && o.tab.path ? fileIconHtml(o.tab.path) : svg(m.icon)}<span class="t">${esc(m.title)}</span></div>`);
+  const width = o.src?.getBoundingClientRect().width ?? o.width;
   document.body.appendChild(lift);
-  const w = o.src ? o.src.getBoundingClientRect().width : o.width || lift.offsetWidth;   // the lifted tab keeps the width it had
+  const w = width || lift.offsetWidth;   // the lifted tab keeps the width it had
   lift.style.width = w + 'px';
   const ghost = mk('<div class="tab ghost"></div>'); ghost.style.width = w + 'px';         // ...and so does the slot it leaves
   const home = o.src ? o.src.parentElement as HTMLElement : null;
   if (o.src) { o.src.parentElement!.insertBefore(ghost, o.src); o.src.classList.add('dragging'); }
-  const hint = mk('<div class="drop"></div>');
+  const hint = mk(`<div class="drop"><div class="dz">${svg(m.icon, 'xl')}</div></div>`);
+  const header = mk(`<div class="tb"><div class="tabs"><div class="tab ghost" style="width:${w}px"></div></div></div>`);
   document.body.classList.add('dragging-tab');
-  let over: Over = null, hz = '', stay = false;
+  let over: Over = null, stay = false;
   const live = (el: Element) => [...el.querySelectorAll<HTMLElement>('.tab:not(.dragging)')];
 
-  // move the slot in the DOM and let every tab glide from where it was drawn to where it now belongs
+  // Only the two bars exchanging the slot can shift. Read each set of positions together:
+  // interleaving getAnimations, layout reads and animate forces a fresh layout for every tab.
+  const glides = new WeakMap<HTMLElement, Animation>();
   const place = (parent: HTMLElement | null, before: Element | null) => {
-    if (ghost.parentElement === parent && ghost.nextElementSibling === before) return;
-    if (!parent && !ghost.parentElement) return;
-    const all = [...document.querySelectorAll<HTMLElement>('.pane .tabs .tab')];
-    const was = new Map(all.map(t => [t, t.getBoundingClientRect().left]));
+    const prev = ghost.parentElement;
+    if (prev === parent && ghost.nextElementSibling === before) return;
+    const tabs = reduced() ? [] : [...(prev ? live(prev) : []), ...(parent && parent !== prev ? live(parent) : [])];
+    const was = tabs.map(t => t.getBoundingClientRect().left);
+    for (const t of tabs) glides.get(t)?.cancel();
     if (parent) parent.insertBefore(ghost, before); else ghost.remove();
-    if (reduced()) return;
-    for (const t of document.querySelectorAll<HTMLElement>('.pane .tabs .tab')) {
-      t.getAnimations?.().forEach(a => a.cancel());
-      const d = (was.get(t) ?? NaN) - t.getBoundingClientRect().left;
-      if (d) t.animate?.([{ transform: `translateX(${d}px)` }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2, .8, .2, 1)' });
-    }
+    const shifts = tabs.map((t, i) => t === ghost && !parent ? 0 : was[i] - t.getBoundingClientRect().left);
+    tabs.forEach((t, i) => {
+      if (shifts[i]) glides.set(t, t.animate([{ transform: `translateX(${shifts[i]}px)` }, { transform: 'none' }], { duration: 170, easing: 'cubic-bezier(.2, .8, .2, 1)' }));
+    });
   };
   const goHome = () => { if (o.src?.isConnected && home) place(home, o.src); else place(null, null); };
-  // keep the slot under the pointer within a bar, one neighbour at a time, by layout position: offsetLeft is not
-  // moved by the glide (a transform), so the slot doesn't swap back and forth while the tabs are still sliding
+  // Find the last neighbour crossed before moving the slot once. Tabs beyond that neighbour
+  // haven't shifted yet. Layout offsets ignore transforms, so a glide can't reverse the swap.
   const slot = (tabs: HTMLElement, x: number | null) => {
-    const r = tabs.getBoundingClientRect();
-    const mid = (t: HTMLElement) => r.left - tabs.scrollLeft + t.offsetLeft - (t.offsetParent === tabs ? 0 : tabs.offsetLeft) + t.offsetWidth / 2;
-    if (ghost.parentElement !== tabs) { const ts = live(tabs), i = x == null ? -1 : ts.findIndex(t => x < mid(t)); return place(tabs, i < 0 ? null : ts[i]); }
-    if (x == null) return;   // over this bar's own pane: the slot stays where it is
-    for (let n = 0; n < 12; n++) {
-      const ts = live(tabs), i = ts.indexOf(ghost), p = ts[i - 1], nx = ts[i + 1];
-      if (p && x < mid(p)) place(tabs, p); else if (nx && x > mid(nx)) place(tabs, nx.nextElementSibling); else break;
-    }
+    if (x == null) { if (ghost.parentElement !== tabs) place(tabs, null); return; }
+    const left = tabs.getBoundingClientRect().left - tabs.scrollLeft;
+    const mid = (t: HTMLElement) => left + t.offsetLeft - (t.offsetParent === tabs ? 0 : tabs.offsetLeft) + t.offsetWidth / 2;
+    const ts = live(tabs), i = ts.indexOf(ghost);
+    if (i < 0) return place(tabs, ts.find(t => x < mid(t)) ?? null);
+    let dest = i;
+    while (dest > 0 && x < mid(ts[dest - 1])) dest--;
+    if (dest < i) return place(tabs, ts[dest]);
+    while (dest + 1 < ts.length && x > mid(ts[dest + 1])) dest++;
+    if (dest > i) place(tabs, ts[dest].nextElementSibling);
   };
   // a pane the tab can split: not its own pane when it is that pane's only tab
   const ok = (pe: HTMLElement) => pe.dataset.pane !== o.from || (findPane(ws().tree, o.from!)?.tabs.length ?? 0) > 1;
 
   // what the pointer is over, and its preview; the preview box is written only when the pane or zone changes
-  const look = (x: number, y: number) => {
-    const under = document.elementFromPoint(x, y), bar = under?.closest<HTMLElement>('.pane > .tb'), pe = under?.closest<HTMLElement>('.pane[data-pane]');
-    over = null; stay = false;
-    if (bar && pe) { hint.remove(); hz = ''; slot(bar.querySelector<HTMLElement>('.tabs')!, x); over = { pane: pe.dataset.pane!, bar: true }; return true; }
-    if (!pe) { hint.remove(); hz = ''; goHome(); return false; }
-    const z = zoneOf(pe.getBoundingClientRect(), x, y);
+  const look = (x: number, y: number, under = document.elementFromPoint(x, y)) => {
+    const bar = under?.closest<HTMLElement>('.pane > .tb'), pe = under?.closest<HTMLElement>('.pane[data-pane]');
+    stay = false;
+    if (bar && pe) { hint.remove(); slot(bar.querySelector<HTMLElement>('.tabs')!, x); over = { pane: pe.dataset.pane!, bar: true }; return true; }
+    if (!pe) { over = null; hint.remove(); goHome(); return false; }
+    const r = pe.getBoundingClientRect(), z = zoneOf(r, x, y);
     // over its own pane where a drop changes nothing (the middle, or anywhere when it is the only tab): no preview,
     // the slot goes home, and letting go there snaps the tab back like a cancelled drag (VS Code does the same)
-    if (pe.dataset.pane === o.from && (z === 'c' || !ok(pe))) { hint.remove(); hz = ''; goHome(); stay = true; return true; }
-    if (z === 'c') slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);   // another pane's middle: it joins that pane's tabs and takes over the body
-    else place(null, null);                                                     // edge: it becomes its own pane in that half
-    if (z + pe.dataset.pane !== hz) {
-      hz = z + pe.dataset.pane;
-      hint.innerHTML = (z === 'c' ? '' : `<div class="tb"><div class="tabs"><div class="tab ghost" style="width:${w}px"></div></div></div>`) + `<div class="dz">${svg(m.icon, 'xl')}</div>`;
-      const r = pe.getBoundingClientRect(), tb = pe.querySelector('.tb')?.getBoundingClientRect().height || 40, s = hint.style;
-      s.left = (z === 'r' ? r.left + r.width / 2 : r.left) + 'px'; s.top = (z === 'b' ? r.top + r.height / 2 : z === 'c' ? r.top + tb : r.top) + 'px';
-      s.width = (z === 'l' || z === 'r' ? r.width / 2 : r.width) + 'px'; s.height = (z === 't' || z === 'b' ? r.height / 2 : z === 'c' ? r.height - tb : r.height) + 'px';
+    if (pe.dataset.pane === o.from && (z === 'c' || !ok(pe))) { over = null; hint.remove(); goHome(); stay = true; return true; }
+    if (over && 'zone' in over && over.pane === pe.dataset.pane && over.zone === z) return true;
+    const tb = z === 'c' ? pe.querySelector('.tb')?.getBoundingClientRect().height || 40 : 0;
+    if (z === 'c') {
+      slot(pe.querySelector<HTMLElement>('.tb .tabs')!, null);
+      header.remove();
+    } else {
+      place(null, null);
+      if (header.parentElement !== hint) hint.prepend(header);
     }
+    const s = hint.style;
+    const left = z === 'r' ? r.left + r.width / 2 : r.left;
+    const top = z === 'b' ? r.top + r.height / 2 : r.top + tb;
+    s.transform = `translate(${left}px, ${top}px)`;
+    s.width = (z === 'l' || z === 'r' ? r.width / 2 : r.width) + 'px';
+    s.height = (z === 't' || z === 'b' ? r.height / 2 : r.height - tb) + 'px';
     if (!hint.isConnected) document.body.appendChild(hint);
     over = { pane: pe.dataset.pane!, zone: z };
     return true;
@@ -111,7 +123,7 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
 
   const api: PaneDrag = {
     // read the layout first, then move the lifted tab: writing its transform first would make every move lay out twice
-    track(x, y) { const on = look(x, y); lift.style.transform = `translate(${x - o.dx}px, ${y - o.dy}px)`; return on; },
+    track(x, y, target) { const on = look(x, y, target); lift.style.transform = `translate(${x - o.dx}px, ${y - o.dy}px)`; return on; },
     drop(x, y) {
       // where the slot sits among the bar's other tabs is where the tab lands
       const index = over && ghost.parentElement ? live(ghost.parentElement).indexOf(ghost) : undefined;
@@ -123,26 +135,55 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
       return !!at;
     },
     cancel() { lift.remove(); hint.remove(); ghost.remove(); o.src?.classList.remove('dragging'); document.body.classList.remove('dragging-tab'); },
-    show(on) { lift.style.visibility = on ? '' : 'hidden'; if (!on) { hint.remove(); hz = ''; goHome(); over = null; stay = false; } },
+    show(on) { lift.style.visibility = on ? '' : 'hidden'; if (!on) { hint.remove(); goHome(); over = null; stay = false; } },
   };
   return api;
+}
+
+/** Both a tab and a thread row can cross into a guest webview in the very first move.
+ *  Keep that move in this window from the press onwards, even before the 5px drag threshold.
+ *  A click does nothing here. After crossing the threshold, finish without an event cancels. */
+export function followTabPress(e: React.MouseEvent, move: (ev: MouseEvent) => void, finish: (ev?: MouseEvent) => void) {
+  const x = e.clientX, y = e.clientY, src = e.currentTarget as HTMLElement;
+  let dragging = false;
+  const mv = (ev: MouseEvent) => {
+    if (!(ev.buttons & 1) || !src.isConnected) return cancel();
+    if (!dragging) {
+      if (Math.hypot(ev.clientX - x, ev.clientY - y) < 5) return;
+      dragging = true;
+      // The dispatcher can consume Escape before a second window listener sees it.
+      captureKeys(key => { if (key.key !== 'Escape') return false; cancel(); return true; });
+    }
+    ev.preventDefault();
+    move(ev);
+  };
+  const end = (ev?: MouseEvent) => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', end, true); removeEventListener('blur', cancel);
+    document.body.classList.remove('pressing-tab');
+    if (dragging) { captureKeys(null); finish(ev); }
+  };
+  const cancel = () => end();
+  document.body.classList.add('pressing-tab');
+  addEventListener('mousemove', mv); addEventListener('mouseup', end, true); addEventListener('blur', cancel);
 }
 
 export function startTabDrag(e: React.MouseEvent, tab: Tab, fromPane: string) {
   if (e.button !== 0) return;
   const x0 = e.clientX, y0 = e.clientY;
   const src = e.currentTarget as HTMLElement;
-  let d: PaneDrag | null = null;
-  const mv = (ev: MouseEvent) => {
-    if (!d && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-    if (!d) { const r = src.getBoundingClientRect(); d = paneDrag({ tab, from: fromPane, src, dx: x0 - r.left, dy: y0 - r.top, outside: 'popout' }); }
-    ev.preventDefault();
-    d.track(ev.clientX, ev.clientY);
-  };
-  const end = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up, true); removeEventListener('keydown', key, true); };
-  const up = (ev: MouseEvent) => { end(); if (!d) return; ev.stopPropagation(); d.drop(ev.clientX, ev.clientY); };
-  const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && d) { ev.preventDefault(); ev.stopPropagation(); end(); d.cancel(); } };
-  addEventListener('mousemove', mv); addEventListener('mouseup', up, true); addEventListener('keydown', key, true);
+  let d: PaneDrag;
+  followTabPress(e, ev => {
+    if (!d) {
+      const r = src.getBoundingClientRect();
+      d = paneDrag({ tab, from: fromPane, src, dx: x0 - r.left, dy: y0 - r.top, outside: 'popout' });
+    }
+    // Native mouse moves already carry the hit-tested element, including across panes.
+    d.track(ev.clientX, ev.clientY, ev.target instanceof Element ? ev.target : undefined);
+  }, ev => {
+    if (!ev) return d.cancel();
+    ev.stopPropagation();
+    d.drop(ev.clientX, ev.clientY);
+  });
 }
 
 /** A thread row from the sidebar, as a tab: its open tab if one shows it, else a new one. */
@@ -158,7 +199,7 @@ export function threadDrag(thread: string): PaneDrag {
 function land(tab: Tab, fromPane: string | null, t: Over, index: number | undefined, x: number, y: number) {
   update(s => {
     const w = ws(), from = fromPane ? findPane(w.tree, fromPane) : null;
-    if (fromPane && !from) return;
+    if (fromPane && !from?.tabs.includes(tab)) return;
     const take = () => { if (!from) return; const i = from.tabs.indexOf(tab); from.tabs.splice(i, 1); if (from.active === tab.id && from.tabs.length) from.active = from.tabs[Math.max(0, i - 1)].id; };
     if (!t) { // outside every pane: float it where it was let go
       if (!from) return;
@@ -172,8 +213,9 @@ function land(tab: Tab, fromPane: string | null, t: Over, index: number | undefi
       take();
       const i = Math.max(0, Math.min(index ?? to.tabs.length, to.tabs.length));
       to.tabs.splice(i, 0, tab);
-      to.active = tab.id; w.focus = to.id; w.pf = null;
+      to.active = tab.id;
       if (from && !from.tabs.length && from !== to) A.closePane(from);
+      w.focus = to.id; w.pf = null;   // closing a source pane can otherwise focus its sibling
     } else {
       take();
       const n = mkPane(tab);

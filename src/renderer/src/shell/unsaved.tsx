@@ -4,12 +4,13 @@
 // enter / space press, s saves, d doesn't save, esc or q cancels. Save is first in line.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { openLayer } from '../state/store';
+import { openLayer, S } from '../state/store';
 import { Dialog, useDialogSurface } from '../ui/Dialog';
 import { FileIcon } from '../ui/FileIcon';
 import { Button, Icon, Spinner } from '../ui/primitives';
 import { dirtyKeys, dropBuf, keyLabel, saveKey, unsavedClosing } from '../views/tools/buffers';
-import type { Tab } from '../state/layout';
+import { allTabs, type Tab } from '../state/layout';
+import { disposeTerm } from '../views/terminal/TerminalView';
 
 let open = false;
 
@@ -22,7 +23,17 @@ export function askUnsaved(keys: string[], go: () => void) {
 }
 
 /** Close these tabs, asking first about files that would be left unsaved on no tab. */
-export function guardClose(tabs: Tab[], go: () => void) { askUnsaved(unsavedClosing(tabs), go); }
+export function guardClose(tabs: Tab[], go: () => void) {
+  askUnsaved(unsavedClosing(tabs), () => {
+    go();
+    // A shell ends with its tab, including when a whole pane, popup or workspace closed.
+    // Keep any that moved while the prompt was open. Thread terminals outlive their tabs.
+    const closed = new Set(tabs.filter(t => t.kind === 'shell').map(t => t.id));
+    if (!closed.size) return;
+    for (const w of S.workspaces) for (const { tab } of allTabs(w)) closed.delete(tab.id);
+    for (const id of closed) disposeTerm(id);
+  });
+}
 
 /** The window is closing or the app quitting (main asked): every unsaved file. */
 export function leave() { askUnsaved(dirtyKeys(), () => void api.app.leave()); }
