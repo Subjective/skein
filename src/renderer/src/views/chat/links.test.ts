@@ -29,6 +29,10 @@ describe('chatLink', () => {
     expect(chatLink('file:///C:/Users/me/proj/a.ts#L3', 'c:\\users\\me\\proj')).toEqual({ kind: 'file', dir: 'c:\\users\\me\\proj', path: 'a.ts', line: 3 });
     expect(chatLink('D:/other/x.md:7', 'C:\\proj')).toEqual({ kind: 'file', dir: 'D:/other', path: 'x.md', line: 7 });
   });
+  it('opens a skein://file link on its machine', () => {
+    expect(chatLink('skein://file/linux/home/me/report.md', D)).toEqual({ kind: 'file', dir: '/home/me', path: 'report.md', machine: 'linux' });
+    expect(chatLink('skein://file/local/~/notes/a%20b.md#L3', D)).toEqual({ kind: 'file', dir: '~/notes', path: 'a b.md', line: 3, machine: 'local' });
+  });
   it('goes nowhere for other schemes and empty links', () => {
     expect(chatLink('javascript:alert(1)', D)).toEqual({ kind: 'none' });
     expect(chatLink('vscode://file/x', D)).toEqual({ kind: 'none' });

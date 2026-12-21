@@ -6,7 +6,7 @@
 // layer thin: replacing Electron (Tauri fallback) means reimplementing this file's transport only.
 
 import type {
-  AuthPrompt, DirEntry, Group, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory, QuestionAnswer,
+  AuthPrompt, DirEntry, Group, Harness, Machine, Platform, Settings, SshTarget, ThreadEvent, ThreadMeta, ThreadStatus, ViewKind, TaskOutput, SubHistory, QuestionAnswer, PrInfo,
 } from './types';
 import type { KeyLike } from './keys';
 import type { CommandInfo, HarnessCommands, McpAction, McpDone } from './commands';
@@ -193,6 +193,8 @@ export interface SkeinApi {
      *  terminals close and its chat driver lets go first; the session file is copied where the harness will
      *  look for it (the original stays). Rejects with the reason when it can't move. */
     move(id: string, machine: string, dir: string): Promise<ThreadMeta>;
+    /** The pull requests these threads made or pushed to, newest first (core/prs.ts; gh on each thread's machine). */
+    prs(ids: string[]): Promise<PrInfo[]>;
   };
   chat: {
     send(thread: string, msg: ChatSend): Promise<void>;
@@ -337,7 +339,7 @@ export const API_SHAPE: { [K in keyof SkeinApi]: (keyof SkeinApi[K])[] } = {
   app: ['info', 'load', 'save', 'settings', 'setSettings', 'openExternal', 'reveal', 'openPath', 'notify', 'unsaved', 'leave'],
   machines: ['list', 'add', 'remove', 'connect', 'answer', 'sshHosts'],
   fs: ['list', 'read', 'readBytes', 'write', 'areFiles', 'resolve', 'find', 'copyFile', 'watch', 'page'],
-  threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move'],
+  threads: ['list', 'discover', 'create', 'update', 'history', 'sub', 'move', 'prs'],
   chat: ['send', 'interrupt', 'answer', 'drive', 'follow', 'steerQueued', 'dropQueued', 'editQueued', 'orderQueue', 'resumeQueue', 'holdQueued', 'splitQueued', 'info', 'mcp', 'stopTask', 'dismissTask', 'taskOutput'],
   pty: ['spawn', 'write', 'resize', 'kill', 'adopt'],
   images: ['toInbox'],

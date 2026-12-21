@@ -88,6 +88,10 @@ export interface ThreadMeta {
   /** Messages sent while a turn ran, waiting for it to end; each starts a turn of its own, in order. Codex keeps
    *  them itself (thread/queue/*); Claude Code's are Skein's. */
   queue?: Queued[];
+  /** Its pull requests' links (core/prs): ones it linked or whose branch it pushed. Kept once found. */
+  prs?: string[];
+  /** While it waits on you (status 'wait'): what it asks, in a line (the approval's title and the start of its body). */
+  ask?: string;
   /** The queue waits: the turn was stopped, so nothing more starts until you resume (Codex's own behaviour). */
   queuePaused?: boolean;
   /** Background processes: work that runs on after the call that started it. Claude Code's background shells,
@@ -229,3 +233,13 @@ export interface Settings {
 export type Density = 'compact' | 'balanced' | 'detailed';
 
 export interface DirEntry { name: string; dir: boolean; hidden?: boolean }
+
+/** A pull request a thread made or pushed to (core/prs.ts), for pages. */
+export type PrState = 'open' | 'draft' | 'merged' | 'closed';
+export interface PrInfo {
+  url: string; repo: string; n: number; title: string; state: PrState;
+  checks: { pass: number; fail: number; pending: number };
+  updated: number;
+  /** The threads it is one of (several threads can work on one PR). */
+  threads: string[];
+}

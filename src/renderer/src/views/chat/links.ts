@@ -2,12 +2,13 @@
 // folder, an absolute path (often inside it), a file:// URL, with a line as `#L12`, `#L12C3` or `:12[:3]`.
 // A web or mail link opens outside Skein; a file opens in Skein's file view (or, for what it cannot show as
 // text, the system's default app). Other schemes go nowhere.
+import { absPath, FILE_URL } from '@shared/skein';
 import { normalize } from '../tools/mdlinks';
 
 export type ChatLink =
   | { kind: 'external'; url: string }
   /** `path` is relative to `dir` (forward slashes); `dir` is the thread's folder unless the file is outside it. */
-  | { kind: 'file'; dir: string; path: string; line?: number; col?: number }
+  | { kind: 'file'; dir: string; path: string; line?: number; col?: number; /** a skein://file link's machine (id or name) */ machine?: string }
   | { kind: 'none' };
 
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -19,6 +20,9 @@ export function chatLink(href: string, dir: string): ChatLink {
   let h = href.trim().replace(/^<(.*)>$/, '$1');
   if (!h) return { kind: 'none' };
   if (/^(https?:|mailto:)/i.test(h)) return { kind: 'external', url: h };
+  // a file on a machine (another thread's, say): its absolute path, there
+  const sf = FILE_URL.exec(h);
+  if (sf) { const r = chatLink(absPath(decode(sf[2])), dir); return r.kind === 'file' ? { ...r, machine: decode(sf[1]) } : r; }
   if (/^file:/i.test(h)) {
     try { const u = new URL(h); h = decode(u.pathname).replace(/^\/([a-z]:)/i, '$1') + u.hash; } catch { return { kind: 'none' }; }
   } else if (/^[a-z][a-z0-9+.-]+:/i.test(h) || h.startsWith('//')) return { kind: 'none' };   // a scheme (not a drive letter)
