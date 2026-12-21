@@ -20,6 +20,8 @@ import { makeFrame, routeKeys, type Frame } from './pageframe';
 import { serveBridge } from './pagebridge';
 import { viewState, type Ctx } from './repo';
 import { halfPage, useSurface } from './surface';
+import { useAnnotate } from './annotate';
+import type { Tab } from '../../state/layout';
 
 /** What the page may do in the stand-in iframe: run its scripts, submit its forms, open links (to the system
  *  browser in the app). Never allow-same-origin, which would hand it the app's own origin. */
@@ -52,6 +54,9 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, on
   const st = stateOf(tabId);
   const host = useRef<HTMLDivElement>(null);
   syncKeptKeys();
+  const tab = allTabs(ws()).find(x => x.tab.id === tabId)?.tab ?? ({ id: tabId } as Tab);
+  const ann = useAnnotate(tab, () => frames.get(tabId), () => path.split('/').pop() || path);
+  const annRef = useRef(ann); annRef.current = ann;
 
   // the page host lives as long as the preview; it is made with its first address (main refuses a webview without one)
   useEffect(() => () => { frames.get(tabId)?.dispose(); frames.delete(tabId); st.page = false; }, [tabId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,7 +68,8 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, on
       const fr = frames.get(tabId);
       if (fr) { fr.load(url); return; }
       const f = makeFrame({
-        nav: () => {}, title: () => {}, loading: () => {},
+        nav: () => {}, title: () => {}, loading: on => { if (!on) annRef.current.loaded(); },
+        ann: e => annRef.current.event(e),
         fail: x => { st.err = `Couldn't show this page: ${x}`; update(); },
         focus: () => {
           // a click into the page: it has the keyboard now, and its pane has the focus
@@ -95,8 +101,10 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, on
     kind: 'terminal',
     // the file view's own surface (while the file loaded) hands over once this is on screen
     fieldOwns: () => false,
-    mode: () => (st.page ? 'TERMINAL' : 'NORMAL'),
+    mode: () => (st.page ? 'TERMINAL' : ann.on ? 'VISUAL' : 'NORMAL'),
     key: k => {
+      const took = st.page ? undefined : ann.key(k);
+      if (took !== undefined) return took;
       if (st.page) {
         // the page lost the keys to the app (a palette closed): esc leaves, anything else goes back in
         if (k === 'esc') { leavePage(tabId); return true; }
@@ -107,6 +115,7 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, on
       const step = halfPage(host.current, 20) * 20, f = fr();
       switch (k) {
         case 'i': case 'a': case 'enter': return enterPage();
+        case 'v': return ann.start();
         case 'r': case 'f5': f?.reload(); return true;
         case ':': openCmdline(); return true;
         case 'ctrl-s': case 'cmd-s': onSave(); return true;
@@ -131,6 +140,7 @@ export function HtmlView({ tabId, focused, ctx, path, text, onSource, onSave, on
   return (
     <div className={'br-page html-page' + (st.err ? ' failed' : '')} ref={host} tabIndex={-1} data-html={tabId} onMouseDown={() => own()}>
       {st.err && <div className="r-empty"><Icon name="alert" size="xl" /><span>{st.err}</span><Button small onClick={() => { st.err = undefined; fr()?.reload(); update(); }}>Retry</Button></div>}
+      {ann.bar}
     </div>
   );
 }

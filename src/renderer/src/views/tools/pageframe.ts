@@ -6,6 +6,7 @@ import { api, inElectron } from '../../api';
 import type { KeyLike } from '../../input/keys';
 import { loadError } from './netErrors';
 import { BRIDGE_MARK, type BridgeRequest } from '../../../../shared/pageBridge';
+import { ANNOTATE_JS, type AnnCommand, type AnnEvent } from '../../../../shared/pageAnnotate';
 
 /** What a page host can do: a <webview> in the app, an <iframe> in a plain browser. */
 export interface Frame {
@@ -23,11 +24,22 @@ export interface Frame {
   contents(): number | null;
   /** Hand the skein bridge its state (shared/pageBridge): a page Skein serves has the bridge; others ignore it. */
   push(state: unknown): void;
+  /** Annotating (shared/pageAnnotate): a command to the page, which gets the script first if it lacks it. */
+  ann(c: AnnCommand): void;
+  /** A picture of part of the page (its viewport's CSS pixels), as a data: URL; null where the host can't take one. */
+  shot(r: { x: number; y: number; w: number; h: number }): Promise<string | null>;
   dispose(): void;
 }
 
 export interface Events { nav(url: string): void; title(t: string): void; loading(on: boolean): void; fail(text: string, url: string): void; focus(): void; key(e: KeyLike): boolean;
-  /** A request from the page's skein bridge (only an HTML preview passes this). */ bridge?(r: BridgeRequest): void }
+  /** A request from the page's skein bridge (only an HTML preview passes this). */ bridge?(r: BridgeRequest): void;
+  /** What annotating picked in the page (any page: a Browser tab's too). */ ann?(e: AnnEvent): void }
+
+/** A request from a page: annotating's to `ann`, the bridge's (if this host serves one) to `bridge`. */
+function hear(ev: Events, r: BridgeRequest) {
+  if ('ann' in r) ev.ann?.(r.ann);
+  else ev.bridge?.(r);
+}
 
 /** A click into a page never reaches the window (it goes to the page's own process), but the window loses the
  *  focus to the frame: that is how a click into the page is noticed. */
@@ -41,6 +53,7 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
   const wv = document.createElement('webview') as HTMLElement & {
     src: string; loadURL(u: string): Promise<void>; goBack(): void; goForward(): void; reload(): void; stop(): void;
     canGoBack(): boolean; canGoForward(): boolean; getWebContentsId(): number; executeJavaScript(js: string): Promise<unknown>;
+    capturePage(r?: { x: number; y: number; width: number; height: number }): Promise<{ toDataURL(): string; isEmpty(): boolean }>;
   };
   let ready = false;
   wv.setAttribute('partition', partition);   // main checks it against the address (will-attach-webview)
@@ -67,10 +80,11 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     if (x.isMainFrame && x.errorCode !== -3) ev.fail(loadError(x.errorDescription), x.validatedURL);
   });
   const off = onClickIn(wv, ev);
-  // the bridge's requests are console lines with its marker (the page has no other way out of its sandbox)
-  if (ev.bridge) wv.addEventListener('console-message', e => {
+  // the bridge's requests are console lines with its marker (the page has no other way out of its sandbox); any page
+  // may write one, so a page without the bridge (a Browser tab's) is heard only for annotating
+  wv.addEventListener('console-message', e => {
     const m = (e as unknown as { message: string }).message;
-    if (typeof m === 'string' && m.startsWith(BRIDGE_MARK)) try { ev.bridge!(JSON.parse(m.slice(BRIDGE_MARK.length)) as BridgeRequest); } catch { /* not ours */ }
+    if (typeof m === 'string' && m.startsWith(BRIDGE_MARK)) try { hear(ev, JSON.parse(m.slice(BRIDGE_MARK.length)) as BridgeRequest); } catch { /* not ours */ }
   });
   const safe = (f: () => void) => { if (ready) try { f(); } catch { /* not attached yet */ } };
   return {
@@ -86,6 +100,14 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     scroll: js => safe(() => void wv.executeJavaScript(js).catch(() => {})),
     contents: () => { try { return ready ? wv.getWebContentsId() : null; } catch { return null; } },
     push: st => safe(() => void wv.executeJavaScript(`window.__skeinPush && window.__skeinPush(${JSON.stringify(st)})`).catch(() => {})),
+    ann: c => safe(() => void wv.executeJavaScript(`${ANNOTATE_JS};window.__skeinAnn(${JSON.stringify(c)})`).catch(() => {})),
+    shot: async r => {
+      if (!ready) return null;
+      try {
+        const img = await wv.capturePage({ x: Math.max(0, Math.floor(r.x)), y: Math.max(0, Math.floor(r.y)), width: Math.ceil(r.w), height: Math.ceil(r.h) });
+        return img.isEmpty() ? null : img.toDataURL();
+      } catch { return null; }
+    },
     dispose: () => { off(); wv.remove(); },
   };
 }
@@ -99,7 +121,7 @@ export function iframeFrame(ev: Events, sandbox?: string): Frame {
   let hist: string[] = [], hi = -1;
   const go = (u: string) => { ev.loading(true); f.src = u; };
   const offClick = onClickIn(f, ev);
-  const onMsg = (e: MessageEvent) => { if (ev.bridge && e.source === f.contentWindow && e.data && typeof e.data === 'object' && e.data.skein) ev.bridge(e.data.skein as BridgeRequest); };
+  const onMsg = (e: MessageEvent) => { if (e.source === f.contentWindow && e.data && typeof e.data === 'object' && e.data.skein) hear(ev, e.data.skein as BridgeRequest); };
   window.addEventListener('message', onMsg);
   const off = () => { offClick(); window.removeEventListener('message', onMsg); };
   f.addEventListener('load', () => {
@@ -125,6 +147,12 @@ export function iframeFrame(ev: Events, sandbox?: string): Frame {
     scroll: js => { try { (f.contentWindow as unknown as { eval(s: string): unknown }).eval(js); } catch { /* cross-origin */ } },
     contents: () => null,
     push: st => { f.contentWindow?.postMessage({ skeinState: st }, '*'); },
+    // a same-origin page (what UI tests serve) takes the script as it is; a preview's page has it in its bridge
+    ann: c => {
+      try { (f.contentWindow as unknown as { eval(s: string): unknown }).eval(`${ANNOTATE_JS};window.__skeinAnn(${JSON.stringify(c)})`); }
+      catch { f.contentWindow?.postMessage({ skeinAnn: c }, '*'); }
+    },
+    shot: async () => null,
     dispose: () => { off(); f.remove(); },
   };
 }
