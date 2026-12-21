@@ -352,6 +352,19 @@ describe('Codex driver', () => {
     expect(turnEvents(turns as never).events.filter(e => e.t === 'notice')).toEqual([{ t: 'notice', id: 'c-b', text: 'Continued' }]);
   });
 
+  it('marks a message steered into a running turn, live and in history', async () => {
+    const { h, d } = setup({ sessionId: 'cx-1' });
+    await d.send({ text: 'first' });
+    await d.send({ text: 'and this' });
+    expect(h.view().filter(e => e.t === 'user').map(e => e.t === 'user' && !!e.steer)).toEqual([false, true]);
+    const user = (id: string) => ({ type: 'userMessage', id, clientId: null, content: [{ type: 'text', text: 'go', text_elements: [] }] });
+    const turns = [
+      { id: 'a', status: 'completed', error: null, durationMs: 10, items: [user('u1'), { type: 'agentMessage', id: 'm1', text: 'ok' }, user('u2')] },
+      { id: 'b', status: 'completed', error: null, durationMs: 10, items: [user('u3')] },
+    ];
+    expect(turnEvents(turns as never).events.filter(e => e.t === 'user').map(e => e.t === 'user' && !!e.steer)).toEqual([false, true, false]);
+  });
+
   it('records the model and effort Codex resumed a thread with when the thread has none', async () => {
     const srv = fakeServer(method => (method === 'thread/resume' ? { thread: { id: 'cx-old' }, model: 'gpt-5.2', reasoningEffort: 'low' } : method === 'turn/start' ? { turn: { id: 'turn-1' } } : {}));
     const h = fakeHost([{ id: 'o', harness: 'codex', sessionId: 'cx-old' }, { id: 'p', harness: 'codex', sessionId: 'cx-pick', model: 'gpt-6.2-sol', effort: 'high' }]);

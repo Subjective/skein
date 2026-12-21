@@ -243,7 +243,7 @@ export class ClaudeDriver implements ChatDriver {
     // (/compact) shows no message of yours, only that notice
     this.command = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
     this.fold.newPrompt();
-    if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now() });
+    if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now(), ...(this.running ? { steer: true as const } : {}) });
     this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
     if (this.t.queuePaused) this.setQueue(this.queue, false);

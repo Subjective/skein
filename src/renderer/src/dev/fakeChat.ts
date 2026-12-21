@@ -378,7 +378,7 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
-      else push(thread, sent(m));
+      else push(thread, th(thread).status === 'running' ? { ...sent(m), steer: true } as ThreadEvent : sent(m));   // a steer, as the drivers mark it
       // say "background" and the agent starts background processes (tests/ui background)
       if (/\bbackground\b/i.test(m.text)) background(thread);
       // say "parallel" and three tool calls run at once (a folded run with a spinner) and end with the turn (tests/ui chat "G while tool calls run")

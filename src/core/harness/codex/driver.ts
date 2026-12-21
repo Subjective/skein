@@ -336,7 +336,7 @@ export class CodexDriver implements ChatDriver {
     if (!msg.resume) {
       this.sent.add(clientId);
       this.lastUser = { id: clientId, text, images };
-      this.ev({ t: 'user', id: clientId, text, ...(images?.length ? { images } : {}), at: Date.now() });
+      this.ev({ t: 'user', id: clientId, text, ...(images?.length ? { images } : {}), at: Date.now(), ...(this.turn ? { steer: true as const } : {}) });
     }
 
     const t = this.t;
@@ -360,7 +360,11 @@ export class CodexDriver implements ChatDriver {
     try {
       if (!this.turn) await start();
       // the turn may end between our look and the steer: then the message starts the next one
-      else await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input, expectedTurnId: this.turn }).catch(async (e: Error) => { if (this.turn) throw e; await start(); });
+      else await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input, expectedTurnId: this.turn }).catch(async (e: Error) => {
+        if (this.turn) throw e;
+        if (!msg.resume) this.ev({ t: 'user', id: clientId, text, ...(images?.length ? { images } : {}), at: Date.now() }, true);   // a turn of its own after all
+        await start();
+      });
     } catch (e) {
       this.error((e as Error).message);
     }
@@ -502,7 +506,7 @@ export class CodexDriver implements ChatDriver {
       const q = (await this.queued()).find(x => x.id === id); if (!q) return;
       const clientId = randomUUID(), m = queuedOf(q);
       this.sent.add(clientId);
-      this.ev({ t: 'user', id: clientId, text: m.text, ...(m.images?.length ? { images: m.images } : {}), at: Date.now() });
+      this.ev({ t: 'user', id: clientId, text: m.text, ...(m.images?.length ? { images: m.images } : {}), at: Date.now(), steer: true });
       await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input: q.input, expectedTurnId: this.turn });
       await rpc.request('thread/queue/delete', { threadId, queuedSubmissionId: id });
     } catch (e) { this.error((e as Error).message); }

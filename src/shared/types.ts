@@ -140,7 +140,8 @@ export type StepKind = 'read' | 'search' | 'list' | 'command' | 'web' | 'mcp' | 
 
 // ---- normalized conversation events, rendered by the chat view and derived from either harness ----
 export type ThreadEvent =
-  | { t: 'user'; id: string; text: string; images?: string[]; at?: number }
+  /** `steer`: sent into a running turn, which carries on with it (not a turn of its own). */
+  | { t: 'user'; id: string; text: string; images?: string[]; at?: number; steer?: true }
   | { t: 'text'; id: string; text: string; streaming?: boolean }
   | { t: 'thinking'; id: string; text: string }
   | { t: 'tool'; id: string; name: string; arg: string; out?: string; status: 'running' | 'done' | 'failed'; meta?: string; kind?: StepKind;
