@@ -536,29 +536,25 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
   const [pv, setPv] = useState<{ h: Harness; id: string; effort: string } | null>(null);
   const pvRef = useRef(pv); pvRef.current = pv;
   // persistent mode (Codex's 'persistent' effort) is a switch, not a stop: the track holds the other levels
+  // Codex persistent mode is the effort 'persistent' (model/list lists it), shown as the ∞ button after the track:
+  // the track holds the other levels. l past the last stop turns it on, h turns it off, back to the level it had
   const P = 'persistent', lastE = useRef('');
   const stops = () => modelDef(cur.current.h, cur.current.model, target.machine).efforts.filter(e => e !== P);
   const effortTo = (j: number) => { const es = stops(), e = es[Math.max(0, Math.min(es.length - 1, j))]; if (e !== cur.current.effort) put({ ...cur.current, effort: e }); };
-  // ∞ beside the track: on sets the 'persistent' effort, off returns to the level it had
-  const togglePersist = () => {
-    const d = modelDef(cur.current.h, cur.current.model, target.machine);
-    if (!d.efforts.includes(P)) return;
-    const on = cur.current.effort === P;
-    if (!on) lastE.current = cur.current.effort;
-    put({ ...cur.current, effort: on ? (lastE.current && lastE.current !== P ? lastE.current : d.effort || stops()[0]) : P });
+  /** The effort the model under the cursor (else the picked one) would get one step along, or with ∞ flipped. */
+  const stepEffort = (d: number | 'inf') => {
+    const p = pvRef.current, t = p ? { h: p.h, id: p.id, effort: p.effort } : { h: cur.current.h, id: cur.current.model, effort: cur.current.effort };
+    const all = modelDef(t.h, t.id, target.machine).efforts, es = all.filter(e => e !== P), hasP = all.includes(P), on = t.effort === P;
+    const back = () => (lastE.current && es.includes(lastE.current) ? lastE.current : es[es.length - 1]);
+    let e: string | undefined;
+    if (d === 'inf') e = !hasP ? undefined : on ? back() : P;
+    else if (on) e = d < 0 ? back() : undefined;
+    else { const at = Math.max(0, es.indexOf(t.effort)); e = d > 0 && at === es.length - 1 && hasP ? P : es[Math.max(0, Math.min(es.length - 1, at + d))]; }
+    if (!e || e === t.effort) return;
+    if (e === P) lastE.current = t.effort;
+    if (p) setPv({ ...p, effort: e }); else put({ ...cur.current, effort: e });
   };
-  const effortBy = (d: number) => {
-    const p = pvRef.current;
-    if (!p) {
-      // l past the last stop lands on ∞; h from ∞ steps back onto the track
-      const es = stops(), on = cur.current.effort === P, at = es.indexOf(cur.current.effort);
-      if (on) { if (d < 0) togglePersist(); return; }
-      if (d > 0 && at === es.length - 1 && modelDef(cur.current.h, cur.current.model, target.machine).efforts.includes(P)) return togglePersist();
-      return effortTo(Math.max(0, at) + d);
-    }
-    const ps = modelDef(p.h, p.id, target.machine).efforts.filter(e => e !== P), e = ps[Math.max(0, Math.min(ps.length - 1, ps.indexOf(p.effort) + d))];
-    if (e && e !== p.effort) setPv({ ...p, effort: e });
-  };
+  const effortBy = (d: number) => stepEffort(d);
   const onCursor = (it: MenuItem<Row> | undefined) => {
     const r = it?.data;
     if (!it || r?.k !== 'model' || it.on) { if (pvRef.current) setPv(null); return; }
@@ -585,7 +581,7 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
     // a search that matches no model lists nothing (the menu says so): the effort row and Ultracode are never what
     // the cursor lands on, so enter picks nothing
     if (q && !out.some(it => it.data?.k === 'model')) return [];
-    if (es.length) out.push({ label: 'Effort', block: <EffortTrack stops={es.map(e => effortLabel(e))} i={ei} onTo={effortTo} preview={!!pv} {...(hasP ? { inf: { on: pOn, toggle: togglePersist } } : {})} />, data: { k: 'effort' }, pin: true });
+    if (es.length) out.push({ label: 'Effort', block: <EffortTrack stops={es.map(e => effortLabel(e))} i={ei} onTo={effortTo} preview={!!pv} {...(hasP ? { inf: { on: pOn, toggle: () => stepEffort('inf') } } : {})} />, data: { k: 'effort' }, pin: true });
     else if (anyEfforts.length) out.push({ label: 'Effort', block: <EffortTrack stops={anyEfforts.map(e => effortLabel(e))} i={-1} onTo={() => {}} none={`${shown.label} has no effort levels`} />, data: { k: 'effort' }, pin: true, dis: true });
     if (shown.ultra) out.push({ label: 'Ultracode', right: <span className={cx('sw', v.ultra && 'on')} />, data: { k: 'ultra' }, pin: true });
     // the model's faster tiers, a switch each (one at most is on); like Ultracode, the picked model's state

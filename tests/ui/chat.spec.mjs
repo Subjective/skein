@@ -1193,7 +1193,7 @@ await test('Codex pickers: its approval presets and its models with their own ef
   await p.locator('.pane.focus .keep.on .cf .chip[title="Model and effort"]').click();
   const mm = p.locator('.menu.model');
   await mm.waitFor();
-  assert.deepEqual(await mm.locator('.mi .ml').allInnerTexts(), ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'Fast']);
+  assert.deepEqual(await mm.locator('.mi .ml').allInnerTexts(), ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6.3 Astra', 'Fast']);
   assert.deepEqual(await mm.locator('.eff .et span').allInnerTexts(), ['Low', 'Medium', 'High', 'X-High']);
   await mm.locator('.mi', { hasText: 'GPT-6.2 Astra' }).click();
   await p.locator('.pane.focus .keep.on .cf .chip[title="Model and effort"]', { hasText: 'GPT-6.2 Astra' }).waitFor();
@@ -2026,6 +2026,7 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   const eff = () => menu.locator('.eff .eh b').innerText();
   assert.equal(await sel(), 'GPT-6.2 Sol');
   await keys(p, 'j'); assert.equal(await sel(), 'GPT-6.2 Astra');
+  await keys(p, 'j'); assert.equal(await sel(), 'GPT-6.3 Astra');
   await keys(p, 'j'); assert.equal(await sel(), 'effort', 'j past the last model lands on the effort row');
   assert.ok(await menu.locator('.mx.sel').evaluate(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)'), 'it shows a highlight');
   await keys(p, 'l'); assert.equal(await eff(), 'High');
@@ -2034,7 +2035,7 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   await keys(p, 'j'); assert.equal(await sel(), 'GPT-6.2 Sol', 'j off the last row wraps to the top');
   await keys(p, 'k'); assert.equal(await sel(), 'effort', 'k from the top wraps to the effort row');
   await keys(p, 'l'); assert.equal(await eff(), 'High');
-  await keys(p, 'k'); assert.equal(await sel(), 'GPT-6.2 Astra');
+  await keys(p, 'k'); assert.equal(await sel(), 'GPT-6.3 Astra');
   // on a model that is not picked, h / l set the effort it would get; the picked one keeps its own
   await keys(p, 'h'); assert.equal(await eff(), 'Medium', 'h / l work from a model row too');
   await keys(p, 'j'); assert.equal(await sel(), 'effort');
@@ -2050,6 +2051,39 @@ await test('model picker: the effort track is a row j / k reach (wrapping), h / 
   await p.keyboard.press('Enter');
   await menu.waitFor({ state: 'detached' });
   await chipReads(p.locator('.pane.focus .keep.on .cf .chip[title="Model and effort"]'), 'GPT-6.2 Astra High', 'the model is set after the menu closes');
+});
+
+await test('model picker: Codex persistent mode is the ∞ button after the effort track', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  const chip = p.locator('.pane.focus .keep.on .cf .chip[title="Model and effort"]');
+  await chip.click();
+  const menu = p.locator('.menu.model');
+  assert.equal(await menu.locator('.eff .infb').count(), 0, 'a model without persistent mode has no ∞');
+  await menu.locator('.mi', { hasText: 'GPT-6.3 Astra' }).click();
+  await chipReads(chip, 'GPT-6.3 Astra Medium', 'picked with the level it had');
+  await chip.click();
+  assert.deepEqual(await menu.locator('.eff .et span').allInnerTexts(), ['Low', 'Medium', 'High', 'X-High', 'Max', 'Ultra'], 'persistent is not a stop on the track');
+  await menu.locator('.eff .et span').getByText('High', { exact: true }).click();
+  await menu.locator('.eff .infb').click();
+  assert.equal(await menu.locator('.eff .eh b').innerText(), 'Persistent');
+  assert.ok(await menu.locator('.eff.pon').count(), 'the track greys out');
+  assert.equal(await menu.locator('.eff .et span.on').count(), 0, 'no level is lit');
+  await chipReads(chip, 'GPT-6.3 Astra Persistent', 'the chip says so');
+  assert.equal(await chip.locator('.i-infinity').count(), 1, 'with the ∞ mark');
+  await menu.locator('.eff .infb').click();
+  assert.equal(await menu.locator('.eff .eh b').innerText(), 'High', 'off: back to the level it had');
+  // keys: l past the last stop lands on ∞, h steps back onto the track
+  await p.keyboard.press('Escape');
+  while ((await menu.evaluate(m => !!m.querySelector('.mx.sel'))) === false) await keys(p, 'j');
+  for (let i = 0; i < 3; i++) await keys(p, 'l');
+  assert.equal(await menu.locator('.eff .eh b').innerText(), 'Ultra');
+  await keys(p, 'l'); assert.equal(await menu.locator('.eff .eh b').innerText(), 'Persistent', 'l past Ultra');
+  await keys(p, 'l'); assert.equal(await menu.locator('.eff .eh b').innerText(), 'Persistent', 'nothing past ∞');
+  await keys(p, 'h'); assert.equal(await menu.locator('.eff .eh b').innerText(), 'Ultra', 'h back to the level it had');
+  // another model takes it as its nearest level, never as persistent
+  await keys(p, 'l');
+  await menu.locator('.mi', { hasText: 'GPT-6.2 Sol' }).click();
+  await chipReads(chip, 'GPT-6.2 Sol Medium', 'a model without it: its default');
 });
 
 await test('model picker: the effort track shows the levels of the model under the cursor; picking snaps the effort', async p => {
