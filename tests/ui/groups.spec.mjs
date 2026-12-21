@@ -141,6 +141,31 @@ test('a From line is its pill: k from the message lands on the whole pill, and e
   assert.match(await p.locator('.tab.on').first().innerText(), /Thread store and groups/, 'enter opens the sender');
 });
 
+test('a batch of thread messages in the queue: one row with the senders, o opens it, x drops one, m merges, M splits', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 500);
+  const pane = p.locator('.pane.focus'), rows = pane.locator('.qrow');
+  const txt = () => rows.evaluateAll(rs => rs.map(r => r.querySelector('.qtext, .qcount').innerText));
+  assert.deepEqual(await txt(), ['Group menus are in: rename, colour and archive with Undo. Ready for a look.', 'Then check the sidebar on Windows', '2 messages']);
+  assert.deepEqual(await rows.nth(2).locator('.qfrom .tt').allInnerTexts(), ['Thread store and groups', 'Skein MCP server'], 'the batch shows who sent it');
+  await pane.locator('.compw .cm-content').last().click(); await keys(p, 'Escape'); await settle(p, 100);
+  await keys(p, 'k'); await settle(p, 100);
+  await keys(p, 'o'); await settle(p, 200);
+  assert.equal(await pane.locator('.qpart').count(), 2, 'o opens it into its messages');
+  await keys(p, 'j'); await keys(p, 'j'); await settle(p, 100);
+  assert.equal(await pane.locator('.qpart.cur .tt').innerText(), 'Skein MCP server', 'j steps through them');
+  await keys(p, 'x'); await settle(p, 300);
+  assert.equal(await rows.nth(2).locator('.qtext').innerText(), 'Store migration is merged; archived threads kept their groups.', 'x drops that one; one left is a plain thread message');
+  // m: only thread messages merge, never into the user's own
+  await keys(p, 'm'); await settle(p, 200);
+  assert.equal(await rows.count(), 3, 'not into your message');
+  await keys(p, 'K'); await settle(p, 200);
+  await keys(p, 'm'); await settle(p, 300);
+  assert.deepEqual(await txt(), ['2 messages', 'Then check the sidebar on Windows']);
+  await keys(p, 'M'); await settle(p, 400);
+  assert.deepEqual(await txt(), ['Group menus are in: rename, colour and archive with Undo. Ready for a look.', 'Store migration is merged; archived threads kept their groups.', 'Then check the sidebar on Windows'], 'M splits it back, in its place');
+});
+
 test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists the group by state, follows renames, and a row opens its thread', async p => {
   const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
   const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');

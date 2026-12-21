@@ -8,7 +8,8 @@ import { extraThreads, fakeChat } from './fakeChat';
 import { fakeCommands, fakeOptions } from './fakeOptions';
 import { bundledCommands } from '@shared/commands';
 import { bundledOptions } from '@shared/models';
-import { fromText } from '@shared/skein';
+import { fromText, joinFrom } from '@shared/skein';
+import { splitQueued } from '@shared/deliver';
 
 const listeners = new Set<(e: SkeinEvent) => void>();
 // a push is a copy, as IPC's is: the UI never shares an object the stand-in goes on changing (tests/ui queue Undo)
@@ -46,7 +47,12 @@ const groupScene = typeof location !== 'undefined' && new URLSearchParams(locati
 if (groupScene) {
   const G = (id: string, h: Harness, m: string, dir: string, title: string, age: number, created: number, x: Partial<ThreadMeta>) => T(id, h, m, dir, title, age, { createdAt: now - created * min, ...x });
   threads.push(
-    G('g0', 'claude', 'local', '~/projects/skein', 'Coordinate thread groups', 0, 200, { status: 'running', group: 'skein', queue: [{ id: 'qn1', text: fromText('g6', 'Group menus', 'Group menus are in: rename, colour and archive with Undo. Ready for a look.') }] }),
+    G('g0', 'claude', 'local', '~/projects/skein', 'Coordinate thread groups', 0, 200, { status: 'running', group: 'skein', queue: [
+      { id: 'qn1', text: fromText('g6', 'Group menus', 'Group menus are in: rename, colour and archive with Undo. Ready for a look.') },
+      { id: 'qn2', text: 'Then check the sidebar on Windows' },
+      // messages from threads that waited together: one batch (shared/deliver)
+      { id: 'qn3', text: joinFrom([fromText('g1', 'Thread store and groups', 'Store migration is merged; archived threads kept their groups.'), fromText('g3', 'Skein MCP server', 'Blocked: the ssh -R forward needs your approval.')]) },
+    ] }),
     G('g1', 'codex', 'local', '~/projects/skein', 'Thread store and groups', 12, 190, { status: 'unread', group: 'skein', spawnedBy: 'g0', branch: 'store/groups' }),
     G('g2', 'claude', 'local', '~/projects/skein', 'Groups view in the sidebar', 0, 180, { status: 'running', group: 'skein', spawnedBy: 'g0' }),
     G('g3', 'claude', 'linux', '~/src/skein-mcp', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0' }),
@@ -213,7 +219,7 @@ export const fakeApi: SkeinBridge = {
       if (t?.harness === 'claude') for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
       return chat.send(id, msg);
     },
-    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, holdQueued: chat.queue.hold, info: chat.info, mcp: chat.mcp,
+    interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, holdQueued: chat.queue.hold, splitQueued: (id, q) => splitQueued({ send: (t, m) => fakeApi.chat.send(t, m), editQueued: chat.queue.edit, dropQueued: chat.queue.remove, orderQueue: chat.queue.order }, x => threads.find(t => t.id === x)!, id, q), info: chat.info, mcp: chat.mcp,
     taskOutput: async (_id, task) => ({ text: tails[task] ?? '' }),
     stopTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.map(x => (x.id === task ? { ...x, status: 'stopped' as const, ended: Date.now() } : x)) }); },
     dismissTask: async (id, task) => { const t = threads.find(x => x.id === id)!; await fakeApi.threads.update(id, { tasks: t.tasks?.filter(x => x.id !== task) }); },

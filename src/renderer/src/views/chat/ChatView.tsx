@@ -723,7 +723,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onLeaveDown={() => { setQcur(null); if (!toAsk()) composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}
-            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)} />
+            onOrder={ids => void api.chat.orderQueue(th.id, ids)} onResume={() => void api.chat.resumeQueue(th.id)}
+            onRewrite={(id, text) => void api.chat.editQueued(th.id, id, text)}
+            onSplit={id => void api.chat.splitQueued(th.id, id).catch(e => toast(String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { icon: 'queue' }))} />
           {ask && <QuestionTray key={ask.request.requestId} tabId={t.id} req={ask.request} cursor={focused && acur} onCursor={on => { if (on) toAsk(); else setAcur(false); }}
             onLeaveDown={() => { setAcur(false); composer.current?.focus(false); }}
             onLeaveUp={() => { setAcur(false); if (toQueue() || toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
