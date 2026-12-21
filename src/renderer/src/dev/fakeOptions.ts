@@ -31,6 +31,8 @@ const FAST = { speeds: [{ id: 'priority', label: 'Fast', hint: '2x speed, increa
 const CODEX: ModelDef[] = [
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', hint: 'Frontier agentic coding model', efforts: ['low', 'medium', 'high', 'xhigh'], effort: 'medium', isDefault: true, ...FAST },
   { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', hint: 'Faster and cheaper for everyday tasks', efforts: ['low', 'medium', 'high'], effort: 'medium', ...FAST },
+  // persistent mode is an effort in model/list (Codex 0.177+); the picker shows it as the ∞ button
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', hint: 'Our most capable and intuitive model.', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'], effort: 'low', ...FAST },
 ];
 
 export const fakeOptions = (h: Harness): HarnessOptions =>
