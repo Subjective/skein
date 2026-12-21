@@ -6,6 +6,14 @@ const history = vi.hoisted(() => ({ events: [] as ThreadEvent[] }));
 vi.mock('../../api', () => ({ api: { threads: { history: async () => history.events } } }));
 
 describe('mergeSnapshot', () => {
+  it('leaves the original snapshot intact, with or without a push arriving during the read', () => {
+    const snap: ThreadEvent[] = Array.from({ length: 500 }, (_, i) => ({ t: 'text', id: String(i), text: String(i) }));
+    const pushed: ThreadEvent[] = [{ t: 'user', id: 'live', text: 'hello' }];
+    const original = snap.slice();
+    expect(mergeSnapshot(snap, [])).toEqual(original);
+    expect(mergeSnapshot(snap, pushed)).toEqual([...original, ...pushed]);
+    expect(snap).toEqual(original);
+  });
   it('a Codex first prompt shows once: the rollout line and the live prompt are one message', () => {
     // the history load starts as the thread opens; the prompt is pushed (client id) before the rollout comes back (u-0)
     const snap: ThreadEvent[] = [{ t: 'user', id: 'u-0', text: 'Fix the build' }];
@@ -86,5 +94,21 @@ describe('quote chips', () => {
     const text = `${tokenOf(q)} why?`;
     expect(syncQuotes({ text: ' why?', images: [], quotes: [q] })).toEqual([]);
     expect(syncQuotes({ text, images: [], quotes: [] })).toEqual([q]);
+  });
+  it('typing around unchanged chips reuses their sources and a reordered or copied chip still follows its source', () => {
+    const other = { id: 'q2', text: 'another answer '.repeat(500), src: 'ev:t:e2' };
+    const a = tokenOf(q), b = tokenOf(other), quotes = [q, other];
+    expect(syncQuotes({ text: `before ${a} between ${b} after`, images: [], quotes })).toBe(quotes);
+    const next = syncQuotes({ text: `${b} ${a} ${b}`, images: [], quotes });
+    expect(next.map(x => x.src)).toEqual([other.src, q.src, other.src]);
+    expect(next[2].id).not.toBe(other.id);
+    expect(outgoing({ text: `${b}`, images: [], quotes: [other] })).toBe(`> ${other.text.trim()}`);
+  });
+  it('equal clipped labels still send each original quote in order', () => {
+    const prefix = 'a shared beginning '.repeat(4);
+    const quotes = [1, 2].map(i => ({ id: String(i), text: prefix + i, src: `ev:t:e${i}` }));
+    const draft = { text: quotes.map(tokenOf).join(' '), images: [], quotes };
+    expect(tokenOf(quotes[0])).toBe(tokenOf(quotes[1]));
+    expect(outgoing({ ...draft, quotes: syncQuotes(draft) })).toBe(`> ${prefix}1\n\n> ${prefix}2`);
   });
 });

@@ -53,12 +53,6 @@ const history = new Map<string, TextState>();
 /** A tab's field starts over (the launcher became a brand-new thread, whose composer opens in INSERT). */
 export const forgetField = (tabId: string) => { live.delete(tabId); history.delete(tabId); };
 
-// The last mousedown anywhere (capture), so a field focused because of a click elsewhere (a sidebar row opening a
-// thread) can tell it was the mouse, not the keys.
-let down = { at: 0, on: null as Element | null };
-if (typeof document !== 'undefined') document.addEventListener('mousedown', e => { down = { at: Date.now(), on: e.target as Element | null }; }, true);
-/** What the mouse went down on in the last `ms` milliseconds (null when it was the keyboard). */
-export const recentMouse = (ms = 500): Element | null => (Date.now() - down.at < ms ? down.on : null);
 /** A mousedown on any of these keeps a typing field in INSERT (the mockup's app.js 2038: fields, menus, dialogs, the
  *  composer and its controls, the edit box, the quote bar); terminals and pages keep their own keys (rule 11). */
 export const KEEPS = '[data-input], input, textarea, select, [contenteditable], .menu, .scrim, .comp, .newp, .m-edit, .seltb, .xterm, webview, iframe';
