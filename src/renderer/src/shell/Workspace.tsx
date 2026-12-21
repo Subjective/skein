@@ -143,7 +143,12 @@ const ChatSlot = memo(function ChatSlot({ t, on }: { t: Tab; on: boolean }) {
   useLayoutEffect(() => {
     const host = chatHost(t);
     slot.current!.appendChild(host);
-    return () => host.remove();
+    return () => {
+      host.remove();
+      // A move reconnects the host during this commit. Switching workspace or view can keep
+      // the tab object alive, but shouldn't retain an empty portal and its event listeners.
+      queueMicrotask(() => { if (!host.isConnected && hosts.get(t) === host) hosts.delete(t); });
+    };
   }, [t]);
   return <div className={cx('keep', on ? 'on' : 'paused')} ref={slot} />;
 });

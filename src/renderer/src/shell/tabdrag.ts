@@ -140,32 +140,50 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
   return api;
 }
 
-export function startTabDrag(e: React.MouseEvent, tab: Tab, fromPane: string) {
-  if (e.button !== 0) return;
-  const x0 = e.clientX, y0 = e.clientY;
-  const src = e.currentTarget as HTMLElement;
-  let d: PaneDrag | null = null;
+/** Both a tab and a thread row can cross into a guest webview in the very first move.
+ *  Keep that move in this window from the press onwards, even before the 5px drag threshold.
+ *  A click does nothing here. After crossing the threshold, finish without an event cancels. */
+export function followTabPress(e: React.MouseEvent, move: (ev: MouseEvent) => void, finish: (ev?: MouseEvent) => void) {
+  const x = e.clientX, y = e.clientY, src = e.currentTarget as HTMLElement;
+  let dragging = false;
   const mv = (ev: MouseEvent) => {
-    if (!(ev.buttons & 1)) return cancel(); // mouseup may have gone to another window
-    if (!d && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-    if (!d) {
-      if (!src.isConnected) return end();
-      const r = src.getBoundingClientRect();
-      d = paneDrag({ tab, from: fromPane, src, dx: x0 - r.left, dy: y0 - r.top, outside: 'popout' });
+    if (!(ev.buttons & 1) || !src.isConnected) return cancel();
+    if (!dragging) {
+      if (Math.hypot(ev.clientX - x, ev.clientY - y) < 5) return;
+      dragging = true;
       // The dispatcher can consume Escape before a second window listener sees it.
       captureKeys(key => { if (key.key !== 'Escape') return false; cancel(); return true; });
     }
     ev.preventDefault();
+    move(ev);
+  };
+  const end = (ev?: MouseEvent) => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', end, true); removeEventListener('blur', cancel);
+    document.body.classList.remove('pressing-tab');
+    if (dragging) { captureKeys(null); finish(ev); }
+  };
+  const cancel = () => end();
+  document.body.classList.add('pressing-tab');
+  addEventListener('mousemove', mv); addEventListener('mouseup', end, true); addEventListener('blur', cancel);
+}
+
+export function startTabDrag(e: React.MouseEvent, tab: Tab, fromPane: string) {
+  if (e.button !== 0) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  const src = e.currentTarget as HTMLElement;
+  let d: PaneDrag;
+  followTabPress(e, ev => {
+    if (!d) {
+      const r = src.getBoundingClientRect();
+      d = paneDrag({ tab, from: fromPane, src, dx: x0 - r.left, dy: y0 - r.top, outside: 'popout' });
+    }
     // Native mouse moves already carry the hit-tested element, including across panes.
     d.track(ev.clientX, ev.clientY, ev.target instanceof Element ? ev.target : undefined);
-  };
-  const end = () => {
-    if (d) captureKeys(null);
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up, true); removeEventListener('blur', cancel);
-  };
-  const cancel = () => { end(); d?.cancel(); };
-  const up = (ev: MouseEvent) => { end(); if (!d) return; ev.stopPropagation(); d.drop(ev.clientX, ev.clientY); };
-  addEventListener('mousemove', mv); addEventListener('mouseup', up, true); addEventListener('blur', cancel);
+  }, ev => {
+    if (!ev) return d.cancel();
+    ev.stopPropagation();
+    d.drop(ev.clientX, ev.clientY);
+  });
 }
 
 /** A thread row from the sidebar, as a tab: its open tab if one shows it, else a new one. */
@@ -195,8 +213,9 @@ function land(tab: Tab, fromPane: string | null, t: Over, index: number | undefi
       take();
       const i = Math.max(0, Math.min(index ?? to.tabs.length, to.tabs.length));
       to.tabs.splice(i, 0, tab);
-      to.active = tab.id; w.focus = to.id; w.pf = null;
+      to.active = tab.id;
       if (from && !from.tabs.length && from !== to) A.closePane(from);
+      w.focus = to.id; w.pf = null;   // closing a source pane can otherwise focus its sibling
     } else {
       take();
       const n = mkPane(tab);

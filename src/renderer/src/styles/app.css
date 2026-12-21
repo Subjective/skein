@@ -13,6 +13,7 @@
 .peek .tb .drag, .pane:not(.at-top) .tb .drag { -webkit-app-region: no-drag; }
 /* The split preview never moves the native window. Keep mouse moves and mouseup in the
    renderer even when crossing an embedded browser or PDF in a pane. */
+body.pressing-tab :is(webview, iframe) { pointer-events: none; }
 body > .drop .tb { -webkit-app-region: no-drag; }
 body.dragging-tab:not(.dragging-thread) #side::after,
 body.dragging-tab .pane > .body::after,
@@ -102,7 +103,7 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 
 /* moving a thread: the row being dragged follows the pointer (the original stays dimmed as .drag-source) */
 #side .row.lift { position: fixed; margin: 0; z-index: 90; pointer-events: none; background: var(--seg-on); color: var(--fg); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3), 0 0 0 1px var(--line-2); }
-body.dragging-thread { user-select: none; cursor: grabbing; }
+body.dragging-thread #side { user-select: none; cursor: grabbing; }
 
 /* Settings: the section list has the keys (VIM-MODEL section 4); while they are in use its picked section shows the
    cursor, the same 1px ring as the sidebar's */

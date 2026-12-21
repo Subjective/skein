@@ -12,7 +12,7 @@ import { Button, Icon, Spinner } from '../ui/primitives';
 import { detachThread } from '../views/terminal/TerminalView';
 import { knownDirs, openFolderPicker, openMenu } from './overlays';
 import { base, projectName } from './meta';
-import { threadDrag, type PaneDrag } from './tabdrag';
+import { followTabPress, threadDrag, type PaneDrag } from './tabdrag';
 import * as A from '../state/actions';
 import type { Tab } from '../state/layout';
 import { newPlace, placeNew } from './Launcher';
@@ -196,7 +196,6 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta, reorder?: (i
   const unGap = () => setSlot(-1);
   const mark = (el: HTMLElement | null) => { if (el) unGap(); if (over === el) return; over?.classList.remove('drop-into'); over = el; over?.classList.add('drop-into'); };
   const mv = (ev: MouseEvent) => {
-    if (!lift && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
     if (!lift) {
       const r = src.getBoundingClientRect();
       lift = src.cloneNode(true) as HTMLElement;
@@ -210,8 +209,9 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta, reorder?: (i
     }
     lift.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`;
     // into the panes: the row becomes a tab there
-    const work = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('#work');
-    if (work) { pane ||= threadDrag(t.id); pane.show(true); inPanes = pane.track(ev.clientX, ev.clientY); lift.style.visibility = 'hidden'; mark(null); unGap(); return; }
+    const under = ev.target instanceof Element ? ev.target : document.elementFromPoint(ev.clientX, ev.clientY);
+    const work = under?.closest('#work');
+    if (work) { pane ||= threadDrag(t.id); pane.show(true); inPanes = pane.track(ev.clientX, ev.clientY, under ?? undefined); lift.style.visibility = 'hidden'; mark(null); unGap(); return; }
     if (pane) { pane.show(false); inPanes = false; }
     lift.style.visibility = '';
     // over the Pinned rows: they part where it would go
@@ -224,16 +224,16 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta, reorder?: (i
       return;
     }
     unGap();
-    const hit = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>(TARGETS) ?? null;
+    const hit = under?.closest<HTMLElement>(TARGETS) ?? null;
     // its own project is not a place to move to
     mark(hit && hit.matches('.s-d') && hit.dataset.machine === t.machine && hit.dataset.dir === t.dir ? null : hit);
   };
-  const up = (ev: MouseEvent) => {
-    removeEventListener('mousemove', mv); removeEventListener('mouseup', up, true);
-    if (!lift) return; // a click
-    if (pane) { if (inPanes) pane.drop(ev.clientX, ev.clientY); else pane.cancel(); }
+  const up = (ev?: MouseEvent) => {
+    if (!lift) return;
+    if (pane) { if (ev && inPanes) pane.drop(ev.clientX, ev.clientY); else pane.cancel(); }
     if (inPanes) mark(null);
     lift.remove(); src.classList.remove('drag-source'); document.body.classList.remove('dragging-thread');
+    if (!ev) { mark(null); unGap(); return; }
     // the click that ends a drag does not open the thread
     const swallow = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0);
@@ -254,5 +254,5 @@ export function startThreadDrag(e: React.MouseEvent, t: ThreadMeta, reorder?: (i
     if (target.matches('.s-d')) openMove(t.id, mid, target.dataset.dir!);
     else dropOnMachine(t.id, mid, target);
   };
-  addEventListener('mousemove', mv); addEventListener('mouseup', up, true);
+  followTabPress(e, mv, up);
 }
