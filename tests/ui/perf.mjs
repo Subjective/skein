@@ -9,7 +9,7 @@ const browser = await chromium.launch();
 try {
   const capture = process.env.CAPTURE;
   const url = new URL(process.argv[2] || 'http://localhost:4173/');
-  // CDP durations below are aggregate renderer work, including layout, not end-to-end latency.
+  // CDP durations below are aggregate main-thread CPU time, not end-to-end latency.
   // Compare matching browser versions and viewport sizes, with video off.
   console.log('Chromium', browser.version(), url.href, capture ? '(recording)' : '');
   const viewport = { width: 1440, height: 900 };
@@ -18,7 +18,7 @@ try {
   p.on('pageerror', e => errors.push(e.message));
   p.setDefaultTimeout(10000);
   const cdp = await p.context().newCDPSession(p);
-  await cdp.send('Performance.enable');
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   const measure = async (name, fn) => {
     const a = await metrics();
@@ -127,6 +127,30 @@ try {
   assert.equal(await p.locator('.tab.lift, .tab.ghost, body > .drop').count(), 0);
   assert.deepEqual(errors, []);
   await heap('after drag');
+  // Moving the chat itself used to unmount its editor and rebuild every message on each drop.
+  // Wait for all the rows after both moves so older builds pay for that work in the same phase.
+  const ready = () => p.waitForFunction(() => document.querySelectorAll('.pane.focus .keep.on .ticks button').length === 70);
+  const active = p.locator('.pane.focus .tab.on');
+  await measure('10 long chat splits and rejoins', async () => {
+    for (let i = 0; i < 10; i++) {
+      await start(active);
+      await move(r.x + r.width - 40, r.y + r.height / 2);
+      await frames();
+      await p.mouse.up();
+      await pane.nth(1).waitFor();
+      await ready();
+      await frames();
+      await start(active);
+      await move(bar.x + 5, bar.y + 12);
+      await p.mouse.up();
+      await pane.nth(1).waitFor({ state: 'detached' });
+      await ready();
+      await frames();
+    }
+  });
+  assert.equal(await tabs.count(), 9);
+  assert.equal(await composer.innerText(), draft);
+  assert.deepEqual(errors, []);
   await p.close();
 
   // End each pass with the same empty launcher. A closed chat should release all its rows and reader listeners.
