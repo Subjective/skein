@@ -807,8 +807,9 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .tab.lift { position: fixed; left: 0; top: 0; z-index: 90; max-width: none; flex: none; pointer-events: none; background: var(--seg-on); color: var(--fg); box-shadow: 0 8px 24px rgba(0, 0, 0, .35), 0 0 0 1px var(--line-2); }
 /* the slot it left: same width, empty, moves to where the tab would land */
 .tab.ghost { flex: none; min-width: 0; max-width: none; padding: 0; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
-body.dragging-tab { user-select: none; cursor: grabbing; }
-body.dragging-tab * { cursor: grabbing !important; }
+/* The pane bodies have their own drag surface. Inheriting cursor or user-select from
+   body would restyle the entire transcript twice per drag. */
+body.dragging-tab :is(.tb, .tb .tab, .tb .tx, .tb button, #status, #status .sb, #status button, .rsz) { user-select: none; cursor: grabbing !important; }
 
 /* keyboard popup: one short list; bindable rows can be re-keyed, which writes to the vimrc */
 .keys2 { width: min(520px, 92vw); max-height: 82vh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: var(--shadow); }
