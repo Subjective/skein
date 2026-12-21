@@ -99,6 +99,37 @@ await test('switching chats preserves a long transcript and draft without lettin
   assert.equal(await composer(p).inputValue(), 'Second draft');
 });
 
+await test('a long chat moves across panes without rebuilding its rows or losing its draft, focus or scroll', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await openChat(p, 'Walk through the backlog'); await allTicks(p);
+  await composer(p).fill('Keep this draft');
+  const scroller = p.locator('.pane.focus .keep.on .thread');
+  await scroller.hover();
+  await p.mouse.wheel(0, await scroller.evaluate(s => -Math.round(s.scrollHeight / 2)));
+  await p.waitForFunction(() => {
+    const s = document.querySelector('.pane.focus .keep.on .thread');
+    return s.scrollTop > s.scrollHeight * .2 && s.scrollTop < s.scrollHeight * .8;
+  });
+  await composer(p).evaluate(el => {
+    window.movingEditor = el;
+    window.movingRow = el.closest('.chat').querySelector('.m-user');
+  });
+  const pane = p.locator('.pane'), r = await pane.boundingBox();
+  for (const split of [true, false]) {
+    const tab = await p.locator('.pane.focus .tab.on').boundingBox();
+    await p.mouse.move(tab.x + 24, tab.y + 12); await p.mouse.down();
+    if (split) await p.mouse.move(r.x + r.width - 40, r.y + r.height / 2);
+    else await p.mouse.move(r.x + 90, r.y + 12);
+    await p.mouse.up();
+    await pane.nth(1).waitFor({ state: split ? 'visible' : 'detached' });
+    await settle(p);
+    assert.ok(await composer(p).evaluate(el => el === window.movingEditor && el === document.activeElement));
+    assert.equal(await composer(p).inputValue(), 'Keep this draft');
+    assert.ok(await scroller.evaluate(s => s.querySelector('.m-user') === window.movingRow &&
+      s.scrollTop > s.scrollHeight * .2 && s.scrollTop < s.scrollHeight * .8));
+  }
+});
+
 await test('send: message, streamed reply, worked row; empty send is disabled', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   assert.ok(await p.locator('.pane.focus .keep.on .send').isDisabled());

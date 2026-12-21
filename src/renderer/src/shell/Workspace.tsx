@@ -1,5 +1,6 @@
 // Panes, splits, tab bars and popups for the workspace on screen.
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as A from '../state/actions';
 import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
 import { S, Shown, thread, update, useApp, ws } from '../state/store';
@@ -107,28 +108,54 @@ function TabBar({ g }: { g: Pane }) {
   );
 }
 
+function paneFocused(g: Pane) {
+  const w = ws();
+  return g.id === w.focus && !w.pf && !S.sideFocus && !S.layers.length;
+}
 function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
   const s = useApp(), w = ws();
-  const focused = g.id === w.focus && !w.pf && !s.sideFocus && !s.layers.length;
+  const focused = paneFocused(g);
   const a = activeTab(g);
   return (
-    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)} onMouseDown={() => { if (w.focus !== g.id || w.pf || s.sideFocus) A.focusPane(g.id); }}>
+    <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)}>
       <TabBar g={g} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
-        {g.tabs.map(t => <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
+        {g.tabs.map(t => isChat(t)
+          ? <ChatSlot key={t.id} t={t} on={t.id === a.id} />
+          : <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
       </div>
     </section>
   );
 }
-/** Keep the host and scroll position while hidden. A webview needs visibility:hidden to stop drawing.
- *  For chats, content-visibility:hidden lets Chromium reuse the transcript's layout on the next switch.
- *  Clip its empty wrapper too so the wrapper itself can't intercept clicks. */
+// React keys are local to a parent. Give all chat views one parent across panes so moving a tab
+// doesn't destroy its editor and rebuild the transcript. The slot moves the portal's contents into
+// the right pane before the chat's own layout effects measure it and take focus.
+const isChat = (t: Tab) => t.kind === 'sub' || (t.kind === 'thread' && t.view === 'chat');
+const hosts = new WeakMap<Tab, HTMLDivElement>();
+function chatHost(t: Tab) {
+  let el = hosts.get(t);
+  if (!el) { el = document.createElement('div'); el.style.display = 'contents'; hosts.set(t, el); }
+  return el;
+}
+const ChatSlot = memo(function ChatSlot({ t, on }: { t: Tab; on: boolean }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = chatHost(t);
+    slot.current!.appendChild(host);
+    return () => host.remove();
+  }, [t]);
+  return <div className={cx('keep', on ? 'on' : 'paused')} ref={slot} />;
+});
+const PaneChat = memo(function PaneChat({ t, on, pane, focused }: { t: Tab; on: boolean; pane: string; focused: boolean }) {
+  return createPortal(<Shown.Provider value={on}><ChatView t={t} focused={focused} pane={pane} /></Shown.Provider>, chatHost(t));
+}, (a, b) => !a.on && !b.on && a.t === b.t);
+
+/** A webview needs visibility:hidden to stop drawing. */
 const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
   const live = t.kind === 'browser' || t.kind === 'page';
-  const chat = !on && (t.kind === 'sub' || (t.kind === 'thread' && t.view === 'chat'));
   return (
-    <div className={cx('keep', on && 'on', !on && live && 'held', chat && 'paused')} style={on || live || chat ? undefined : { display: 'none' }}>
+    <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>
       <Shown.Provider value={on}><TabBody t={t} focused={focused} /></Shown.Provider>
     </div>
   );
@@ -249,15 +276,24 @@ function useAltMark() {
 export function Workspace() {
   const s = useApp(), w = ws();
   useAltMark();
-  const many = leaves(w.tree).length > 1;
+  const panes = leaves(w.tree), many = panes.length > 1;
   const f = A.focusedPane(w), zoom = w.zoom && many, all = boxes(w.tree);
   return (
     <div id="work">
-      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}>
-        {leaves(w.tree).map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+      <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}
+        onMouseDown={e => {
+          // A chat in a portal bubbles through here, outside the pane's React tree.
+          const id = (e.target as Element).closest<HTMLElement>('.pane')?.dataset.pane;
+          if (id && (w.focus !== id || w.pf || s.sideFocus)) A.focusPane(id);
+        }}>
+        {panes.map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+        {panes.flatMap(g => {
+          const active = activeTab(g), focused = paneFocused(g);
+          return g.tabs.filter(isChat).map(t => <PaneChat key={t.id} t={t} pane={g.id} on={t === active} focused={focused && t === active} />);
+        })}
         {!zoom && splits(w.tree).map(n => <Divider key={n.id} n={n} box={all.get(n.id)!} />)}
       </div>
-      {w.zoom && many && <div className="rail">{leaves(w.tree).map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
+      {w.zoom && many && <div className="rail">{panes.map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
       <Popups />
       {s.layers.length === 0 && null}
     </div>

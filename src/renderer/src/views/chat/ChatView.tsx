@@ -50,11 +50,11 @@ if (typeof document !== 'undefined') document.addEventListener('mousedown', e =>
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
 setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: subName(e.name), task: e.task } : { name: 'Subagent' }; });
 
-export function ChatView({ t, focused }: { t: Tab; focused: boolean }) {
+export function ChatView({ t, focused, pane }: { t: Tab; focused: boolean; pane?: string }) {
   useApp(); useChat(); startChat();
   const th = thread(t.thread);
   if (!th) return <div className="empty">This thread is gone.</div>;
-  return <Chat key={th.id + (t.sub || '')} t={t} th={th} focused={focused} />;
+  return <Chat key={th.id + (t.sub || '')} t={t} th={th} focused={focused} pane={pane} />;
 }
 
 /** How many of the last turns a long thread draws first. */
@@ -74,7 +74,7 @@ function useRecentFirst(events: ThreadEvent[]): ThreadEvent[] {
   return useMemo(() => (cut ? events.slice(cut) : events), [events, cut]);
 }
 
-function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) {
+function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boolean; pane?: string }) {
   const shown = useContext(Shown);
   useEffect(() => { if (focused && !t.sub) A.markRead(th.id); else if (!focused) A.releaseUnread(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const lg = log(th.id);
@@ -240,7 +240,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // focus follows the pane: a newly focused chat types into its composer (side chats and subagents open in INSERT)
-  const wasFocused = useRef(false);
+  const wasFocused = useRef(false), previousPane = useRef(pane);
   /** The reader had the keys when something else took them: closing an overlay (a menu, the palette, file search, the
    *  keyboard sheet, rule 15), or coming back from the sidebar or another pane, puts the reading cursor back where it
    *  was rather than handing the keys to the composer. Not after H / L (stepping tabs carries the mode you came from),
@@ -253,7 +253,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const by = Date.now() - pressed.at < 500, listed = by && pressed.anchor;
     const u = readingUnder.current, back = u === 'layer' || (u === 'away' && !by && A.steppedInsert() === undefined && !A.justOpened()); if (focused) readingUnder.current = false;
     const onRow = !!(composer.current?.onControls() || editor.current?.onControls());   // its menu closed: the row keeps the keys
-    if (focused && !wasFocused.current && !reader.on && qref.current == null && bref.current == null && !aref.current && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
+    // Reparenting an existing editor releases DOM focus even if its tab stays active.
+    const moved = previousPane.current !== pane; previousPane.current = pane;
+    if (focused && (!wasFocused.current || moved) && !reader.on && qref.current == null && bref.current == null && !aref.current && !onRow && !(back && !S.layers.length && read.current && reader.enter(read.current, 'back'))) { if (composer.current) composer.current.focus(listed ? false : A.steppedInsert()); else idle(); }
     if (!focused && wasFocused.current) {
       readingUnder.current = reader.on && (S.layers.length ? 'layer' : 'away');
       const el = document.activeElement as HTMLElement | null;
@@ -286,7 +288,9 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     if (up && performance.now() - intent.current < 500) stick.current = false;   // you moved up, even a line
     else if (s.scrollHeight - s.scrollTop - s.clientHeight < 40) stick.current = true;
   };
-  useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit]);
+  useLayoutEffect(() => { const s = scroller.current; if (s && stick.current) s.scrollTop = s.scrollHeight; }, [events, tc.edit, pane]);
+  // Detaching the portal resets the browser's scroll offset. Keep the reader where it was.
+  useLayoutEffect(() => { const s = scroller.current; if (s && !stick.current) s.scrollTop = lastTop.current; }, [pane]);
   // the reply also grows without a new event (the Thinking line, the action row under a finished reply, a fold
   // opening, a picture loading), and the thread's own height shrinks as a tray grows over the composer (a question):
   // keep following it
