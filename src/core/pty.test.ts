@@ -6,6 +6,12 @@ import { INPUT_MODES_OFF, Ptys, ptyAvailable } from './pty';
 
 const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
 
+it('a late terminal request cannot start a new process after shutdown', () => {
+  const ptys = new Ptys(() => local);
+  ptys.dispose();
+  expect(() => ptys.spawn({ machine: 'local', cwd: '~', run: { kind: 'shell' }, cols: 80, rows: 24 })).toThrow('Skein is closing');
+});
+
 describe.skipIf(!ptyAvailable())('Ptys', () => {
   it('a handoff close waits for the program to exit and says why, so the view resumes instead of showing an exit', async () => {
     const got: SkeinEvent[] = [];

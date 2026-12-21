@@ -391,6 +391,20 @@ describe('Codex driver', () => {
     expect(stopped).toBe(true);
   });
 
+  it('ends a pending initialization on shutdown and never restarts for a queued request', async () => {
+    const machine = fakeHost([]).host.machine('local');
+    let starts = 0, stopped = 0, crashes = 0;
+    const rpc = new Rpc(() => {}, () => { stopped++; });
+    const servers = new CodexServers(async () => { starts++; return { rpc }; });
+    servers.listen('t1', { notify() {}, request: async () => null, exited() { crashes++; } });
+    const pending = servers.get(machine);
+    await Promise.resolve();   // launch resolved, waiting for initialize
+    servers.dispose();
+    await expect(pending).rejects.toThrow('Skein is closing');
+    await expect(servers.get(machine)).rejects.toMatchObject({ name: 'AbortError' });
+    expect({ starts, stopped, crashes }).toEqual({ starts: 1, stopped: 1, crashes: 0 });
+  });
+
   it('shows a crash and starts a new server on the next send', async () => {
     const { srv, h, d } = setup({ sessionId: 'cx-1' });
     await d.send({ text: 'go' });

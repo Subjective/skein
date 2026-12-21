@@ -526,5 +526,5 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
     },
   };
-  return { api, pages, dispose: () => { ptys.killAll(); forwards.dispose(); machines.dispose(); follows.dispose(); watcher.dispose(); mcp.dispose(); reverses.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
+  return { api, pages, dispose: () => { ptys.dispose(); forwards.dispose(); machines.dispose(); follows.dispose(); watcher.dispose(); mcp.dispose(); reverses.dispose(); if (ownerTimer) clearInterval(ownerTimer); } };
 }
