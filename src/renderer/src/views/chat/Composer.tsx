@@ -79,6 +79,9 @@ export interface ComposerProps {
 const DraftField = forwardRef<CodeFieldHandle, Omit<CodeFieldProps, 'value'> & { box: DraftBox }>(function DraftField({ box, ...props }, ref) {
   const store = draftStore(box);
   useStore(store.subscribe, store.snapshot);
+  // A source can appear in another pane during typing. Keep the deferred range refresh
+  // tied to the text, even when there is no change to the surrounding controls.
+  useEffect(() => { paintQuotes(); });
   return <CodeField {...props} ref={ref} value={box.draft.text} />;
 });
 
@@ -412,7 +415,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const i = tokUnder(e.clientX, e.clientY), q = i >= 0 ? props.current.box.draft.quotes[i] : undefined;
     if (q) goQuote(q);
   };
-  useEffect(() => { paintQuotes(); });
 
   // ---- context used ----
   // a layer of its own, so esc closes it through the dispatcher and the keys go back where they were
