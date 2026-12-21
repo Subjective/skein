@@ -8,13 +8,31 @@ import type { Store } from './store';
 
 export class Threads {
   private map = new Map<string, ThreadMeta>();
+  private sessions = new Map<string, string>();
   constructor(private store: Store) {
     // nothing runs a queue after a restart until you resume it, and no background process outlives the app
-    for (const { tasks: _, ...t } of store.rows<ThreadMeta>('threads')) this.map.set(t.id, { ...t, status: t.status === 'running' ? 'idle' : t.status, ...(t.queue?.length ? { queuePaused: true } : {}) });
+    for (const { tasks: _, ...t } of store.rows<ThreadMeta>('threads')) this.record({ ...t, status: t.status === 'running' ? 'idle' : t.status, ...(t.queue?.length ? { queuePaused: true } : {}) });
+  }
+  // Discovery looks up every session, and a watcher looks it up on every write. Index the id so
+  // that ordinary metadata updates never leave an old thread object in the index.
+  private record(t: ThreadMeta) {
+    const prev = this.map.get(t.id);
+    this.map.set(t.id, t);
+    if (prev?.sessionId === t.sessionId) return;
+    if (prev?.sessionId !== undefined && this.sessions.get(prev.sessionId) === t.id) this.reindex(prev.sessionId);
+    if (t.sessionId === undefined) return;
+    if (!this.sessions.has(t.sessionId)) this.sessions.set(t.sessionId, t.id);
+    else if (prev) this.reindex(t.sessionId);
+  }
+  // Keep the first match in thread order even when two records share a session and one moves away.
+  private reindex(session: string) {
+    this.sessions.delete(session);
+    for (const t of this.map.values()) if (t.sessionId === session) { this.sessions.set(session, t.id); break; }
   }
   list() { return [...this.map.values()]; }
+  find(id: string) { return this.map.get(id); }
   get(id: string) { const t = this.map.get(id); if (!t) throw new Error(`Unknown thread ${id}`); return t; }
-  bySession(sessionId: string) { return this.list().find(t => t.sessionId === sessionId); }
+  bySession(sessionId: string) { const id = this.sessions.get(sessionId); return id === undefined ? undefined : this.map.get(id); }
 
   update(id: string, patch: Partial<ThreadMeta>): ThreadMeta {
     const prev = this.get(id);
@@ -22,7 +40,7 @@ export class Threads {
     // reply read or unread is not activity.
     const moved = patch.status && prev && patch.status !== prev.status && patch.status !== 'unread' && !(prev.status === 'unread' && patch.status === 'idle');
     const t = { ...prev, ...(moved && patch.updatedAt === undefined ? { updatedAt: Date.now() } : {}), ...patch, id };
-    this.map.set(id, t); this.store.put('threads', id, t); emit({ type: 'thread', thread: t });
+    this.record(t); this.store.put('threads', id, t); emit({ type: 'thread', thread: t });
     return t;
   }
 
@@ -36,7 +54,7 @@ export class Threads {
       drive: spec.harness === 'claude' ? spec.view : undefined,
       parent: spec.parent, side: !!spec.side, ...(spec.group ? { group: spec.group } : {}),
     };
-    this.map.set(t.id, t); this.store.put('threads', t.id, t); emit({ type: 'thread', thread: t });
+    this.record(t); this.store.put('threads', t.id, t); emit({ type: 'thread', thread: t });
     return t;
   }
 
@@ -55,7 +73,7 @@ export class Threads {
         continue;
       }
       const t: ThreadMeta = { id: discoveredId(f.sessionId, id => this.map.has(id)), harness: f.harness, sessionId: f.sessionId, machine, dir: f.dir, title: f.title || 'Untitled', branch: f.branch, createdAt: f.createdAt, updatedAt: f.updatedAt, status: 'idle', discovered: true, drive: f.harness === 'claude' ? 'chat' : undefined };
-      this.map.set(t.id, t); this.store.put('threads', t.id, t); added.push(t);
+      this.record(t); this.store.put('threads', t.id, t); added.push(t);
       if (remote) emit({ type: 'thread', thread: t });
     }
     return added;

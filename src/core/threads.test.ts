@@ -39,4 +39,23 @@ describe('discovery titles', () => {
     threads.discover('local', [f('Something else')]);
     expect(threads.get(t.id).title).toBe('Mine');
   });
+
+  it('finds the latest metadata across restore, session changes and rediscovery', () => {
+    const initial = new Threads(fake);
+    const [a] = initial.discover('local', [f(), f('Second look')]);
+    const threads = new Threads({ ...fake, rows: () => initial.list(), put: () => {} } as unknown as import('./store').Store);
+    expect(threads.bySession('s1')?.title).toBe('Second look');
+    const b = threads.create({ harness: 'claude', machine: 'local', dir: '/w', view: 'chat' });
+    expect(threads.bySession(b.sessionId!)).toBe(b);
+    // A session may be shared temporarily. Its first thread in insertion order still wins.
+    threads.update(a.id, { sessionId: b.sessionId });
+    expect(threads.bySession(b.sessionId!)?.id).toBe(a.id);
+    expect(threads.bySession('s1')).toBeUndefined();
+    threads.update(a.id, { sessionId: undefined });
+    expect(threads.bySession(b.sessionId!)).toBe(b);
+    const [rediscovered] = threads.discover('local', [f('Old session')]);
+    expect(rediscovered.id).not.toBe(a.id);
+    expect(threads.bySession('s1')).toBe(threads.find(rediscovered.id));
+    expect(threads.find('missing')).toBeUndefined();
+  });
 });

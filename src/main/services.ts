@@ -121,7 +121,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const layoutAsks = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
   const mcp = new SkeinMcp(skeinTools({
     threads: () => threads.list(),
-    thread: id => threads.list().find(t => t.id === id),
+    thread: id => threads.find(id),
     update: (id, patch) => threads.update(id, patch),
     configure: (id, patch) => api.threads.update(id, patch),
     machines: () => machines.all(),
@@ -154,13 +154,13 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   // written by another process is that process's until you take over (ThreadMeta.external).
   const follows = new Follows({
     machine: M,
-    thread: id => threads.list().find(t => t.id === id),
+    thread: id => threads.find(id),
     bySession: sid => threads.bySession(sid),
     owner: id => ((ownUntil.get(id) ?? 0) > Date.now() ? 'driver' : ptys.hasThread(id) ? 'pty' : null),
     event: (thread, event, replace) => chatEvent(thread, event, replace),
     drop: (thread, ids) => emit({ type: 'chat.drop', thread, ids }),
     activity: (id, a) => {
-      const t = threads.list().find(x => x.id === id); if (!t) return;
+      const t = threads.find(id); if (!t) return;
       const patch: Partial<import('../shared/types').ThreadMeta> = t.external ? {} : { external: Date.now() };
       if (a.state === 'running' && t.status !== 'running' && t.status !== 'wait') patch.status = 'running';
       else if (a.state === 'idle' && t.status === 'running') patch.status = 'idle';
@@ -172,7 +172,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     read: t => harnesses.history(t, M(t.machine)),
     unknown: () => { void sessionsOn(M('local'), 150).then(f => { for (const t of threads.discover('local', f)) emit({ type: 'thread', thread: t }); }, () => {}); },
     moved: async (harness, sid) => {
-      const open = ptys.threads().filter(p => p.pid && !M(p.machine).ssh && threads.list().find(t => t.id === p.thread)?.harness === 'claude');
+      const open = ptys.threads().filter(p => p.pid && !M(p.machine).ssh && threads.find(p.thread)?.harness === 'claude');
       if (harness !== 'claude' || !open.length) return undefined;
       // Claude Code may write the new transcript a moment before it notes the new session for its process
       for (let i = 0; i < 4; i++) {
@@ -243,7 +243,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const watchSession = (thread: string, ptyId: string, since: number) => {
     let n = 0;
     const tick = async () => {
-      const t = threads.list().find(x => x.id === thread);
+      const t = threads.find(thread);
       if (!t || t.sessionId || !ptys.info(ptyId) || ++n > 1200) return;
       const m = M(t.machine);
       const found = (await sessionsOn(m, 10).catch(() => []))
@@ -333,7 +333,14 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         const t = threads.create({ ...spec, parent, dir: await files.resolve(M(spec.machine), dir).catch(() => dir) });
         if (!harnesses.start) return t;
         // Codex: the thread exists on the app-server before either view opens, so both views share one session id
-        try { const s = await harnesses.start(t, host); return s.sessionId && s.sessionId !== t.sessionId ? threads.update(t.id, { sessionId: s.sessionId }) : t; }
+        try {
+          const s = await harnesses.start(t, host);
+          if (!s.sessionId || s.sessionId === t.sessionId) return t;
+          // A driver can have published the new session already. Avoid a duplicate SQLite write
+          // and a second identical sidebar event on creation.
+          const current = threads.get(t.id);
+          return s.sessionId === current.sessionId ? current : threads.update(t.id, { sessionId: s.sessionId });
+        }
         catch (e) { log('chat', 'start failed', (e as Error).message); return t; }
       },
       update: async (id, patch) => {
@@ -375,7 +382,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
           follows.forget(x.id);
           await ptys.killThread(x.id);
           // a fork that hasn't forked yet takes its parent's transcript along (core/move)
-          const pt = parent ?? (x.parent ? threads.list().find(y => y.id === x.parent!.id) : undefined);
+          const pt = parent ?? (x.parent ? threads.find(x.parent.id) : undefined);
           const r = await moveSession(x, from, to, abs, { ...machineIO, log }, pt && { t: pt, m: M(pt.machine) });
           log('move', x.id, `${from.id}:${x.dir} -> ${to.id}:${abs}`, r.copied.map(c => c.join(' -> ')).join('; ') || 'nothing copied');
           return threads.update(x.id, { ...r.patch, machine: to.id, dir: abs, status: 'idle' });
@@ -440,7 +447,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     pty: {
       spawn: async spec => {
         // a Codex thread's terminal attaches to the app-server the chat view drives (one live session, G4)
-        const t = spec.thread ? threads.list().find(x => x.id === spec.thread) : undefined;
+        const t = spec.thread ? threads.find(spec.thread) : undefined;
         if (t && spec.run.kind === 'codex' && harnesses.attach) {
           const a = await harnesses.attach(t).catch(() => null);
           if (a) return ptys.spawn({ ...spec, run: { kind: 'codex', args: [...a.args, ...(spec.run.args || [])] } }, a.env);
