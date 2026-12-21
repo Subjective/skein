@@ -12,7 +12,8 @@ async function openChat(p, title) {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
   const seg = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if ((await seg.getAttribute('aria-pressed')) !== 'true') await seg.click();
-  await p.waitForSelector('.pane.focus .keep.on .chat .col[data-read] > *');
+  // A locator does not retain the first message as a Playwright ElementHandle after the tab closes.
+  await p.locator('.pane.focus .keep.on .chat .col[data-read] > *').first().waitFor();
 }
 const composer = p => p.locator('.pane.focus .keep.on .compw .cm-content');
 /** "Walk through the backlog" draws its last turns first and the rest straight after (ChatView useRecentFirst): wait
@@ -46,6 +47,56 @@ await test('opens in INSERT with the composer focused', async p => {
   await settle(p);
   assert.equal(await mode(p), 'INSERT');
   assert.ok(await composer(p).evaluate(el => el === document.activeElement));
+});
+
+await test('a draft follows the thread in both panes while editing a message keeps its own text', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await p.evaluate(async () => {
+    const { tree, version } = await window.__skein.layout('get');
+    const copy = { kind: 'thread', thread: tree.tabs[tree.active].thread, view: 'chat' };
+    await window.__skein.layout('set', { split: 'row', ratio: 0.5, a: tree, b: { tabs: [copy], active: 0 } }, version);
+  });
+  const fields = p.locator('.pane .keep.on .compw .cm-content');
+  await fields.nth(1).waitFor();
+  await fields.first().click();
+  await p.keyboard.type('First draft');
+  assert.equal(await fields.nth(1).inputValue(), 'First draft');
+  await fields.nth(1).click();
+  await p.keyboard.press('End');
+  await p.keyboard.type(' continued');
+  assert.equal(await fields.first().inputValue(), 'First draft continued');
+  await p.locator('.pane.focus .keep.on .m-user').first().click();
+  const edits = p.locator('.pane .keep.on .m-edit .cm-content');
+  await p.locator('.pane.focus .keep.on .m-edit .cm-content').fill('Revised prompt');
+  assert.equal(await edits.first().inputValue(), 'Revised prompt');
+  assert.equal(await fields.first().inputValue(), 'First draft continued');
+});
+
+await test('switching chats preserves a long transcript and draft without letting a hidden editor take focus', async p => {
+  const first = 'Walk through the backlog', second = 'Add timestamps to chat rows';
+  await openChat(p, first); await allTicks(p);
+  await composer(p).fill('Keep this draft');
+  const scroller = p.locator('.pane.focus .keep.on .thread');
+  await scroller.hover(); await p.mouse.wheel(0, -500);
+  await p.waitForFunction(() => { const b = document.querySelector('.keep.on .thread'); return b.scrollHeight - b.clientHeight - b.scrollTop > 400; });
+  // Replies above the viewport are still getting measured. Their changing heights move scrollTop.
+  const fromEnd = () => scroller.evaluate(b => b.scrollHeight - b.clientHeight - b.scrollTop);
+  const gap = await fromEnd();
+  await openChat(p, second);
+  await composer(p).click(); await p.keyboard.insertText('Second draft');
+  assert.equal(await p.locator('#side .row.vis').count(), 2);
+  assert.equal(await p.locator('#side .row.foc .t').innerText(), second);
+  assert.ok(await composer(p).evaluate(active => {
+    const hidden = document.querySelector('.keep:not(.on) .compw .cm-content');
+    hidden.focus();
+    return !hidden.checkVisibility() && document.activeElement === active;
+  }));
+  await keys(p, 'Escape Shift+H');
+  assert.equal(await composer(p).inputValue(), 'Keep this draft');
+  assert.equal(await p.locator('#side .row.foc .t').innerText(), first);
+  assert.ok(Math.abs(await fromEnd() - gap) < 3, 'the scroll position survives the switch');
+  await keys(p, 'Shift+L');
+  assert.equal(await composer(p).inputValue(), 'Second draft');
 });
 
 await test('send: message, streamed reply, worked row; empty send is disabled', async p => {
@@ -240,6 +291,40 @@ await test('composer: gg / G go to the first and last line of the draft, not the
   assert.ok(await p.locator('.pane.focus .keep.on [data-read].rd').count(), 'k from the first line still reads the thread');
 });
 
+await test('reader: VISUAL word motions stay local, and closing a read tab releases the transcript', async p => {
+  await openChat(p, 'Walk through the backlog');
+  await allTicks(p);
+  await p.locator('.pane.focus .keep.on .m-asst p').last().click({ clickCount: 2, position: { x: 10, y: 10 } });
+  await p.locator('.seltb').waitFor();
+  const result = await p.evaluate(() => {
+    const root = document.querySelector('.pane.focus .keep.on [data-read]');
+    window.__oldTranscript = new WeakRef(root);
+    const first = root.querySelector('.m-user'), next = TreeWalker.prototype.nextNode;
+    let visitedFirst = false;
+    TreeWalker.prototype.nextNode = function () {
+      const n = next.call(this);
+      if (n && first.contains(n)) visitedFirst = true;
+      return n;
+    };
+    try {
+      const reader = window.__skein.owner();
+      reader.key('w'); reader.key('b'); reader.key('e');
+      return { visitedFirst, selected: getSelection().toString() };
+    } finally { TreeWalker.prototype.nextNode = next; }
+  });
+  assert.deepEqual(result, { visitedFirst: false, selected: 'Item' });
+  await keys(p, 'Escape Escape Escape');
+  await p.locator('.pane .tab.on').click({ button: 'middle' });
+  await p.locator('.newp .cm-content').first().waitFor();
+  const session = await p.context().newCDPSession(p);
+  for (let i = 0; i < 4; i++) {
+    await settle(p);
+    await session.send('HeapProfiler.collectGarbage');
+    if (await p.evaluate(() => !window.__oldTranscript.deref())) return;
+  }
+  assert.fail('a closed tab still retains its transcript after garbage collection');
+});
+
 await test('reader: gg goes to the top of the thread; q leaves', async p => {
   await openChat(p, 'Fix session-restore race');
   await composer(p).press('Escape');
@@ -249,6 +334,25 @@ await test('reader: gg goes to the top of the thread; q leaves', async p => {
   assert.ok(top < 50, `scrolled to top (${top})`);
   await p.keyboard.press('q');
   assert.ok(await composer(p).evaluate(el => el === document.activeElement));
+});
+
+await test('reader: a reply replacing inline code keeps the reading cursor after forward and backward motions', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  const para = p.locator('.pane.focus .keep.on .m-asst p').first();
+  await para.locator('code').click();
+  await settle(p);
+  const cursor = () => p.evaluate(() => {
+    const range = [...CSS.highlights.get('vcur')][0];
+    return [range.startContainer.data, range.startOffset];
+  });
+  await keys(p, 'w b l');
+  assert.deepEqual(await cursor(), ['oh-my-posh', 1]);
+  // A streamed update added words before the cursor. Its next move must count the new prefix.
+  await para.evaluate(el => { el.firstChild.data += 'new words '; });
+  await keys(p, 'w b l l');
+  assert.deepEqual(await cursor(), ['oh-my-posh', 2]);
+  await para.locator('code').evaluate(el => { el.replaceWith(el.cloneNode(true)); });
+  assert.deepEqual(await cursor(), ['oh-my-posh', 2]);
 });
 
 await test('reader: G goes to the last line and stays in the reader', async p => {
@@ -3320,6 +3424,11 @@ await test('quote chip: hover gives it a soft fill and the x; leaving takes both
   c = await chipLook(p);
   assert.ok(!c.hot && c.bg === 'rgba(0, 0, 0, 0)', 'left: plain again');
   assert.equal(await p.locator('.tokx').count(), 0);
+  await p.mouse.move(tok.x + tok.width / 2, tok.y + tok.height / 2);
+  await p.locator('.tokx').waitFor();
+  await keys(p, 'Control+Space n');
+  await p.locator('.pane.focus .keep.on .newp').waitFor();
+  assert.equal(await p.locator('.tokx').count(), 0, 'switching tabs by keyboard hides the remove button');
 });
 
 await test('quote chip: the NORMAL block and VISUAL cover it whole, and its icon still shows', async p => {
