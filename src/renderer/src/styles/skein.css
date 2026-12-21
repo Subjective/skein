@@ -1545,3 +1545,8 @@ code.bglabel { font: var(--mono-w) 12.5px var(--mono); }
 .gsw.on, .gsw:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--pop), 0 0 0 3.5px var(--gc); }
 
 .chip .lbl .i.inl { width: 14px; height: 14px; margin-right: 3px; vertical-align: -2px; }
+.eff .ew { display: flex; align-items: flex-start; gap: 6px; }
+.eff .tw { flex: 1; min-width: 0; }
+.eff .infb { margin-top: -4px; margin-right: -4px; }
+.eff.pon .trk, .eff.pon .et { opacity: .35; }
+.eff.pon .fill, .eff.pon .thumb { opacity: 0; }
