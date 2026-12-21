@@ -1,9 +1,11 @@
-// The bridge to the main process (src/preload). In a plain browser (vite dev without Electron, or UI tests)
-// a stand-in answers so the UI can still be driven; it is never used inside the app.
+// The bridge to the main process (src/preload). Electron's build omits the browser demo data entirely.
 import type { SkeinBridge } from '@shared/api';
-import { fakeApi } from './dev/fakeApi';
 
 declare global { interface Window { skein?: SkeinBridge } }
+declare const __SKEIN_DESKTOP__: boolean;
 
-export const inElectron = typeof window !== 'undefined' && !!window.skein;
-export const api: SkeinBridge = (typeof window !== 'undefined' && window.skein) || fakeApi;
+export const inElectron = (typeof __SKEIN_DESKTOP__ !== 'undefined' && __SKEIN_DESKTOP__)
+  || (typeof window !== 'undefined' && !!window.skein);
+export const api: SkeinBridge = inElectron
+  ? window.skein!
+  : (await import('./dev/fakeApi')).fakeApi;

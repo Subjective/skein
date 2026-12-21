@@ -5,7 +5,7 @@ import { api } from '../api';
 import { editorTyping } from '../ui/editor/vim';
 import { openFile as openFileTab } from '../views/tools/open';
 import { tabPlace, tabRestore } from '../views/tools/hooks';
-import { disposeTerm } from '../views/terminal/TerminalView';
+import { disposeTerm, loadTerminal } from '../views/terminal/TerminalView';
 import {
   activeTab, allTabs, findPane, leaves, mkPane, mkTab, neighbour, placeFor, removePane, resize as resizeTree, splitAt, swap as swapPanes,
   type Pane, type Popup, type Rect, type Tab, type Workspace,
@@ -100,15 +100,13 @@ export function closeTab(tabId?: string) {
   guardClose([t], () => closeTabNow(t.id));
 }
 function closeTabNow(tabId?: string) {
-  const closing: { tab?: Tab } = {};
   update(s => {
     const w = ws();
     const pop = w.pops.find(p => p.tab.id === (tabId || w.pf));
-    if (pop && (!tabId || tabId === pop.tab.id)) { closing.tab = pop.tab; closePopup(pop.tab.id); return; }
+    if (pop && (!tabId || tabId === pop.tab.id)) { closePopup(pop.tab.id); return; }
     const p = tabId ? leaves(w.tree).find(x => x.tabs.some(t => t.id === tabId))! : focusedPane(w);
     if (!p) return;
     const t = tabId ? p.tabs.find(x => x.id === tabId)! : activeTab(p);
-    closing.tab = t;
     const i = p.tabs.indexOf(t);
     p.tabs.splice(i, 1);
     if (!p.tabs.length) closePane(p);
@@ -116,7 +114,6 @@ function closeTabNow(tabId?: string) {
     s.tick++;
   });
   save();
-  if (closing.tab?.kind === 'shell') disposeTerm(closing.tab.id);   // its shell ends with it
 }
 
 /** Close every other tab in a tab's pane (its menu's Close others), asking first about unsaved files. */
@@ -271,6 +268,7 @@ export function openFile(machine: string, dir: string, path: string, o: { split?
 
 /** Start a thread from a launcher tab: the tab becomes the thread. */
 export async function startThread(t: Tab, harness: Harness, view: ViewKind): Promise<ThreadMeta> {
+  if (view === 'term') void loadTerminal();
   const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? t.model.split(':')[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view, group: t.group });
   update(s => {
     if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads];

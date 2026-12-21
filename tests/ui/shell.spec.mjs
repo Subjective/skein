@@ -1227,3 +1227,39 @@ test('a shell that fails as it starts stays open with its exit code and Restart'
   await p.locator('.pane.focus .t-exit', { hasText: 'code 2' }).waitFor();
   assert.equal(await panes(p), 2, 'the tab is kept so the error can be read');
 });
+
+test('a shell moved while starting spawns once, and closing its popup stops the late process', async p => {
+  await p.evaluate(() => {
+    window.__started = 0; window.__killed = [];
+    window.__skein.api.pty.spawn = () => new Promise(resolve => { window.__started++; window.__finish = () => resolve('late'); });
+    window.__skein.api.pty.kill = id => window.__killed.push(id);
+  });
+  await ldr(p, '%');
+  await shellOpen(p);
+  await p.waitForFunction(() => window.__started);
+  await ldr(p, 'f');
+  await p.locator('.peek.focus .xterm').waitFor();
+  await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  assert.equal(await p.evaluate(() => window.__started), 1, 'popping out reuses the pending shell');
+  await p.locator('.peek button[aria-label="Close"]').click();
+  await p.evaluate(() => window.__finish());
+  assert.deepEqual(await p.evaluate(() => window.__killed), ['late']);
+});
+
+test('closing a pane releases its shell, even in scrollback', async p => {
+  await p.evaluate(() => {
+    window.__killed = [];
+    window.__skein.api.pty.kill = id => window.__killed.push(id);
+  });
+  await ldr(p, '%');
+  await shellOpen(p);
+  const sid = (await activeOf(p)).tab;
+  await p.waitForFunction(i => window.__skein.text(i).length > 0, sid);
+  await ldr(p, 'BracketLeft');
+  assert.equal(await mode(p), 'NORMAL');
+  await p.locator('.pane.focus .tb .drag').click({ button: 'right' });
+  await p.locator('.bar-menu .mi', { hasText: 'Close pane' }).click();
+  assert.equal(await panes(p), 1);
+  assert.equal(await p.evaluate(() => window.__killed.length), 1);
+  assert.equal(await p.evaluate(i => window.__skein.text(i), sid), '');
+});

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Harness, ThreadMeta } from '@shared/types';
 import { api } from '../api';
+import { loadTerminal } from '../views/terminal/TerminalView';
 import * as A from '../state/actions';
 import { goTo, toolTab } from '../views/tools/open';
 import { allTabs, mkTab, type Tab } from '../state/layout';
@@ -159,7 +160,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
       </div>
       {missing && <div className="link-note"><Icon name="alert" /><span>{harnessName(h)} is not installed on {m?.name}.</span></div>}
       <div className="cards">
-        {([['shell', 'terminal', 'Shell'], ['changes', 'diff', 'Changes'], ['files', 'file', 'Files'], ['browser', 'globe', 'Browser']] as const).map(([k, i, n]) => <button key={k} className="card" onClick={() => open(k)}><Icon name={i} /><span>{n}</span></button>)}
+        {([['shell', 'terminal', 'Shell'], ['changes', 'diff', 'Changes'], ['files', 'file', 'Files'], ['browser', 'globe', 'Browser']] as const).map(([k, i, n]) => <button key={k} className="card" onPointerDown={k === 'shell' ? loadTerminal : undefined} onClick={() => open(k)}><Icon name={i} /><span>{n}</span></button>)}
       </div>
     </div></div>
   );

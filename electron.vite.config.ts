@@ -18,6 +18,7 @@ export default defineConfig({
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts') }, output: { format: 'cjs', entryFileNames: '[name].js' } } },
   },
   renderer: {
+    define: { __SKEIN_DESKTOP__: true },
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias: { ...alias, '@': resolve(__dirname, 'src/renderer/src') } },
     plugins: [react(), pdfjsAssets(), excalidrawAssets()],
