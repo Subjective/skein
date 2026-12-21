@@ -18,6 +18,7 @@ import { drawMermaid, drawnMermaid, isMermaid, onRetheme, ownIds, svgUrl, type D
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { fenceLanguage, markdownLang } from './lang';
 import { codeHighlight } from './theme';
+import { chipRanges } from './fieldText';
 import { cellOf, tableAt, tableEditing } from './mdtable';
 
 class Bullet extends WidgetType {
@@ -466,10 +467,7 @@ function inCode(st: EditorState, pos: number) {
 function itemAt(view: EditorView, skip?: RegExp) {
   const st = view.state, ln = st.doc.lineAt(st.selection.main.head), it = itemOf(ln.text);
   if (!it || inCode(st, ln.from + it.indent.length)) return null;
-  if (skip) {
-    const g = new RegExp(skip.source, 'g'), t = st.doc.toString();
-    for (let m; (m = g.exec(t));) { if (m.index < ln.to && m.index + m[0].length > ln.from) return null; if (!m[0].length) g.lastIndex++; }
-  }
+  if (skip && chipRanges(st.doc, skip).some(([a, z]) => a < ln.to && z > ln.from)) return null;
   return { ln, it };
 }
 /** The marker the next item takes: the next number, a bullet like this one, an empty task box. */
@@ -505,8 +503,7 @@ function buildInline(view: EditorView, skip: () => RegExp | undefined): Decorati
   const touched = (from: number, to: number) => sel.some(r => r.from <= to && r.to >= from);
   const lines = view.hasFocus ? cursorLines(st) : [];
   // text that reads as one item (a quoted selection's chip) is left alone, and so is anything that crosses one
-  const re = skip(), chips: [number, number][] = [];
-  if (re) { const g = new RegExp(re.source, 'g'), t = doc.toString(); for (let m; (m = g.exec(t));) { chips.push([m.index, m.index + m[0].length]); if (!m[0].length) g.lastIndex++; } }
+  const re = skip(), chips = re ? chipRanges(doc, re) : [];
   const inChip = (from: number, to: number) => chips.some(([a, z]) => from < z && to > a);
   const hideOr = (from: number, to: number, show: boolean) => { if (from < to) out.push((show ? cls('md-dim') : hide).range(from, to)); };
   for (const { from, to } of view.visibleRanges) {

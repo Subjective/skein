@@ -303,7 +303,6 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
   }, []);
 
   // ---- sending ----
-  const setDraft = (d: Draft) => { tc.draft = d; bump(); };
   // while a turn runs, enter queues (or steers, by the setting) and mod-enter does the other; subagents only steer
   const send = (alt?: boolean) => {
     if (tc.queued) { saveQueued(); return; }
@@ -558,7 +557,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     thread: th, src: t.kind === 'sub' ? `sub:${t.sub}` : `ev:${th.id}`, main: t.kind !== 'sub' && !th.side, density,
     editing: tc.edit?.event,
     editBox: tc.edit && (
-      <Composer ref={editor} tabId={t.id} thread={th} draft={tc.edit.draft} onDraft={d => { tc.edit!.draft = d; bump(); }} placeholder="Edit message"
+      <Composer ref={editor} tab={t} thread={th} box={tc.edit} placeholder="Edit message"
         onSend={resend} onLeave={cancelEdit} onCommand={onCommand}
         onLeaveUp={() => void readBesideEdit(-1)} onLeaveBelow={() => readBesideEdit(1)} />
     ),
@@ -728,7 +727,7 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
             onLeaveDown={() => { setAcur(false); composer.current?.focus(false); }}
             onLeaveUp={() => { setAcur(false); if (toQueue() || toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onAnswer={answerAsk} />}
-          <Composer ref={composer} tabId={t.id} persist={key} thread={th} draft={tc.draft} onDraft={setDraft} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
+          <Composer ref={composer} tab={t} persist={key} thread={th} box={tc} running={!!running && t.kind !== 'sub'} onSend={send} onStop={stop}
             placeholder={t.kind === 'sub' ? `Message ${sub ? subName(sub.name) : 'subagent'}` : th.side ? 'Ask in this side chat' : undefined}
             showContext={t.kind !== 'sub'} bare={t.kind === 'sub'} model={t.kind === 'sub' ? subTurns.model : undefined} onCommand={onCommand} editing={!!tc.queued} onLeave={() => { if (tc.queued) { cancelQueued(); return; } if (ws().pf === t.id) A.closeFocusedPopup(); else { (document.activeElement as HTMLElement | null)?.blur(); idle(); } }}
             onLeaveUp={() => { if (toAsk() || toQueue() || toTray()) return; if (read.current && !reader.enter(read.current, 'view')) composer.current?.focus(false); }} onNormalKey={onNormalKey}

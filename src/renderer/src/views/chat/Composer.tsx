@@ -3,14 +3,15 @@
 // files; images come from the + button, paste or drop; quoted selections sit in the text as chips, one item each.
 // Below the text: attach, permissions, model and effort, context used, send / stop. j from the text's
 // last line (NORMAL) moves onto that row: h / l pick, enter presses, k goes back up.
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Harness, ThreadMeta } from '@shared/types';
 import { findModel, snapEffort, STANDARD_SPEED, type ModelDef } from '@shared/models';
 import type { Mode, Surface } from '../../input/dispatcher';
 import { registerTab } from '../../input/surfaces';
 import { api } from '../../api';
-import { machine, openLayer, toast, update, useApp } from '../../state/store';
+import { machine, openLayer, Shown, toast, update, useApp, useStore } from '../../state/store';
+import type { Tab } from '../../state/layout';
 import * as A from '../../state/actions';
 import { openMenu, setSetting } from '../../shell/overlays';
 import { canBranch, HARNESSES, harnessName } from '../../shell/meta';
@@ -25,6 +26,7 @@ import { useDialogSurface } from '../../ui/Dialog';
 import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, branches, useHarnessCommands, type Slash } from './options';
 import { commandKind } from '@shared/commands';
 import { openCommandInfo } from './CommandInfo';
+import { draftStore, wordAt, type DraftBox, type Pop } from './draft';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
 
 export interface ComposerHandle {
@@ -36,12 +38,11 @@ export interface ComposerHandle {
 }
 
 export interface ComposerProps {
-  tabId: string;
+  tab: Tab;
   /** Persist the draft's text under this key (tabs), or not at all (the edit box). */
   persist?: string;
   thread: ThreadMeta;
-  draft: Draft;
-  onDraft(d: Draft): void;
+  box: DraftBox;
   placeholder?: string;
   running?: boolean;
   /** `alt`: mod-enter, which does the other of queue and steer while a turn runs. */
@@ -73,18 +74,10 @@ export interface ComposerProps {
   fresh?: { onSettings(patch: { harness?: Harness; model?: string; effort?: string; perm?: string }, ultra?: boolean): void };
 }
 
-type Pop = { kind: 'slash' | 'at'; from: number; q: string } | null;
-
-const wordAt = (text: string, pos: number): Pop => {
-  const before = text.slice(0, pos);
-  let m = /(^|\s)(\/[\w:-]*)$/.exec(before);
-  if (m) return { kind: 'slash', from: pos - m[2].length, q: m[2] };
-  m = /(^|\s)@([^\s@]*)$/.exec(before);
-  if (m) return { kind: 'at', from: pos - m[2].length - 1, q: m[2] };
-  return null;
-};
-
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(p, handle) {
+  const store = draftStore(p.box);
+  useStore(store.subscribe, store.snapshot);
+  const { draft } = p.box;
   const field = useRef<CodeFieldHandle>(null);
   const box = useRef<HTMLDivElement>(null);
   const cf = useRef<HTMLDivElement>(null);
@@ -97,9 +90,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   useImperativeHandle(handle, () => ({ focus: i => field.current?.focus(i), caret: () => field.current?.state().pos ?? 0, field: () => field.current, onControls: () => !!ctl.current.un, controls: () => toControls() }));
 
   const set = (d: Partial<Draft>) => {
-    const next = { ...props.current.draft, ...d };
+    const next = { ...props.current.box.draft, ...d };
     if (d.text !== undefined) next.quotes = syncQuotes(next);
-    props.current.onDraft(next);
+    draftStore(props.current.box).set(next);
     if (props.current.persist && !props.current.editing && d.text !== undefined) saveDraft(props.current.persist, next.text, next.quotes);
   };
 
@@ -110,12 +103,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     setPop(wordAt(text, pos));
   };
   const [files, setFiles] = useState<{ dir: string; list: { name: string; dir: boolean }[] }>({ dir: '', list: [] });
-  const atDir = pop?.kind === 'at' ? pop.q.replace(/[^/\\]*$/, '') : '';
+  const atDir = pop?.kind === 'at' ? pop.q.slice(0, Math.max(pop.q.lastIndexOf('/'), pop.q.lastIndexOf('\\')) + 1) : '';
   useEffect(() => {
     if (pop?.kind !== 'at') return;
     let live = true;
     const th = props.current.thread;
-    void api.fs.list(th.machine, `${th.dir.replace(/[\\/]$/, '')}/${atDir}`).then(list => { if (live) setFiles({ dir: atDir, list: list.filter(e => !e.hidden) }); }).catch(() => live && setFiles({ dir: atDir, list: [] }));
+    void api.fs.list(th.machine, `${th.dir.replace(/[\\/]$/, '')}/${atDir}`).then(list => {
+      if (live) setFiles({ dir: atDir, list: list.filter(e => !e.hidden).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)) });
+    }).catch(() => live && setFiles({ dir: atDir, list: [] }));
     return () => { live = false; };
   }, [pop?.kind, atDir]);
 
@@ -141,14 +136,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     }
     const base = pop.q.slice(atDir.length).toLowerCase();
     if (files.dir !== atDir) return [];
-    return files.list.filter(e => e.name.toLowerCase().startsWith(base)).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)).slice(0, 50)
-      .map(e => ({ label: e.name + (e.dir ? '/' : ''), icon: <FileIcon path={e.name} dir={e.dir} />, data: atDir + e.name + (e.dir ? '/' : '') }));
+    // A directory's order is fixed while typing. Stop as soon as the menu is full.
+    const rows: MenuItem<string>[] = [];
+    for (const e of files.list) {
+      if (!e.name.toLowerCase().startsWith(base)) continue;
+      const label = e.name + (e.dir ? '/' : '');
+      rows.push({ label, icon: <FileIcon path={e.name} dir={e.dir} />, data: atDir + label });
+      if (rows.length === 50) break;
+    }
+    return rows;
   }, [pop, files, atDir, h, slashes]);
   // a word like /usr/bin that matches no command opens nothing
   const open = !!pop && (items.length > 0 || (pop.kind === 'at' && files.dir !== atDir));
 
   const pick = (it: MenuItem<string>) => {
-    const d = props.current.draft, f = pop; if (!f || !it.data) return;
+    const d = props.current.box.draft, f = pop; if (!f || !it.data) return;
     const pos = field.current?.state().pos ?? d.text.length;
     if (f.kind === 'slash' && isOurs(it.data, h, whereNow())) {   // ours: take the word out, keep the rest, act
       const text = (d.text.slice(0, f.from) + d.text.slice(pos)).replace(/ {2,}/g, ' ');
@@ -166,7 +168,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // with what /model, /effort and /plan take ('/model opus'); anything else with words after it goes as typed
   const whereNow = () => ({ bare: props.current.bare, side: !!props.current.thread.side, fresh: !!props.current.fresh });
   const ourCommand = () => {
-    const m = /^(\/[\w-]+)(?:\s+([\s\S]*))?$/.exec(props.current.draft.text.trim());
+    const m = /^(\/[\w-]+)(?:\s+([\s\S]*))?$/.exec(props.current.box.draft.text.trim());
     if (!m || !isOurs(m[1], h, whereNow()) || (m[2] && !SLASH_ARGS.includes(m[1]))) return false;
     // /plan <what>: Plan mode, with the request left to send in it
     const rest = m[1] === '/plan' ? m[2] ?? '' : '';
@@ -244,7 +246,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     for (const f of fs) {
       if (!f.type.startsWith('image/')) continue;
       const r = new FileReader();
-      r.onload = () => set({ images: [...props.current.draft.images, String(r.result)] });
+      r.onload = () => set({ images: [...props.current.box.draft.images, String(r.result)] });
       r.readAsDataURL(f);
     }
   };
@@ -301,7 +303,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   };
   const toControls = () => {
     (document.activeElement as HTMLElement | null)?.blur();
-    const un = registerTab(p.tabId, ctlSurface);
+    const un = registerTab(p.tab.id, ctlSurface);
     // any mousedown takes the row's cursor away (the click itself decides where the keys go next)
     const md = () => { unmark(); if (ctl.current.un === off) { off(); ctl.current.un = undefined; } };
     const off = () => { removeEventListener('mousedown', md, true); un(); };
@@ -357,29 +359,34 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // a chip may be drawn in pieces (a wrapped line, its icon): each piece carries its quote's index
   const chipEls = (i?: number) => [...(taw.current?.querySelectorAll<HTMLElement>(i == null ? '.tok[data-q]' : `.tok[data-q="${i}"]`) ?? [])];
   const tokUnder = (x: number, y: number) => { const el = chipEls().find(sp => [...sp.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)); return el ? Number(el.dataset.q) : -1; };
-  useEffect(() => {
-    const mv = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (tokx.current?.contains(t)) return;
-      const i = taw.current?.contains(t) ? tokUnder(e.clientX, e.clientY) : -1;
-      const q = i >= 0 ? props.current.draft.quotes[i] : undefined;
-      setHot(cur => {
-        if (!q) { if (cur) hoverQuote(null); return null; }
-        if (cur?.id === q.id) return cur;
-        const rs = chipEls(i).flatMap(el => [...el.getClientRects()]), r = rs[rs.length - 1];
-        if (!r) return null;
-        hoverQuote(q.id);
-        return { i, id: q.id, right: r.right, top: r.top };
-      });
-    };
-    document.addEventListener('mousemove', mv);
-    return () => { document.removeEventListener('mousemove', mv); hoverQuote(null); };
-  }, []);
+  // Only the composer under the pointer needs to hit-test chips. The remove button is in a portal: moving
+  // between it and the text keeps the chip lit, leaving both ends the hover.
+  const onTawMove = (e: React.MouseEvent) => {
+    if (!draft.quotes.length) return;
+    const i = tokUnder(e.clientX, e.clientY), q = draft.quotes[i];
+    if (!q) { if (hot) setHot(null); return; }
+    if (hot?.id === q.id) return;
+    const r = chipEls(i).flatMap(el => [...el.getClientRects()]).at(-1);
+    if (r) setHot({ i, id: q.id, right: r.right, top: r.top });
+  };
+  const leaveChip = (e: React.MouseEvent) => {
+    const next = e.relatedTarget;
+    if (next instanceof Node && (taw.current?.contains(next) || tokx.current?.contains(next))) return;
+    if (hot) setHot(null);
+  };
+  // Switching tabs by keyboard hides the field without a mouseleave. Its portal must go too.
+  const stillHere = useContext(Shown) && hot && draft.quotes[hot.i]?.id === hot.id;
+  useLayoutEffect(() => {
+    if (!hot) return;
+    if (!stillHere) { setHot(null); return; }
+    hoverQuote(hot.id);
+    return () => hoverQuote(null);
+  }, [hot, stillHere]);
   const dropQuote = (i: number) => {
     let k = -1;
-    const text = props.current.draft.text.replace(TOK, m => (++k === i ? '' : m)).replace(/ {2,}/g, ' ');
+    const text = props.current.box.draft.text.replace(TOK, m => (++k === i ? '' : m)).replace(/ {2,}/g, ' ');
     set({ text }); field.current?.set(text, Math.min(field.current.state().pos, text.length));
-    setHot(null); hoverQuote(null);
+    setHot(null);
   };
   const goQuote = (q: Quote) => {
     if (revealQuote(q)) return;
@@ -394,7 +401,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // a click on a quote goes to its source (the field keeps the caret at the quote's nearer edge)
   const onTawUp = (e: React.MouseEvent) => {
     if (e.button !== 0 || e.detail > 1) return;
-    const i = tokUnder(e.clientX, e.clientY), q = i >= 0 ? props.current.draft.quotes[i] : undefined;
+    const i = tokUnder(e.clientX, e.clientY), q = i >= 0 ? props.current.box.draft.quotes[i] : undefined;
     if (q) goQuote(q);
   };
   useEffect(() => { paintQuotes(); });
@@ -409,17 +416,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   };
 
   const th = p.thread, ctx = th.ctx;
-  const hasText = !!p.draft.text.trim() || p.draft.images.length > 0;
+  const hasText = !!draft.text.trim() || draft.images.length > 0;
   return (
     <div ref={box} className={cx('comp', p.className)} onFocus={() => p.onFocus?.()} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDrop={e => { const fs = clipImages(e.dataTransfer); if (fs.length) { e.preventDefault(); addFiles(fs); } }}>
-      {p.draft.images.length > 0 && (
-        <div className="atts">{p.draft.images.map((src, i) => (
-          <span key={i} className="att"><img src={src} alt="" data-zoom onClick={() => openLightbox(src)} /><IconButton icon="x" label="Remove image" onClick={() => set({ images: p.draft.images.filter((_, j) => j !== i) })} /></span>
+      {draft.images.length > 0 && (
+        <div className="atts">{draft.images.map((src, i) => (
+          <span key={i} className="att"><img src={src} alt="" data-zoom onClick={() => openLightbox(src)} /><IconButton icon="x" label="Remove image" onClick={() => set({ images: draft.images.filter((_, j) => j !== i) })} /></span>
         ))}</div>
       )}
-      <div className="taw" ref={taw} onMouseUp={onTawUp}>
-        <CodeField ref={field} tabId={p.tabId} id={`${p.tabId}|${p.persist ?? 'edit'}`} className="cf-text" value={p.draft.text} onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
+      <div className="taw" ref={taw} onMouseUp={onTawUp} onMouseMove={onTawMove} onMouseLeave={leaveChip}>
+        <CodeField ref={field} tab={p.tab} id={`${p.tab.id}|${p.persist ?? 'edit'}`} className="cf-text" value={draft.text} onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
           autoFocus={p.autoFocus} onEnter={() => { if (open) return; if (ourCommand()) return; p.onSend(); }} onLeave={() => { setPop(null); p.onLeave?.(); }}
           onLeaveUp={() => p.onLeaveUp?.()} onLeaveDown={toControls} onKey={onKey} local={() => popOpen.current}
           chips={{ re: TOK, lead: QI, hot: hot?.i ?? -1 }} markdown
@@ -442,7 +449,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           ? <SendButton save disabled={!hasText} onClick={() => p.onSend()} />
           : <SendButton stop={p.running && !hasText} armed={armed} play={!p.running && !hasText && p.canContinue} disabled={!p.running && !hasText && !p.canContinue} onClick={() => { if (armed) { disarm(false); p.onStop?.(); return; } if (p.running && !hasText) p.onStop?.(); else p.onSend(); }} />}
       </div>
-      {hot && createPortal(<button ref={tokx} type="button" className="tokx" title="Remove" aria-label="Remove quote" style={{ left: hot.right - 4, top: hot.top - 9 }}
+      {hot && createPortal(<button ref={tokx} onMouseLeave={leaveChip} type="button" className="tokx" title="Remove" aria-label="Remove quote" style={{ left: hot.right - 4, top: hot.top - 9 }}
         onMouseDown={e => { e.preventDefault(); e.stopPropagation(); dropQuote(hot.i); }}><Icon name="x" /></button>, document.body)}
       <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
       {open && box.current && (

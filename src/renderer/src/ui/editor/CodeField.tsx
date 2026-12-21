@@ -3,7 +3,7 @@
 // text, enter sends (shift-enter is a newline, or a list's next item), esc from NORMAL leaves, k on the first line and j on the last move out
 // of it, a click types where it lands, and the mode it was left in comes back when it remounts. Quoted selections
 // (`chips`) are single items: the cursor steps over one, and a change that touches one takes all of it.
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { defaultKeymap, history, historyField, historyKeymap, redoDepth, undoDepth } from '@codemirror/commands';
 import { Annotation, Compartment, EditorSelection, Prec, EditorState, RangeSetBuilder, Transaction, type ChangeSpec, type Extension, type TransactionSpec } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, keymap as cmKeymap, placeholder as cmPlaceholder, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -15,6 +15,8 @@ import { registerTab } from '../../input/surfaces';
 import { run } from '../../shell/commands';
 import { keymap } from '../../shell/overlays';
 import { S, toast, update } from '../../state/store';
+import type { Tab } from '../../state/layout';
+import { chipRanges, fieldText } from './fieldText';
 import { KEEPS } from '../VimField';
 import { lineClicks } from './mouse';
 import { route } from './route';
@@ -37,7 +39,7 @@ export interface CodeFieldHandle {
 
 export interface CodeFieldProps {
   /** The tab whose keys the field takes while it has the focus. */
-  tabId: string;
+  tab: Tab;
   /** Keeps its state (undo history, cursor, mode) across a remount: a split, a tab moved, the view switched. */
   id: string;
   value: string;
@@ -72,12 +74,6 @@ export interface CodeFieldProps {
 const modeAnn = Annotation.define<boolean>();
 
 // ---------- chips ----------
-/** The chips' ranges in a text. */
-function chipRanges(text: string, re: RegExp): [number, number][] {
-  const out: [number, number][] = [], g = new RegExp(re.source, 'g');
-  for (let m; (m = g.exec(text));) { out.push([m.index, m.index + m[0].length]); if (!m[0].length) g.lastIndex++; }
-  return out;
-}
 class Lead extends WidgetType {
   constructor(readonly text: string) { super(); }
   eq(o: Lead) { return o.text === this.text; }
@@ -92,9 +88,9 @@ const chipCfg = (c: CodeFieldProps['chips']) => c && { re: c.re, lead: c.lead, h
 function chipsExt(c: CodeFieldProps['chips']): Extension {
   if (!c) return [];
   const build = (v: EditorView): DecorationSet => {
-    const b = new RangeSetBuilder<Decoration>(), text = v.state.doc.toString(), head = v.state.selection.main;
+    const b = new RangeSetBuilder<Decoration>(), text = fieldText(v.state.doc), head = v.state.selection.main;
     const block = v.hasFocus && S.settings.vim && head.empty && modeOf(cmOf(v)) === 'NORMAL';
-    chipRanges(text, c.re).forEach(([a, z], i) => {
+    chipRanges(v.state.doc, c.re).forEach(([a, z], i) => {
       const on = block && head.head === a;
       b.add(a, z, Decoration.mark({ class: 'tok' + (i === c.hot ? ' hot' : '') + (on ? ' on' : ''), attributes: { 'data-q': String(i) } }));
       if (c.lead) { const at = text.indexOf(c.lead, a); if (at >= 0 && at < z) b.add(at, at + c.lead.length, Decoration.replace({ widget: new Lead(c.lead) })); }
@@ -108,11 +104,11 @@ function chipsExt(c: CodeFieldProps['chips']): Extension {
   }, { decorations: p => p.decorations });
   return [
     plugin,
-    EditorView.atomicRanges.of(v => { const b = new RangeSetBuilder<Decoration>(); for (const [a, z] of chipRanges(v.state.doc.toString(), c.re)) b.add(a, z, Decoration.mark({})); return b.finish(); }),
+    EditorView.atomicRanges.of(v => { const b = new RangeSetBuilder<Decoration>(); for (const [a, z] of chipRanges(v.state.doc, c.re)) b.add(a, z, Decoration.mark({})); return b.finish(); }),
     // a change that touches a chip takes it whole (x on one, dw across one, a backspace into one)
     EditorState.transactionFilter.of(tr => {
       if (!tr.docChanged || tr.annotation(Transaction.remote)) return tr;
-      const toks = chipRanges(tr.startState.doc.toString(), c.re);
+      const toks = chipRanges(tr.startState.doc, c.re);
       if (!toks.length) return snap(tr, c.re);
       let grew = false;
       const changes: ChangeSpec[] = [];
@@ -133,8 +129,8 @@ function chipsExt(c: CodeFieldProps['chips']): Extension {
 /** A cursor that lands inside a chip goes to its edge: the far one when moving forward (l, w), the near one back. */
 function snap(tr: Transaction, re: RegExp): Transaction | TransactionSpec[] {
   const sel = tr.selection; if (!sel) return tr;
-  const st = tr.state.doc.toString(), h = sel.main.head, was = tr.startState.selection.main.head;
-  const hit = chipRanges(st, re).find(([a, z]) => h > a && h < z); if (!hit) return tr;
+  const st = fieldText(tr.newDoc), h = sel.main.head, was = tr.startState.selection.main.head;
+  const hit = chipRanges(tr.newDoc, re).find(([a, z]) => h > a && h < z); if (!hit) return tr;
   const [a, z] = hit;
   const pointer = tr.isUserEvent('select.pointer');
   let to = pointer ? (h - a < z - h ? a : z) : h > was ? z : a;
@@ -153,17 +149,18 @@ const fieldTheme = EditorView.theme({
   '.cm-placeholder': { color: 'var(--fg-3)' },
 });
 
-const kept = new Map<string, { json: unknown; mode: Mode }>();
+// A split or a view switch keeps the same Tab object. A closed tab can release even a large undo history.
+const kept = new WeakMap<Tab, Map<string, { json: unknown; mode: Mode }>>();
 const fields = { history: historyField };
 /** A tab's field starts over (the launcher became a brand-new thread, whose composer opens in INSERT). */
-export const forgetCodeField = (tabId: string) => { for (const k of [...kept.keys()]) if (k === tabId || k.startsWith(tabId + '|')) kept.delete(k); };
+export const forgetCodeField = (tab: Tab) => { kept.delete(tab); };
 
 
 export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function CodeField(p, handle) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const props = useRef(p); props.current = p;
-  const comp = useRef({ vim: new Compartment(), ph: new Compartment(), chips: new Compartment() }).current;
+  const [comp] = useState(() => ({ vim: new Compartment(), ph: new Compartment(), chips: new Compartment() }));
   const outside = useRef(false);   // a change made here for the owner (set, a new value): no onChange back
   const held = useRef('');
 
@@ -251,7 +248,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
   const sref = useRef(surface); sref.current = surface;
   const proxy = useRef<Surface>({ kind: 'field', local: () => !!props.current.local?.(), mode: () => sref.current.mode(), key: (k, e) => sref.current.key(k, e), imap: f => sref.current.imap!(f) }).current;
   const unreg = useRef<(() => void) | null>(null);
-  const own = () => { unreg.current?.(); unreg.current = registerTab(props.current.tabId, proxy); update(x => { x.tick++; }); };
+  const own = () => { unreg.current?.(); unreg.current = registerTab(props.current.tab.id, proxy); update(x => { x.tick++; }); };
   useEffect(() => () => unreg.current?.(), []);
 
   // ---------- the view ----------
@@ -275,12 +272,16 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
       // (or ends the list on an empty one), so enter always sends (Josh, 2026-12-10)
       cmKeymap.of([{ key: 'Shift-Enter', run: v => { if (props.current.markdown && listEnter(v, props.current.chips?.re)) return true; v.dispatch(v.state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' }); return true; } }]),
       EditorView.updateListener.of(u => {
-        if (u.docChanged && !outside.current) props.current.onChange(u.state.doc.toString());
+        if (u.docChanged && !outside.current) props.current.onChange(fieldText(u.state.doc));
         if (u.focusChanged && u.view.hasFocus) own();
         if (u.selectionSet || u.docChanged) props.current.onCursor?.();
       }),
     ];
-    const k = kept.get(props.current.id), json = k?.json as { doc?: string } | undefined;
+    const { tab, id } = props.current;
+    let slots = kept.get(tab);
+    if (!slots) { slots = new Map(); kept.set(tab, slots); }
+    const k = slots.get(id), json = k?.json as { doc?: string } | undefined;
+    slots.delete(id);   // the live editor owns the history again
     const same = !!json && json.doc === props.current.value;
     const state = same ? EditorState.fromJSON(json, { extensions: ext }, fields)
       : EditorState.create({ doc: props.current.value, extensions: ext, selection: EditorSelection.cursor(props.current.value.length) });
@@ -311,7 +312,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
     return () => {
       v.contentDOM.removeEventListener('mousedown', down, true);
       v.dom.removeEventListener('mousedown', typed);
-      kept.set(props.current.id, { json: v.state.toJSON(fields), mode: modeOf(cmOf(v)) });
+      slots.set(id, { json: v.state.toJSON(fields), mode: modeOf(cmOf(v)) });
       v.destroy(); view.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -330,14 +331,22 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
 
   // ---------- follow the props ----------
   useLayoutEffect(() => {
-    const v = view.current; if (!v || v.state.doc.toString() === p.value) return;
+    const v = view.current; if (!v || fieldText(v.state.doc) === p.value) return;
     quiet(() => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value }, selection: EditorSelection.cursor(Math.min(v.state.selection.main.head, p.value.length)), annotations: Transaction.addToHistory.of(false) }));
   }, [p.value]);
-  useEffect(() => { view.current?.dispatch({ effects: comp.ph.reconfigure(cmPlaceholder(p.placeholder ?? '')) }); }, [p.placeholder]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The initial state already includes these extensions. Only reconfigure the compartments whose settings
+  // actually changed, in one transaction (including when a split remounts many fields).
   const chipKey = p.chips ? `${p.chips.re.source}|${p.chips.lead}|${p.chips.hot}` : '';
-  useEffect(() => { view.current?.dispatch({ effects: comp.chips.reconfigure(chipsExt(chipCfg(props.current.chips))) }); }, [chipKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const vimOn = S.settings.vim;
-  useEffect(() => { view.current?.dispatch({ effects: comp.vim.reconfigure(vimOn ? vim({ status: false }) : []) }); }, [vimOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const configured = useRef({ placeholder: p.placeholder, chipKey, vimOn });
+  useEffect(() => {
+    const prev = configured.current, effects = [];
+    if (prev.placeholder !== p.placeholder) effects.push(comp.ph.reconfigure(cmPlaceholder(p.placeholder ?? '')));
+    if (prev.chipKey !== chipKey) effects.push(comp.chips.reconfigure(chipsExt(chipCfg(props.current.chips))));
+    if (prev.vimOn !== vimOn) effects.push(comp.vim.reconfigure(vimOn ? vim({ status: false }) : []));
+    if (effects.length) view.current?.dispatch({ effects });
+    configured.current = { placeholder: p.placeholder, chipKey, vimOn };
+  }, [p.placeholder, chipKey, vimOn, comp]);
 
   const focus = (insert?: boolean) => {
     const v = view.current; if (!v) return;
@@ -353,7 +362,7 @@ export const CodeField = forwardRef<CodeFieldHandle, CodeFieldProps>(function Co
     state: () => {
       const v = view.current; if (!v) return { text: props.current.value, pos: props.current.value.length, anchor: props.current.value.length, mode: 'INSERT' };
       const s = v.state.selection.main;
-      return { text: v.state.doc.toString(), pos: s.head, anchor: s.anchor, mode: mode() };
+      return { text: fieldText(v.state.doc), pos: s.head, anchor: s.anchor, mode: mode() };
     },
     set: (text, pos) => {
       const v = view.current; if (!v) return;

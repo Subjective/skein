@@ -18,7 +18,8 @@ import { openBranches } from './branches';
 import { Composer, type ComposerHandle } from '../views/chat/Composer';
 import { forgetField } from '../ui/VimField';
 import { forgetCodeField } from '../ui/editor/CodeField';
-import { blank, outgoing, rememberQuotes, sessionFor, setSpeed, setUltra, speedOf, ultraOf, type Draft } from '../views/chat/state';
+import { blank, outgoing, rememberQuotes, sessionFor, setSpeed, setUltra, speedOf, ultraOf } from '../views/chat/state';
+import { draftStore } from '../views/chat/draft';
 import { defaultModel, newPerm } from '../views/chat/options';
 
 /** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
@@ -55,7 +56,7 @@ export function placeNew(t: Tab, mid: string, to?: string) {
 
 export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const s = useApp();
-  const [draft, setDraft] = useState<Draft>(blank);
+  const [box] = useState(() => ({ draft: blank() }));
   const comp = useRef<ComposerHandle>(null);
   useEffect(() => { launcherFocus.set(t.id, () => comp.current?.focus(true)); return () => { launcherFocus.delete(t.id); }; }, [t.id]);
   // back from a popup or dialog (the model picker, a menu, a confirm): the keys go back to the composer, in the mode
@@ -84,6 +85,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     if (!m) return;
     if (m.ssh && m.link !== 'up') { toast(`${m.name} is not connected`, { icon: 'host' }); void api.machines.connect(m.id); return; }
     if (missing) { toast(`${harnessName(h)} is not installed on ${m.name}`, { icon: 'alert' }); return; }
+    const { draft } = box;
     const prompt = outgoing(draft), images = draft.images;
     rememberQuotes(draft);
     const view = s.settings.defaultView;
@@ -92,11 +94,11 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     if (!t.dir) t.dir = dir;
     if (!t.model && S.settings.lastModel) { t.model = S.settings.lastModel; t.effort ??= effort; }   // the thread keeps what it started on
     t.perm ??= newPerm(h, m.id);
-    forgetField(t.id); forgetCodeField(t.id);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
+    forgetField(t.id); forgetCodeField(t);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
     let th: ThreadMeta;
     try { th = await A.startThread(t, h, view); }
     catch (e) { toast(`Couldn't start: ${String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, { icon: 'alert' }, 6000); return; }
-    setDraft(blank());
+    draftStore(box).set(blank());
     if (ultra) setUltra(th.id, true);
     if (speed) setSpeed(th.id, speed);
     if (prompt) void api.threads.update(th.id, { title: prompt.replace(/\s+/g, ' ').slice(0, 60) });
@@ -148,7 +150,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
 
   return (
     <div className="newp" ref={root}><div className="col">
-      <Composer ref={comp} tabId={t.id} thread={stand} draft={draft} onDraft={setDraft} placeholder="Ask anything" autoFocus={focused}
+      <Composer ref={comp} tab={t} thread={stand} box={box} placeholder="Ask anything" autoFocus={focused}
         startMode={t.startNormal ? 'NORMAL' : 'INSERT'} onSend={() => void start()} fresh={{ onSettings }} />
       <div className="under pick">
         <Chip icon={m?.ssh ? 'host' : 'laptop'} label={<>{m?.name}{m?.ssh && m.link !== 'up' && <> <Dot color={m.link === 'down' ? 'red' : 'amber'} /></>}</>} caret onClick={e => pickMachine(e.currentTarget)} title="Machine" />
