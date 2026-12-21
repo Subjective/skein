@@ -430,7 +430,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {!p.bare && <Chip icon={permRow(h, th.perm)?.icon ?? 'shield'} className={cx(permRow(h, th.perm)?.warn && 'warn')} lbl="lbl" label={permLabel(h, th.perm)} title="Permissions" onClick={e => pickPerm(e.currentTarget.getBoundingClientRect())} />}
         <span className="sp" />
         {p.bare && p.model && <SubModel thread={th} model={p.model} />}
-        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
+        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortId(th.effort) === 'persistent' ? <><Icon name="infinity" className="inl" />Persistent</> : effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
           onClick={e => pickModel(e.currentTarget.getBoundingClientRect())} />}
         {p.showContext && ctx != null && (
           <button type="button" className="ib" aria-label={`Context usage: ${ctx}% used`} title={`Context usage: ${ctx}% used, ${100 - ctx}% available`}
@@ -511,7 +511,7 @@ const ctxPart = (id: string) => 'cp-' + (id in CTX_NAMES ? id : 'other');
 // models and offers to copy the install command.
 export interface ModelChoice { h: Harness; model: string; effort: string; ultra: boolean; /** ChatSend.speed; unset: the model's default */ speed?: string }
 export interface ModelTarget { groups: Harness[]; machine?: string; value(): ModelChoice; set(v: ModelChoice): void }
-type Row = { k: 'model'; h: Harness; id: string } | { k: 'install'; h: Harness } | { k: 'ultra' } | { k: 'speed'; id: string } | { k: 'effort' };
+type Row = { k: 'model'; h: Harness; id: string } | { k: 'install'; h: Harness } | { k: 'ultra' } | { k: 'speed'; id: string } | { k: 'effort' } | { k: 'persist' };
 
 /** The speed tier a model runs at: the one set, else the model's default; undefined at standard speed. */
 const speedIn = (d: ModelDef, speed?: string) => { const s = speed ?? d.speed; return d.speeds?.find(x => x.id === s); };
@@ -535,12 +535,14 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
   // levels, with the effort it would get (snapEffort), and h / l set that; picking it takes the previewed effort
   const [pv, setPv] = useState<{ h: Harness; id: string; effort: string } | null>(null);
   const pvRef = useRef(pv); pvRef.current = pv;
-  const stops = () => modelDef(cur.current.h, cur.current.model, target.machine).efforts;
+  // persistent mode (Codex's 'persistent' effort) is a switch, not a stop: the track holds the other levels
+  const P = 'persistent', lastE = useRef('');
+  const stops = () => modelDef(cur.current.h, cur.current.model, target.machine).efforts.filter(e => e !== P);
   const effortTo = (j: number) => { const es = stops(), e = es[Math.max(0, Math.min(es.length - 1, j))]; if (e !== cur.current.effort) put({ ...cur.current, effort: e }); };
   const effortBy = (d: number) => {
     const p = pvRef.current;
     if (!p) return effortTo(Math.max(0, stops().indexOf(cur.current.effort)) + d);
-    const ps = modelDef(p.h, p.id, target.machine).efforts, e = ps[Math.max(0, Math.min(ps.length - 1, ps.indexOf(p.effort) + d))];
+    const ps = modelDef(p.h, p.id, target.machine).efforts.filter(e => e !== P), e = ps[Math.max(0, Math.min(ps.length - 1, ps.indexOf(p.effort) + d))];
     if (e && e !== p.effort) setPv({ ...p, effort: e });
   };
   const onCursor = (it: MenuItem<Row> | undefined) => {
@@ -554,7 +556,7 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
   // every control that depends on the model shows what the model under the cursor (else the picked one) has. The
   // effort row stays in its place while any listed model has levels, dimmed with a note when this one has none;
   // Ultracode is listed only for a model that has it (Josh, 2026-11-22)
-  const shown = pv ? modelDef(pv.h, pv.id, target.machine) : def, es = shown.efforts, ei = Math.max(0, es.indexOf(pv ? pv.effort : v.effort));
+  const shown = pv ? modelDef(pv.h, pv.id, target.machine) : def, es = shown.efforts.filter(e => e !== P), hasP = shown.efforts.includes(P), pOn = (pv ? pv.effort : v.effort) === P, ei = pOn ? es.length - 1 : Math.max(0, es.indexOf(pv ? pv.effort : v.effort));
   const listed = target.groups.flatMap(h => harnessOptions(h, target.machine).models.map(x => modelDef(h, x.id, target.machine)));
   const anyEfforts = listed.find(d => d.efforts.length)?.efforts ?? [];
   // one function per state, so the menu re-lists only when the choice changes (not on every app render)
@@ -569,8 +571,9 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
     // a search that matches no model lists nothing (the menu says so): the effort row and Ultracode are never what
     // the cursor lands on, so enter picks nothing
     if (q && !out.some(it => it.data?.k === 'model')) return [];
-    if (es.length) out.push({ label: 'Effort', block: <EffortTrack stops={es.map(e => effortLabel(e))} i={ei} onTo={effortTo} preview={!!pv} />, data: { k: 'effort' }, pin: true });
+    if (es.length) out.push({ label: 'Effort', block: <EffortTrack stops={es.map(e => effortLabel(e))} i={ei} onTo={effortTo} preview={!!pv} {...(pOn ? { none: 'Persistent mode sets its own effort', value: 'Persistent' } : {})} />, data: { k: 'effort' }, pin: true, ...(pOn ? { dis: true } : {}) });
     else if (anyEfforts.length) out.push({ label: 'Effort', block: <EffortTrack stops={anyEfforts.map(e => effortLabel(e))} i={-1} onTo={() => {}} none={`${shown.label} has no effort levels`} />, data: { k: 'effort' }, pin: true, dis: true });
+    if (hasP) out.push({ label: 'Persistent', hint: 'Works up to a day', right: <span className={cx('sw', pOn && 'on')} />, data: { k: 'persist' }, pin: true });
     if (shown.ultra) out.push({ label: 'Ultracode', right: <span className={cx('sw', v.ultra && 'on')} />, data: { k: 'ultra' }, pin: true });
     // the model's faster tiers, a switch each (one at most is on); like Ultracode, the picked model's state
     const on = speedIn(shown, pv ? speedFor(shown, v.speed) : v.speed)?.id;
@@ -586,6 +589,7 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
         if (r.k === 'install') { void navigator.clipboard?.writeText(INSTALL[r.h]).catch(() => {}); toast(`Copied ${INSTALL[r.h]}`, { icon: 'copy' }); return; }
         if (r.k === 'ultra') { if (def.ultra) put({ ...cur.current, ultra: !cur.current.ultra }); return; }
         if (r.k === 'speed') { if (def.speeds?.some(x => x.id === r.id)) put({ ...cur.current, speed: speedIn(def, cur.current.speed)?.id === r.id ? STANDARD_SPEED : r.id }); return; }
+        if (r.k === 'persist') { if (!def.efforts.includes(P)) return; const on = cur.current.effort === P; if (!on) lastE.current = cur.current.effort; put({ ...cur.current, effort: on ? (lastE.current && lastE.current !== P ? lastE.current : def.effort || stops()[0]) : P }); return; }
         if (r.k === 'effort') return;   // enter on the effort row: the current model and effort stand (h / l already set it)
         const d = modelDef(r.h, r.id, target.machine), p = pvRef.current;
         put({ h: r.h, model: r.id, effort: p && p.h === r.h && p.id === r.id ? p.effort : snapEffort(cur.current.effort, d), ultra: d.ultra ? cur.current.ultra : false, speed: speedFor(d, cur.current.speed) });
@@ -595,7 +599,7 @@ function ModelPicker({ anchor, target, close }: { anchor: DOMRect; target: Model
 }
 
 /** Effort as a stepped track: a stop per level, the label row under it; click or drag to a stop. */
-function EffortTrack({ stops, i, onTo, preview, none }: { stops: string[]; i: number; onTo(j: number): void; preview?: boolean; /** the model has no levels: the track stays, dimmed, with this note */ none?: string }) {
+function EffortTrack({ stops, i, onTo, preview, none, value }: { stops: string[]; i: number; onTo(j: number): void; preview?: boolean; /** the model has no levels: the track stays, dimmed, with this note */ none?: string; /** the header's value while dimmed */ value?: string }) {
   const trk = useRef<HTMLDivElement>(null);
   const to = useRef(onTo); to.current = onTo;
   const pct = (j: number) => (stops.length > 1 ? (j / (stops.length - 1)) * 100 : 0);
@@ -608,7 +612,7 @@ function EffortTrack({ stops, i, onTo, preview, none }: { stops: string[]; i: nu
   };
   return (
     <div className={cx('eff', preview && 'pv', none && 'none')} title={none || (preview ? 'The effort this model gets when you pick it' : undefined)} aria-disabled={none ? true : undefined}>
-      <div className="eh"><span>Effort</span><b>{none ? 'None' : stops[i]}</b></div>
+      <div className="eh"><span>Effort</span><b>{none ? value ?? 'None' : stops[i]}</b></div>
       <div className="trk" ref={trk} data-n={stops.length} role="slider" aria-label="Effort" aria-valuemin={0} aria-valuemax={stops.length - 1} aria-valuenow={i} aria-valuetext={stops[i]} onPointerDown={down}>
         <i className="fill" style={{ width: pct(i) + '%' }} />
         {stops.map((x, j) => <i key={x} className={cx('stp', j <= i && 'on')} style={{ left: pct(j) + '%' }} />)}
