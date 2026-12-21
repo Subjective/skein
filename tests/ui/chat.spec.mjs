@@ -130,6 +130,28 @@ await test('a long chat moves across panes without rebuilding its rows or losing
   }
 });
 
+await test('a launcher waiting for startup submits once and carries later edits to the new chat', async p => {
+  await p.evaluate(() => {
+    const { S, api } = window.__skein;
+    S.settings.defaultView = 'chat';
+    const create = api.threads.create;
+    window.starts = 0;
+    api.threads.create = spec => new Promise(resolve => {
+      window.starts++;
+      window.resume = () => resolve(create(spec));
+    });
+  });
+  const field = p.locator('.newp .cm-content');
+  await field.fill('First prompt');
+  await field.press('Enter'); await field.press('Enter');
+  await field.fill('Unsent follow-up');
+  assert.equal(await p.evaluate(() => window.starts), 1);
+  await p.evaluate(() => window.resume());
+  await p.locator('.keep.on .m-user', { hasText: 'First prompt' }).waitFor();
+  assert.equal(await composer(p).inputValue(), 'Unsent follow-up');
+  assert.equal(await p.locator('.keep.on .m-user').count(), 1);
+});
+
 await test('send: message, streamed reply, worked row; empty send is disabled', async p => {
   await openChat(p, 'Add timestamps to chat rows');
   assert.ok(await p.locator('.pane.focus .keep.on .send').isDisabled());

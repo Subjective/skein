@@ -1,6 +1,6 @@
 // What a new tab shows: one composer (the model picks the harness), where it runs, and the other tab kinds.
 // enter starts the thread with the prompt; an empty enter just opens the harness.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Harness, ThreadMeta } from '@shared/types';
 import { api } from '../api';
 import { loadTerminal } from '../views/terminal/TerminalView';
@@ -18,7 +18,7 @@ import { openBranches } from './branches';
 import { Composer, type ComposerHandle } from '../views/chat/Composer';
 import { forgetField } from '../ui/VimField';
 import { forgetCodeField } from '../ui/editor/CodeField';
-import { blank, outgoing, rememberQuotes, sessionFor, setSpeed, setUltra, speedOf, ultraOf } from '../views/chat/state';
+import { blank, outgoing, rememberQuotes, saveDraft, sessionFor, setSpeed, setUltra, speedOf, tabChat, ultraOf, type Draft } from '../views/chat/state';
 import { draftStore } from '../views/chat/draft';
 import { defaultModel, newPerm } from '../views/chat/options';
 
@@ -54,9 +54,16 @@ export function placeNew(t: Tab, mid: string, to?: string) {
   if (nm.ssh && nm.link !== 'up') void api.machines.connect(nm.id);
 }
 
+// A launcher can change panes while its login shell, worktree or harness is still starting.
+const launchers = new WeakMap<Tab, { draft: Draft; starting: boolean }>();
+function launcherDraft(t: Tab) {
+  let box = launchers.get(t);
+  if (!box) { box = { draft: blank(), starting: false }; launchers.set(t, box); }
+  return box;
+}
 export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const s = useApp();
-  const [box] = useState(() => ({ draft: blank() }));
+  const box = launcherDraft(t);
   const comp = useRef<ComposerHandle>(null);
   useEffect(() => { launcherFocus.set(t.id, () => comp.current?.focus(true)); return () => { launcherFocus.delete(t.id); }; }, [t.id]);
   // back from a popup or dialog (the model picker, a menu, a confirm): the keys go back to the composer, in the mode
@@ -82,7 +89,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
   const canWorktree = !!re?.repo?.head, wt = !!t.worktree && canWorktree;
 
   const start = async () => {
-    if (!m) return;
+    if (!m || box.starting) return;
     if (m.ssh && m.link !== 'up') { toast(`${m.name} is not connected`, { icon: 'host' }); void api.machines.connect(m.id); return; }
     if (missing) { toast(`${harnessName(h)} is not installed on ${m.name}`, { icon: 'alert' }); return; }
     const { draft } = box;
@@ -96,9 +103,16 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     t.perm ??= newPerm(h, m.id);
     forgetField(t.id); forgetCodeField(t);   // a brand-new thread's composer opens in INSERT, whatever the launcher's mode was
     let th: ThreadMeta;
+    box.starting = true;
     try { th = await A.startThread(t, h, view); }
     catch (e) { toast(`Couldn't start: ${String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, { icon: 'alert' }, 6000); return; }
-    draftStore(box).set(blank());
+    finally { box.starting = false; }
+    // Keep edits made while create was in flight. Only the submitted snapshot goes to the harness.
+    if (box.draft !== draft) {
+      draftStore(tabChat(th.id)).set(box.draft);
+      saveDraft(th.id, box.draft.text, box.draft.quotes);
+    }
+    launchers.delete(t);
     if (ultra) setUltra(th.id, true);
     if (speed) setSpeed(th.id, speed);
     if (prompt) void api.threads.update(th.id, { title: prompt.replace(/\s+/g, ' ').slice(0, 60) });
