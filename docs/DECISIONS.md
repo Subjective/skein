@@ -205,7 +205,19 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   message_thread (optional `model` / `effort` switch the receiving thread first, as its picker does; an impossible one fails and nothing is sent), rename_thread (sets `named`, so the harness's own title no longer replaces it), archive_thread, move_thread (with the threads under it, as the sidebar's Add to group does), get_layout, set_layout (`state/skeinLayout`: a workspace's tree, by name, default the one on screen, with the others' names only; a new name in set_layout makes a workspace, `switch` brings it to the front; the tree as
   typed JSON, a hash for its version, and a set never closes a shell or an unsaved file). Threads talk only through
   message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
-  the sender (`shared/skein` fromText), queued while the thread works, drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
+  the sender as another thread, not the user (`shared/skein` fromText; the server's instructions say to weigh it below
+  the user's words), drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
+- **Steer, queue and batches** (owner, 2026-12-20; `shared/deliver`): message_thread `deliver: "steer"` (default) goes
+  into a working turn, starts a turn on an idle thread and waits in the queue of one waiting on the user; `"queue"`
+  waits for the turn to end. A steer takes the sender's own queued messages along (other threads' stay). Thread
+  messages that wait next to each other in a queue are one item (each part keeps its sender line), so the receiver
+  takes them in one turn; the user's own queued messages are never merged and keep batches apart. The answer says
+  steered / sent / queued with what is ahead; list_threads shows each queue's length. No option to opt out of
+  batching. The tray draws a batch as one row ("N messages" + senders' pills) that o opens; x drops one message,
+  m merges a thread-message row into the one above, M splits a batch (only while a turn runs). The instructions tell
+  children to report once (done or blocked) with "queue", no progress pings, and parents to steer only when the news
+  changes the child's current work. The skein-coordinator skill (core/skein/skill.ts, installed with skein-pages) is
+  the owner's coordinator prompt, rewritten.
   In replies the only thread UI is the link: `skein://thread/<id>` draws as a live pill (harness, title, state);
   start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
   work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).
@@ -214,7 +226,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
   the page, and the page's hello/open come back as marked console lines (webview) or postMessage (dev iframe). Skein
   has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread
-  the bridge's doc and a group dashboard to save, change and open with set_layout. Skein copies it into
+  the bridge's doc and a group dashboard to save, change and open with set_layout. Skein copies it (and
+  skein-coordinator) into
   ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity) on each machine whose harnesses need it, at
   start for this computer and when an SSH machine comes up, rewriting a file only when it differs (a skill only, no
   tool and no other path, per the owner). PRs per thread are left to the thread (it writes them into the page).

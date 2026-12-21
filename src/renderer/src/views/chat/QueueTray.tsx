@@ -5,13 +5,17 @@
 // j / k move, j past the last row goes back to the composer and k past the first reads the thread. On a row h / l move
 // a ring over its buttons and enter / space press the ringed one (Steer first); s steers, x / dd delete, e / i / c
 // edit it in the composer (VIEWS: ChatView; its row stays lit with a pencil and Cancel), K / J move it up / down, r resumes a paused queue.
+// Messages from other threads that wait together are one batch (shared/deliver): one row, "N messages" with the
+// senders' pills, that o (or its chevron) opens into a row per message; j / k step through those too, and x / dd on
+// one drops just it. m merges a row of thread messages into the one above, M splits a batch back into rows.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Queued } from '@shared/types';
 import { registerTab } from '../../input/surfaces';
 import { Button, cx, Icon, IconButton } from '../../ui/primitives';
 import { animate, MOTION } from '../../ui/motion';
 import { ThreadChip } from './ThreadChip';
-import { parseFrom } from '@shared/skein';
+import { joinFrom, splitFrom, type FromPart } from '@shared/skein';
+import { fromText } from '@shared/skein';
 
 export interface QueueTrayProps {
   tabId: string;
@@ -35,7 +39,13 @@ export interface QueueTrayProps {
   onCancelEdit(): void;
   onOrder(ids: string[]): void;
   onResume(): void;
+  /** Replace a queued message's text (merging a batch, dropping one message of it). */
+  onRewrite(id: string, text: string): void;
+  /** Split a batch into one queued message each. */
+  onSplit(id: string): void;
 }
+
+const partText = (p: FromPart) => fromText(p.thread, p.title, p.text);
 
 /** The tray with no rows (its border and padding, mostly tucked under the composer): a new tray grows from there. */
 const shell = (el: HTMLElement) => { const s = getComputedStyle(el); return parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom); };
@@ -43,8 +53,14 @@ const shell = (el: HTMLElement) => { const s = getComputedStyle(el); return pars
 export function QueueTray(p: QueueTrayProps) {
   const box = useRef<HTMLDivElement>(null);
   const [ring, setRing] = useState(0);
+  // the batches opened into their messages, and the message of the cursor's batch the keys are on (null: the row)
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [sub, setSub] = useState<number | null>(null);
+  const toggle = (id: string) => setOpen(o => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
   const props = useRef(p); props.current = p;
+  const openNow = useRef(open); openNow.current = open;
+  const subNow = useRef(sub); subNow.current = sub;
   const pend = useRef('');
 
   const order = (from: number, to: number) => {
@@ -97,9 +113,30 @@ export function QueueTray(p: QueueTrayProps) {
         // the one being edited in the composer: e goes back to it; steer and delete wait for the edit to end
         if (it.id === q.editing && /^[sxd]$/.test(k)) return true;
         const btns = () => [...(box.current?.querySelectorAll<HTMLButtonElement>('.qrow')[i]?.querySelectorAll<HTMLButtonElement>('.qact button') ?? [])];
+        const parts = splitFrom(it.text), shown = (x: Queued | undefined) => (x && openNow.current.has(x.id) ? splitFrom(x.text)?.length ?? 0 : 0);
+        const n = parts && parts.length > 1 ? shown(it) : 0, at = subNow.current;
+        // on one message of an open batch: x / dd drop it, the rest of the keys act on its batch
+        if (at != null && parts && (k === 'x' || (k === 'd' && pending === 'd'))) {
+          const rest = parts.filter((_, j) => j !== at);
+          q.onRewrite(it.id, joinFrom(rest.map(partText)));
+          setSub(rest.length > 1 ? Math.min(at, rest.length - 1) : null);
+          return true;
+        }
         switch (k) {
-          case 'j': case 'down': if (i >= q.items.length - 1) q.onLeaveDown(); else { q.onCursor(i + 1); setRing(0); } return true;
-          case 'k': case 'up': if (i <= 0) q.onLeaveUp(); else { q.onCursor(i - 1); setRing(0); } return true;
+          case 'j': case 'down':
+            if (n && (at ?? -1) < n - 1) { setSub((at ?? -1) + 1); return true; }
+            if (i >= q.items.length - 1) q.onLeaveDown(); else { q.onCursor(i + 1); setSub(null); setRing(0); } return true;
+          case 'k': case 'up':
+            if (at != null) { setSub(at ? at - 1 : null); return true; }
+            if (i <= 0) q.onLeaveUp(); else { const up = shown(q.items[i - 1]); q.onCursor(i - 1); setSub(up > 1 ? up - 1 : null); setRing(0); } return true;
+          case 'o': case 'z': if (parts && parts.length > 1) { toggle(it.id); setSub(null); } return true;
+          case 'm': {
+            const above = q.items[i - 1];
+            if (!parts || !above || !splitFrom(above.text) || above.id === q.editing || it.images?.length || above.images?.length) return true;
+            q.onRewrite(above.id, joinFrom([above.text, it.text])); q.onDrop(it.id); q.onCursor(i - 1); setSub(null);
+            return true;
+          }
+          case 'M': if (parts && parts.length > 1) { q.onSplit(it.id); setSub(null); } return true;
           case 'g': if (pending === 'g') { q.onCursor(0); return true; } pend.current = 'g'; return true;
           case 'G': q.onCursor(q.items.length - 1); return true;
           case 'h': case 'left': setRing(r => Math.max(0, r - 1)); return true;
@@ -118,6 +155,8 @@ export function QueueTray(p: QueueTrayProps) {
       },
     });
   }, [on, p.tabId, ring]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the cursor leaving the tray, or its row, leaves the batch's messages too
+  useEffect(() => { setSub(null); }, [p.cursor]);
 
   if (!p.items.length) return null;
   return (
@@ -129,10 +168,15 @@ export function QueueTray(p: QueueTrayProps) {
       <div className="qrows">
         {p.items.map((it, i) => {
           const cur = p.cursor === i;
-          // a message from another thread (message_thread) shows who sent it, then its words
-          const from = parseFrom(it.text), text = from ? from.text : it.text;
-          return (
-            <div key={it.id} data-id={it.id} role="listitem" className={cx('qrow', cur && 'cur', editing === it.id && 'editing', drag?.id === it.id && 'dragging', drag && drag.id !== it.id && drag.over === i && 'over')}
+          // a message from another thread (message_thread) shows who sent it, then its words; a batch of them shows
+          // how many and who, and opens into one row each
+          const parts = splitFrom(it.text), from = parts?.length === 1 ? parts[0] : null, batch = parts && parts.length > 1 ? parts : null;
+          const text = from ? from.text : it.text;
+          const senders = batch ? [...new Set(batch.map(x => x.thread))] : [];
+          const isOpen = !!batch && open.has(it.id);
+          return (<div key={it.id} className={cx('qitem', batch && 'batch', isOpen && 'open')}>
+            {(
+            <div data-id={it.id} role="listitem" className={cx('qrow', cur && sub == null && 'cur', editing === it.id && 'editing', drag?.id === it.id && 'dragging', drag && drag.id !== it.id && drag.over === i && 'over')}
               draggable={editing !== it.id}
               onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-skein-queued', it.id); setDrag({ id: it.id, over: i }); }}
               onDragOver={e => { if (!drag) return; e.preventDefault(); if (drag.over !== i) setDrag({ ...drag, over: i }); }}
@@ -141,9 +185,12 @@ export function QueueTray(p: QueueTrayProps) {
               onMouseDown={e => { if (!(e.target as Element).closest('button, textarea')) p.onCursor(i); }}
               onDoubleClick={() => startEdit(it.id)}>
               <span className="qgrip" aria-hidden="true"><Icon name="grip" /></span>
-              <Icon name={editing === it.id ? 'pencil' : from ? 'up' : 'queue'} className="qic" />
+              <Icon name={editing === it.id ? 'pencil' : parts ? 'up' : 'queue'} className="qic" />
               {from && <span className="qfrom"><ThreadChip id={from.thread} /></span>}
-              <span className="qtext" title={text}>{text.replace(/\s+/g, ' ')}</span>
+              {batch && <span className="qcount">{batch.length} messages</span>}
+              {batch && <span className="qsenders">{senders.map(id => <span key={id} className="qfrom"><ThreadChip id={id} /></span>)}</span>}
+              {!batch && <span className="qtext" title={text}>{text.replace(/\s+/g, ' ')}</span>}
+              {batch && <button type="button" className={cx('qopen', isOpen && 'on')} aria-label={isOpen ? 'Fold the messages' : 'Show the messages'} title={`${isOpen ? 'Fold' : 'Show'} the messages · o`} aria-expanded={isOpen} onClick={() => toggle(it.id)}><Icon name="chev" /></button>}
               {!!it.images?.length && <span className="qimgs">{it.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span>}
               {editing === it.id ? (
                 <span className="qact on">
@@ -157,7 +204,16 @@ export function QueueTray(p: QueueTrayProps) {
                 </span>
               )}
             </div>
-          );
+            )}
+            {isOpen && batch.map((x, j) => (
+              <div key={j} className={cx('qpart', cur && sub === j && 'cur')} onMouseDown={e => { if (!(e.target as Element).closest('button')) { p.onCursor(i); setTimeout(() => setSub(j)); } }}>
+                <span className="qfrom"><ThreadChip id={x.thread} /></span>
+                <span className="qtext" title={x.text}>{x.text.replace(/\s+/g, ' ')}</span>
+                <span className={cx('qact', cur && sub === j && 'on')}>
+                  <IconButton icon="trash" label="Delete this message" keys="x" onClick={() => p.onRewrite(it.id, joinFrom(batch.filter((_, k) => k !== j).map(partText)))} /></span>
+              </div>
+            ))}
+          </div>);
         })}
       </div>
     </div>
