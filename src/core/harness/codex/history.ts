@@ -39,9 +39,14 @@ export function turnEvents(turns: Turn[]): CodexHistory {
     if (stopped && turn.items.length && !turn.items.some(i => i.type === 'userMessage')) put({ t: 'notice', id: continuedId(turn.id), text: 'Continued' }, turn.id);
     stopped = turn.status === 'interrupted';
     const review = new ReviewItems();
+    let asked = false;   // a message of yours after the turn's first was steered into it
     for (const item of turn.items) {
       if (!review.shows(item)) continue;
-      for (const e of itemEvents(item)) { if (e.t === 'sub' && e.agent) subs.set(e.agent, events.length); put(e, turn.id); }
+      for (const e of itemEvents(item)) {
+        if (e.t === 'sub' && e.agent) subs.set(e.agent, events.length);
+        put(e.t === 'user' && asked ? { ...e, steer: true } : e, turn.id);
+        if (e.t === 'user') asked = true;
+      }
       // a later wait or close reports how the sub-agent ended
       for (const [agent, status] of agentStates(item)) { const i = subs.get(agent); if (i != null) events[i] = { ...events[i], status } as ThreadEvent; }
     }

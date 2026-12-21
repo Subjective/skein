@@ -37,6 +37,26 @@ await test('mod-enter steers while a turn runs (into the transcript, not the que
   assert.equal(await rows(p).count(), 0);
 });
 
+await test('a steer carries the turn on: the work before it stays open, as it was while it ran (Josh, 2026-12-21)', async p => {
+  await openChat(p, 'Add timestamps to chat rows');
+  await composer(p).fill('hello there, slowly'); await composer(p).press('Enter');
+  // "slowly" reads a file after 4s: the turn has a step, under its Working header
+  await p.locator('.pane.focus .keep.on .reply .tool.turn > summary .v.shine').waitFor({ timeout: 15000 });
+  await composer(p).fill('steer this'); await composer(p).press(`${mod}+Enter`);
+  await p.locator('.pane.focus .keep.on .m-user', { hasText: 'steer this' }).waitFor();
+  const before = () => p.evaluate(() => {
+    const u = [...document.querySelectorAll('.pane.focus .keep.on .m-user')].find(x => x.textContent.includes('steer this'));
+    let r = u.previousElementSibling; while (r && !r.classList.contains('reply')) r = r.previousElementSibling;
+    const turn = r.querySelector('details.tool.turn'), runs = [...r.querySelectorAll('details.tool.run')];
+    return { turn: turn.open, lastRun: runs[runs.length - 1]?.open, acts: !!r.querySelector('.m-acts') };
+  });
+  const s = await before();
+  assert.ok(s.turn && s.lastRun !== false && !s.acts, `open, its newest run open, no reply actions yet (${JSON.stringify(s)})`);
+  // the turn ends: in Compact, its work shuts as any finished turn's does
+  await p.waitForFunction(() => window.__skein.S.threads.find(t => t.title === 'Add timestamps to chat rows')?.status === 'idle', null, { timeout: 15000 });
+  await p.waitForFunction(() => { const r = [...document.querySelectorAll('.pane.focus .keep.on .reply details.tool.turn')]; return r.length && r.every(d => !d.open); }, null, { timeout: 15000 });
+});
+
 await test('setting: enter steers and mod-enter queues', async p => {
   await openChat(p, 'Fix session-restore race');
   // Settings, General: Messages during a turn

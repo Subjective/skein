@@ -577,15 +577,18 @@ function SideLinks({ at, c }: { at: string; c: TranscriptCtx }) {
   return <div className="sc-links">{sides.map(x => <button key={x.id} type="button" className="sc-link" onClick={() => c.onOpenSide?.(x.id)}><Icon name="chat" /><span>{x.title}</span></button>)}</div>;
 }
 
-function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; since?: number; until?: number; start?: number }): ReactNode[] {
+/** `cont`: a message of yours steered the turn on from here, and it still runs: this part stays as it was while it ran
+ *  (open, its notes in the fold, its newest run open), as the turn hasn't ended. */
+function Turn({ reply, c, f, live, cont, since, until, start }: { reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; cont?: boolean; since?: number; until?: number; start?: number }): ReactNode[] {
   const worked = workedMs(reply);
+  const open = live || !!cont;
   const evs = reply.filter(e => e.t !== 'worked');
   let last = -1; evs.forEach((e, i) => { if (isWork(e)) last = i; });
   if (last < 0) return inOrder(evs, c, f);   // nothing but words: a plain answer
   const lastTodo = evs.filter(e => e.t === 'todo').pop();
   // your answers to the agent's questions stay in view, as what you said does
   const pinned = (e: ThreadEvent) => e.t === 'approval' || e.t === 'error' || e.t === 'interrupted' || e.t === 'image' || e === lastTodo || (e.t === 'notice' && e.icon === 'ask');
-  const end = live ? evs.length : last + 1;
+  const end = open ? evs.length : last + 1;
   const work = evs.slice(0, end).filter(e => !pinned(e) && e.t !== 'todo');
   const nodes: ReactNode[] = [];
   for (let i = 0; i < work.length; i++) {
@@ -601,9 +604,9 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
     const run: Step[] = [];
     while (work[i] && isStep(work[i])) run.push(work[i++] as Step);
     i--;
-    nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (live && i === work.length - 1)} />);
+    nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (open && i === work.length - 1)} />);
   }
-  const k = 'turn:' + evs[0].id, def = live || c.density !== 'compact';
+  const k = 'turn:' + evs[0].id, def = open || c.density !== 'compact';
   const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
   return [
     <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
@@ -613,7 +616,7 @@ function Turn({ reply, c, f, live, since, until, start }: { reply: ThreadEvent[]
     ...(work.filter(e => e.t === 'text').map(e => <SideLinks key={'sides:' + e.id} at={e.id} c={c} />)),
     ...inOrder(evs.filter(pinned), c, f),
     ...inOrder(evs.slice(end).filter(e => !pinned(e)), c, f),
-    ...(!live && edits.length ? [<Edited key="edited" edits={edits} c={c} since={since} until={until} />] : []),
+    ...(!open && edits.length ? [<Edited key="edited" edits={edits} c={c} since={since} until={until} />] : []),
   ];
 }
 
@@ -641,20 +644,23 @@ export function Transcript({ events, c, running, since, deps, fork }: { events: 
   let n = 0;
   const own = !fork ? -1 : groups.findIndex(g => g.user && ++n > fork.carried), cut = own < 0 ? groups.length : own;
   const imgs = useMemo(() => ({ machine: c.thread.machine, dir: c.thread.dir }), [c.thread.machine, c.thread.dir]);
+  // the running turn began at its last message that wasn't steered into it: the replies before a steer are part of it
+  let turnFrom = groups.length - 1;
+  if (running || waiting) while (turnFrom > 0 && groups[turnFrom].user?.steer) turnFrom--;
   return <ImageBase.Provider value={imgs}>{groups.map((g, gi) => {
     const last = gi === groups.length - 1;
     return <Fragment key={g.user?.id ?? 'g' + gi}>
       {fork && gi === cut && fork.line}
-      <Group user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} last={last}
+      <Group user={g.user} reply={g.reply} c={c} f={f} live={last && running} waiting={last && waiting} cont={!last && gi >= turnFrom} last={last}
         nextAt={groups[gi + 1]?.user?.at} end={last ? c.thread.updatedAt : undefined} since={last ? since : 0} deps={deps} />
     </Fragment>;
   })}{fork && cut === groups.length && fork.line}</ImageBase.Provider>;
 }
 
-interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; last: boolean; nextAt?: number; end?: number; since: number; deps: string }
+interface GroupProps { user?: Ev<'user'>; reply: ThreadEvent[]; c: TranscriptCtx; f: Folds; live: boolean; waiting: boolean; cont: boolean; last: boolean; nextAt?: number; end?: number; since: number; deps: string }
 /** One of your messages and its reply. A turn whose events did not change is not drawn again: a streaming reply
  *  redraws only itself. */
-const Group = memo(function Group({ user, reply, c, f, live, waiting, last, nextAt, end: upd, since }: GroupProps) {
+const Group = memo(function Group({ user, reply, c, f, live, waiting, cont, last, nextAt, end: upd, since }: GroupProps) {
   // notices after the reply (a settings change, a compaction) come after its actions: they aren't part of it. So does
   // a compaction still running after a finished reply (/compact, or before a turn's first step): the reply stays as it
   // was, the notice shimmers below it and then says how it ended, in the same place. One after a step is part of the turn.
@@ -669,11 +675,11 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
   // a turn the agent started by itself (a background subagent ended) carries on the reply's time
   const prior = running ? workedSpan(own) : undefined;
   const start = !running ? undefined : !prior ? since : prior.from != null ? Math.min(since, prior.from) : since - prior.ms;
-  const body = Turn({ reply: own, c, f, live: running || waiting, since: user?.at, until: nextAt, start });   // a turn waiting on your answer is still open
+  const body = Turn({ reply: own, c, f, live: running || waiting, cont, since: user?.at, until: nextAt, start });   // a turn waiting on your answer is still open
   const streaming = reply.some(e => e.t === 'text' && e.streaming);
   if (running && !streaming && !reply.some(isWork)) body.push(<Live key="live" />);
   const texts = own.filter((e): e is Ev<'text'> => e.t === 'text');
-  if (!running && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? upd : nextAt)} />);
+  if (!running && !cont && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? upd : nextAt)} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
   const edited = reply.some(e => e.t === 'edit');
@@ -681,5 +687,5 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, last, next
     {user && <Event e={user} c={c} f={f} />}
     {body.length > 0 && <div className="reply" data-edits={edited ? '' : undefined}>{body}</div>}
   </>;
-}, (a, b) => !b.c.editBox && a.user === b.user && a.f === b.f && a.live === b.live && a.waiting === b.waiting && a.last === b.last
+}, (a, b) => !b.c.editBox && a.user === b.user && a.f === b.f && a.live === b.live && a.waiting === b.waiting && a.cont === b.cont && a.last === b.last
   && a.nextAt === b.nextAt && a.end === b.end && a.since === b.since && a.deps === b.deps && a.reply.length === b.reply.length && a.reply.every((e, i) => e === b.reply[i]));
