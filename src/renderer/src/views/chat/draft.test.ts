@@ -2,6 +2,28 @@ import { describe, expect, it, vi } from 'vitest';
 import { draftStore, wordAt } from './draft';
 
 describe('composer drafts', () => {
+  it('only redraws the controls when the send state, images or quotes change', () => {
+    const draft = { text: '', images: [], quotes: [] };
+    const store = draftStore({ draft });
+    const initial = store.controls();
+    store.set({ ...draft, text: '  ' });
+    expect(store.controls()).toBe(initial);
+    store.set({ ...draft, text: 'Begin' });
+    const ready = store.controls();
+    expect(ready).not.toBe(initial);
+    store.set({ ...draft, text: 'Begin typing' });
+    expect(store.controls()).toBe(ready);
+    const withImage = { ...draft, images: ['sample'] };
+    store.set(withImage);
+    const image = store.controls();
+    expect(image).not.toBe(ready);
+    store.set({ ...withImage, quotes: [{ id: 'q', text: 'quote', src: 'ev:1:id' }] });
+    expect(store.controls()).not.toBe(image);
+    const quote = store.controls();
+    store.set(draft);
+    expect(store.controls()).not.toBe(quote);
+  });
+
   it('updates every view of a shared draft synchronously, leaving a separate edit box alone', () => {
     const draft = { text: '', images: [], quotes: [] };
     const thread = { draft }, edit = { draft };

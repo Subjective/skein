@@ -20,13 +20,13 @@ import { placeBy } from '../../ui/place';
 import { animate, MOTION } from '../../ui/motion';
 import { Chip, cx, Icon, IconButton, SendButton } from '../../ui/primitives';
 import { FileIcon } from '../../ui/FileIcon';
-import { CodeField, type CodeFieldHandle } from '../../ui/editor/CodeField';
+import { CodeField, type CodeFieldHandle, type CodeFieldProps } from '../../ui/editor/CodeField';
 import { openLightbox } from '../../ui/Lightbox';
 import { useDialogSurface } from '../../ui/Dialog';
 import { defaultModel, effortId, effortLabel, efforts, harnessOptions, INSTALL, modelDef, modelId, modelLabel, isOurs, permChoices, permLabel, permOf, permRow, SLASH_ARGS, slashHidden, slashHit, THREAD_SLASH, branches, useHarnessCommands, type Slash } from './options';
 import { commandKind } from '@shared/commands';
 import { openCommandInfo } from './CommandInfo';
-import { draftStore, wordAt, type DraftBox, type Pop } from './draft';
+import { draftStore, hasContent, wordAt, type DraftBox, type Pop } from './draft';
 import { hoverQuote, paintQuotes, QI, revealQuote, saveDraft, setSpeed, setUltra, speedOf, syncQuotes, TOK, ultraOf, useChat, type Draft, type Quote } from './state';
 
 export interface ComposerHandle {
@@ -74,9 +74,17 @@ export interface ComposerProps {
   fresh?: { onSettings(patch: { harness?: Harness; model?: string; effort?: string; perm?: string }, ultra?: boolean): void };
 }
 
+// Keep all views of this text in sync without re-rendering the model, permissions, context and
+// attachment controls for each character. The composer still owns slash and file completions.
+const DraftField = forwardRef<CodeFieldHandle, Omit<CodeFieldProps, 'value'> & { box: DraftBox }>(function DraftField({ box, ...props }, ref) {
+  const store = draftStore(box);
+  useStore(store.subscribe, store.snapshot);
+  return <CodeField {...props} ref={ref} value={box.draft.text} />;
+});
+
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(p, handle) {
   const store = draftStore(p.box);
-  useStore(store.subscribe, store.snapshot);
+  useStore(store.subscribe, store.controls);
   const { draft } = p.box;
   const field = useRef<CodeFieldHandle>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -416,7 +424,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   };
 
   const th = p.thread, ctx = th.ctx;
-  const hasText = !!draft.text.trim() || draft.images.length > 0;
+  const hasText = hasContent(draft);
   return (
     <div ref={box} className={cx('comp', p.className)} onFocus={() => p.onFocus?.()} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDrop={e => { const fs = clipImages(e.dataTransfer); if (fs.length) { e.preventDefault(); addFiles(fs); } }}>
@@ -426,7 +434,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         ))}</div>
       )}
       <div className="taw" ref={taw} onMouseUp={onTawUp} onMouseMove={onTawMove} onMouseLeave={leaveChip}>
-        <CodeField ref={field} tab={p.tab} id={`${p.tab.id}|${p.persist ?? 'edit'}`} className="cf-text" value={draft.text} onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
+        <DraftField ref={field} box={p.box} tab={p.tab} id={`${p.tab.id}|${p.persist ?? 'edit'}`} className="cf-text" onChange={onChange} placeholder={p.placeholder || 'Send follow-up'}
           autoFocus={p.autoFocus} onEnter={() => { if (open) return; if (ourCommand()) return; p.onSend(); }} onLeave={() => { setPop(null); p.onLeave?.(); }}
           onLeaveUp={() => p.onLeaveUp?.()} onLeaveDown={toControls} onKey={onKey} local={() => popOpen.current}
           chips={{ re: TOK, lead: QI, hot: hot?.i ?? -1 }} markdown
