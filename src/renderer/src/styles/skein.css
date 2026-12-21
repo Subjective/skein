@@ -522,6 +522,9 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .seltb button { height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; border-radius: 6px; }
 .seltb button:hover { background: var(--hover); }
 .seltb i { width: 1px; height: 14px; margin: 0 2px; background: var(--line-2); }
+.seltb .cam { width: 26px; padding: 0; justify-content: center; color: var(--fg-4); }
+.seltb .cam.on { color: var(--fg); background: var(--active); }
+.seltb .cam svg.i { width: 15px; height: 15px; }
 
 /* reader mode: Vim keys over read-only text; the block cursor is one selected character */
 .vim.vis { background: var(--blue); color: #fff; }

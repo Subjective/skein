@@ -221,6 +221,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   In replies the only thread UI is the link: `skein://thread/<id>` draws as a live pill (harness, title, state);
   start_thread and message_thread answer with that link ready to paste, and stay ordinary tool steps in the turn's
   work. The reader's cursor goes through a reply's pill as through a link (enter opens the thread).
+- **Annotating pages** (owner, 2026-12-21; mock `skein-pages-mock`): `v` in a Browser tab, Page tab or HTML
+  Preview picks an element and quotes it like text, with the thread's existing Add to Chat bar (no popup of its own)
+  plus a camera toggle (a picture of the element joins the message's images; on by default; the webview's
+  capturePage, none in dev:web). The chip's text names the element's words, tag and selector and the page; its
+  element stays lit while the chip waits (state.ts onPaintQuotes). The page's half is shared/pageAnnotate: in a
+  preview's bridge script, injected into a Browser tab's page on demand; answers come back on the bridge's console
+  or postMessage channel (a Browser tab's page is heard for annotating only).
 - **Pages and the skein bridge** (owner, 2026-12-18): an HTML page Skein previews gets a read-only `skein` object
   (shared/pageBridge: threads, groups, onChange, open, <skein-thread> pill, theme as --skein-* vars). Its links go as a reply's: click = default browser, modifier or middle click = Browser tab beside, right-click = link menu, skein://thread opens the thread. No preload:
   core/pages.ts adds the bridge as the page's first script, the host (views/tools/pagebridge.ts) pushes state into
