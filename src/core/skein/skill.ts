@@ -1,7 +1,8 @@
-// The skein-pages skill: how to build a page Skein shows live in a tab with the skein bridge (shared/pageBridge),
-// and a group dashboard to start from. Skein copies it into each harness's own user skills folder on every machine
-// it reaches (Claude Code: ~/.claude/skills; Codex and Antigravity: ~/.agents/skills, the shared Agent Skills folder),
-// and rewrites it there whenever it changes, so a thread on any harness finds it the way it finds its other skills.
+// The skills Skein installs: skein-pages (how to build a page Skein shows live in a tab with the skein bridge,
+// shared/pageBridge, and a group dashboard to start from) and skein-coordinator (leading a group of threads). Skein
+// copies them into each harness's own user skills folder on every machine it reaches (Claude Code: ~/.claude/skills;
+// Codex and Antigravity: ~/.agents/skills, the shared Agent Skills folder), and rewrites them there whenever they
+// change, so a thread on any harness finds them the way it finds its other skills.
 import type { Harness, Machine } from '../../shared/types';
 
 const BRIDGE_DOC = `A page Skein shows (a Page tab, or an .html file's Preview) has a read-only \`skein\` object, ready before your scripts run:
@@ -207,17 +208,41 @@ ${BRIDGE_DOC}
 /** The skill's files, by name. */
 export const SKILL_FILES: Record<string, string> = { 'SKILL.md': SKILL_MD, 'dashboard.html': DASHBOARD };
 
+/** The skein-coordinator skill: a thread that leads a group, delegating to threads and keeping the user posted. */
+export const COORDINATOR_MD = `---
+name: skein-coordinator
+description: Coordinate a group of Skein threads for the user, delegating work to threads with the Skein MCP and keeping the user briefly updated. Use when the user asks you to coordinate, lead or run a group of threads.
+---
+
+# Coordinating threads
+
+You coordinate a group of threads for the user. You are their main point of contact, though they may also talk to threads directly. Your context has to last across many tasks, so you keep it small: threads do the work and you keep track of it.
+
+**Answer or delegate.** If the answer is already in your context, reply directly. If it needs reading files, running commands, or more than a minute of work, delegate it, even when the goal is only to learn something for yourself.
+
+**One request, one thread.** Before starting a thread, check \`list_threads\` for one that already covers the topic and has room, and send it a follow-up with \`message_thread\`. Otherwise \`start_thread\`, passing the user's request whole and in their words. Don't split it into parts; the thread can use its own subagents. Put the thread's link in your reply.
+
+**Keep the user updated briefly.** A status update is one or two sentences with the thread's link. When several threads are working in parallel, wait for all of them before giving a full answer, unless the user is waiting on one of them. Give detail only when the user asks for it.
+
+**Talking to threads.** Messages to a working thread steer by default; do that only when the news changes its current work. Otherwise use \`deliver: "queue"\`. Check progress with \`read_thread\` instead of asking. Wait for threads to report back instead of polling. When a thread is blocked on the user, tell the user right away.
+
+**Reply once per question.** If you've already answered the user and a thread later reports the same thing, note it without replying again.
+`;
+
+/** Every skill Skein installs: its name, then its files by name. */
+export const SKILLS: Record<string, Record<string, string>> = { [SKILL_NAME]: SKILL_FILES, 'skein-coordinator': { 'SKILL.md': COORDINATOR_MD } };
+
 /** Where each harness reads a user's skills. */
 const HOMES: [Harness[], string][] = [[['claude'], '~/.claude/skills'], [['codex', 'agy'], '~/.agents/skills']];
 
-/** Copy the skill to the machine's harnesses that are installed there, rewriting a file only when it differs. Answers
+/** Copy the skills to the machine's harnesses that are installed there, rewriting a file only when it differs. Answers
  *  the files written. */
 export async function installSkill(m: Machine, fs: { read(m: Machine, p: string): Promise<string>; write(m: Machine, p: string, t: string): Promise<void> }): Promise<string[]> {
   const wrote: string[] = [];
   for (const [hs, home] of HOMES) {
     if (!hs.some(h => m.has.includes(h))) continue;
-    for (const [name, text] of Object.entries(SKILL_FILES)) {
-      const p = `${home}/${SKILL_NAME}/${name}`;
+    for (const [skill, fl] of Object.entries(SKILLS)) for (const [name, text] of Object.entries(fl)) {
+      const p = `${home}/${skill}/${name}`;
       const now = await fs.read(m, p).catch(() => null);
       if (now === text) continue;
       await fs.write(m, p, text);

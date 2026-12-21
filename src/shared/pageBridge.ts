@@ -5,6 +5,8 @@
 // page's few requests (hello, open) come back as console lines with a marker (a <webview>) or as postMessage (the
 // iframe stand-in of dev:web and the UI tests).
 
+import { ANNOTATE_JS, type AnnEvent } from './pageAnnotate';
+
 /** Where the bridge's script is served, under the page's own site. */
 export const BRIDGE_PATH = '.skein/bridge.js';
 /** A console line from the page that starts with this is a request to the host, not a log. */
@@ -28,7 +30,9 @@ export interface BridgeState {
 export type BridgeRequest = { hello: true; title?: string } | { open: string } | { title: string }
   /** A web link clicked in the page: `tab` (a modifier or middle click) opens a Browser tab beside, else the default
    *  browser. `menu` is a right-click on it, at x / y in the page. */
-  | { link: string; tab?: boolean } | { menu: string; x: number; y: number };
+  | { link: string; tab?: boolean } | { menu: string; x: number; y: number }
+  /** Annotating (shared/pageAnnotate): what was picked. */
+  | { ann: AnnEvent };
 
 /** A <script> for the page at `rel` (relative, so it works at any depth and under any base). */
 export function bridgeTag(rel: string): string {
@@ -150,4 +154,4 @@ export const BRIDGE_JS = String.raw`(() => {
   let told = document.title;
   new MutationObserver(() => { if (document.title !== told) { told = document.title; send({ title: told }); } }).observe(document, { subtree: true, childList: true, characterData: true });
 })();
-`;
+` + ANNOTATE_JS;

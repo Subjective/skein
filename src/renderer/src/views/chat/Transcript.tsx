@@ -18,7 +18,7 @@ import { openTurnChanges } from '../tools/open';
 import { answer, pending, plain } from './state';
 import { exactTime, replyAgo, useNow } from './when';
 import { ThreadChip } from './ThreadChip';
-import { parseFrom, skeinTool } from '@shared/skein';
+import { splitFrom, skeinTool, type FromPart } from '@shared/skein';
 
 type Ev<T extends ThreadEvent['t']> = Extract<ThreadEvent, { t: T }>;
 
@@ -429,19 +429,23 @@ const CLIP = 280;
 const OPEN = new Set<string>();
 
 /** A message another thread sent here (message_thread): who sent it, then its words as a message. Not editable: they
- *  aren't yours. */
-function FromMsg({ e, c, src, from }: { e: Ev<'user'>; c: TranscriptCtx; src: string; from: NonNullable<ReturnType<typeof parseFrom>> }) {
+ *  aren't yours. A batch (several threads' messages taken in one turn) shows each sender over its own words. */
+function FromMsg({ e, c, src, parts }: { e: Ev<'user'>; c: TranscriptCtx; src: string; parts: FromPart[] }) {
   return (
     <>
-      <div className="m-from"><span className="lbl">From</span><ThreadChip id={from.thread} label={S.threads.some(t => t.id === from.thread) ? undefined : from.title} /></div>
-      <UserMsg e={{ ...e, text: from.text }} c={{ ...c, onEdit: undefined }} src={src} inner />
+      {parts.map((from, i) => (
+        <Fragment key={i}>
+          <div className="m-from"><span className="lbl">From</span><ThreadChip id={from.thread} label={S.threads.some(t => t.id === from.thread) ? undefined : from.title} /></div>
+          <UserMsg e={{ ...e, text: from.text, ...(i < parts.length - 1 ? { images: undefined } : {}) }} c={{ ...c, onEdit: undefined }} src={i ? `${src}#${i}` : src} inner />
+        </Fragment>
+      ))}
     </>
   );
 }
 
 function UserMsg({ e, c, src, inner }: { e: Ev<'user'>; c: TranscriptCtx; src: string; inner?: boolean }) {
-  const from = inner ? null : parseFrom(e.text);
-  if (from) return <FromMsg e={e} c={c} src={src} from={from} />;
+  const parts = inner ? null : splitFrom(e.text);
+  if (parts) return <FromMsg e={e} c={c} src={src} parts={parts} />;
   const clip = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false), [open, setOpen] = useState(() => OPEN.has(src));
   const shut = long && !open;

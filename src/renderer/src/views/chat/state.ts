@@ -264,7 +264,16 @@ function colorMarks() {
 /** Light up every waiting quote's source. Composers call this on every render, so it does the page-wide work only
  *  when the quotes or a lit source changed; otherwise it looks again once typing pauses (a source that
  *  appeared since, such as a thread opened in another pane). */
+/** Quotes of things outside Skein's own DOM (an element of a web page, views/tools/annotate): told every paint, so
+ *  their pages keep them lit. */
+let outside: ((qs: Quote[], hot: string | null, flash: string | null) => void) | null = null;
+export const onPaintQuotes = (f: typeof outside) => { outside = f; };
+/** Scroll a quote's source into view when it is outside Skein's DOM; false when it is not one of those. */
+let revealOutside: ((q: Quote) => boolean) | null = null;
+export const onRevealQuote = (f: typeof revealOutside) => { revealOutside = f; };
+
 export function paintQuotes(force = false) {
+  outside?.([...allQuotes()], hotQuote, flash);
   if (!HL) return;
   const qs = [...allQuotes()].filter(q => q.src && q.start != null && q.len != null);
   const key = `${flash}|` + qs.map(q => `${q.id}:${q.src}:${q.start}:${q.len}`).join(',');
@@ -297,6 +306,7 @@ export function hoverQuote(id: string | null) {
 /** Scroll a quote's source into view and flash it. false when it is not on screen. */
 export function revealQuote(q: Quote): boolean {
   if (!q.src) return false;
+  if (revealOutside?.(q)) { flash = q.id; paintQuotes(); setTimeout(() => { if (flash === q.id) { flash = null; paintQuotes(); } }, 1400); return true; }
   const el = document.querySelector(srcSel(q.src)); if (!el) return false;
   const r = q.start != null && q.len != null ? rangeIn(el, q.start, q.len) : null;
   ((r?.startContainer.parentElement) || el).scrollIntoView({ block: 'center', behavior: 'smooth' });

@@ -12,7 +12,7 @@ import type { ComposerHandle } from './Composer';
 import type { Reader } from './reader';
 import { bump, offsetsIn, reload, saveDraft, syncQuotes, tabChat, tokenOf, type Quote } from './state';
 import { termOf } from '../terminal/TerminalView';
-import { selDone, selOf } from '../../input/selection';
+import { selDone, selOf, type Picked } from '../../input/selection';
 
 // ---- chat tabs on screen, so quotes can find their composer ----
 interface Live { thread: string; draft: string; composer: { current: ComposerHandle | null }; /** The box editing a sent message, while one is open. */ editor?: { current: ComposerHandle | null }; reader: () => Reader; /** Leader `[`: into the reader where its cursor was left, scrolled to (the end the first time). */ enter?: () => boolean }
@@ -152,7 +152,7 @@ export function subList(th: ThreadMeta, events: ThreadEvent[], anchor: DOMRect) 
 }
 
 /** Put a quote into a chat tab's composer at its caret, then type after it. */
-export function quoteToTab(tabId: string, q: Quote) {
+export function quoteToTab(tabId: string, q: Quote, shot?: () => Promise<string | null>) {
   const l = live.get(tabId), c = tabChat(l?.draft || tabId);
   const box = c.edit ? c.edit.draft : c.draft, into = () => (c.edit ? live.get(tabId)?.editor : live.get(tabId)?.composer)?.current;
   const d = box.text, p = Math.min(into()?.caret() ?? d.length, d.length), pre = d.slice(0, p), lead = pre && !/\s$/.test(pre) ? ' ' : '';
@@ -161,13 +161,15 @@ export function quoteToTab(tabId: string, q: Quote) {
   box.quotes = syncQuotes({ ...box, quotes: [...box.quotes, q] });   // in text order: the n-th chip is the n-th quote
   if (!c.edit && l) saveDraft(l.draft, box.text, box.quotes);
   bump();
+  // its picture joins the message's images when it is ready
+  if (shot) void shot().then(img => { if (img) { box.images = [...box.images, img]; bump(); } });
   requestAnimationFrame(() => {
     const f = into()?.field(); if (!f) return;
     f.set(box.text, (pre + ins).length); f.focus(true);
   });
 }
 /** The chat tab of a thread: the one on screen, or a new tab in the focused pane. */
-export function quoteInto(threadId: string, q: Quote) {
+export function quoteInto(threadId: string, q: Quote, shot?: () => Promise<string | null>) {
   const w = ws();
   let hit = allTabs(w).find(x => x.tab.kind === 'thread' && x.tab.thread === threadId);
   if (!hit) { A.openThread(threadId, { view: 'chat' }); hit = allTabs(w).find(x => x.tab.kind === 'thread' && x.tab.thread === threadId); }
@@ -182,14 +184,14 @@ export function quoteInto(threadId: string, q: Quote) {
   }
   if (tab.view !== 'chat') A.setView(tab, 'chat');
   if (hit.pane) A.activate(hit.pane.id, tab.id); else update(s => { w.pf = tab.id; s.tick++; });
-  requestAnimationFrame(() => quoteToTab(tab.id, q));
+  requestAnimationFrame(() => quoteToTab(tab.id, q, shot));
 }
 
 /** Quote the selection (mouse or reader VISUAL) into the chat, or into a side chat. From a key (mod-l / mod-shift-s), a
  *  selection in a side chat swaps them: mod-l is this side chat and mod-shift-s the parent thread, as its bar lists. */
 export function quoteSelection(side: boolean, byKey = false): boolean {
   const s = getSelection();
-  let text = '', key = '', tabId = '', rect: DOMRect | null = null, offs = {};
+  let text = '', key = '', tabId = '', rect: DOMRect | null = null, offs = {}, shot: Picked['shot'];
   if (s && !s.isCollapsed && s.rangeCount) {
     const r = s.getRangeAt(0), start = r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement;
     const src = start?.closest<HTMLElement>('[data-src]'), host = start?.closest<HTMLElement>('[data-tab]');
@@ -204,7 +206,7 @@ export function quoteSelection(side: boolean, byKey = false): boolean {
     const at = A.currentTab(), p = at && selOf(at.id);
     const t = p?.text.replace(/\s+/g, ' ').trim();
     if (!p || !t) return false;
-    text = t; key = p.src; tabId = at.id; rect = p.rect;
+    text = t; key = p.src; tabId = at.id; rect = p.rect; shot = p.shot;
   }
   const lt = live.get(tabId);
   const threadId = lt?.thread || allTabs(ws()).find(x => x.tab.id === tabId)?.tab.thread || quoteTarget()?.thread;
@@ -214,16 +216,16 @@ export function quoteSelection(side: boolean, byKey = false): boolean {
   if (byKey && th?.side) side = !side;
   // Add to Chat goes to the thread itself: from a side chat or a subagent popup, the parent thread's composer
   if (!side) {
-    if (th?.side && th.parent) quoteInto(th.parent.id, q);
-    else if (lt && kind !== 'sub') quoteToTab(tabId, q);
-    else if (threadId) quoteInto(threadId, q);
+    if (th?.side && th.parent) quoteInto(th.parent.id, q, shot);
+    else if (lt && kind !== 'sub') quoteToTab(tabId, q, shot);
+    else if (threadId) quoteInto(threadId, q, shot);
     else { toast('Open a thread first'); return true; }
     return true;
   }
   if (!th) { toast('Open a thread first'); return true; }
   // Add to Side Chat in a side chat is this side chat; elsewhere it picks one of the thread's (or a new one)
-  if (th.side) { if (lt) quoteToTab(tabId, q); return true; }
+  if (th.side) { if (lt) quoteToTab(tabId, q, shot); return true; }
   const at = /^ev:[^:]+:(.+)$/.exec(key)?.[1];
-  chooseSide(th, rect ?? new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0), at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
+  chooseSide(th, rect ?? new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0), at, id => { openSide(id); requestAnimationFrame(() => { const t = allTabs(ws()).find(x => x.tab.thread === id); if (t) quoteToTab(t.tab.id, q, shot); }); }, text.length > 28 ? text.slice(0, 27) + '…' : text, { fromSelection: true });
   return true;
 }

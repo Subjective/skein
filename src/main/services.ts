@@ -15,6 +15,7 @@ import { Forwards, Reverses } from '../core/forward';
 import { Groups } from '../core/groups';
 import { SkeinMcp } from '../core/skein/mcp';
 import { skeinTools } from '../core/skein/tools';
+import { deliver, splitQueued } from '../shared/deliver';
 import { log } from '../core/log';
 import * as files from '../core/files';
 import { installSkill } from '../core/skein/skill';
@@ -112,12 +113,14 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const M = (id: string) => machines.get(id);
   const watcher = new Watcher(M, (machine, paths) => emit({ type: 'fs.changed', machine, paths }));
   machines.onUp(m => watcher.up(m.id));
-  // the skein-pages skill in every harness's skills folder, on this computer now and on each machine as it comes up
+  // Skein's skills (skein-pages, skein-coordinator) in every harness's skills folder, on this computer now and on each machine as it comes up
   const putSkill = (m: Machine) => { installSkill(m, files).then(w => { if (w.length) log('skill', m.id, 'wrote', w.join(', ')); }, e => log('skill', m.id, 'not installed', (e as Error).message)); };
   machines.onUp(putSkill);
   putSkill(machines.get('local'));
   const forwards = new Forwards(M);
   // The Skein MCP (core/skein): every session Skein starts gets it, with a URL of its own that says which thread asks
+  /** The queue item each thread's composer is editing (holdQueued): delivery leaves it alone. */
+  const held = new Map<string, string | null>();
   const layoutAsks = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
   const mcp = new SkeinMcp(skeinTools({
     threads: () => threads.list(),
@@ -127,12 +130,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     machines: () => machines.all(),
     groups,
     create: spec => api.threads.create({ ...spec, view: 'chat' }),
-    send: async (id, text) => {
-      const t = threads.get(id);
-      const busy = t.status === 'running' || t.status === 'wait';
-      await api.chat.send(id, { text, queue: true });
-      return busy ? 'queued' : 'sent';
-    },
+    // Antigravity can't steer a turn: a message to one waits for its turn to end
+    send: (id, text, o) => deliver(api.chat, threads.get.bind(threads), id, text, { ...o, held: held.get(id), ...(threads.get(id).harness === 'agy' ? { deliver: 'queue' } : {}) }),
     history: id => historyOf(id),
     options: (m, h) => api.harness.options(m, h),
     save: async (m, path, text) => { await files.write(M(m), path, text); return files.resolve(M(m), path); },
@@ -439,7 +438,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       editQueued: (id, q, text, images) => driver(id).editQueued(q, text, images),
       orderQueue: (id, ids) => driver(id).orderQueue(ids),
       resumeQueue: id => driver(id).resumeQueue(),
-      holdQueued: (id, q) => driver(id).holdQueued(q),
+      holdQueued: (id, q) => { held.set(id, q); return driver(id).holdQueued(q); },
+      splitQueued: (id, q) => splitQueued(api.chat, threads.get.bind(threads), id, q),
       stopTask: async (id, task) => { await drivers.get(id)?.stopTask?.(task); },
       dismissTask: async (id, task) => { await drivers.get(id)?.dismissTask?.(task); },
       taskOutput: async (id, task) => (await drivers.get(id)?.taskOutput?.(task)) ?? { text: '' },

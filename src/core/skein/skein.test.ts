@@ -1,7 +1,8 @@
 // The Skein MCP: its HTTP transport, and its tools against a fake Skein.
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Group, Machine, ThreadMeta } from '../../shared/types';
-import { fromText, parseFrom } from '../../shared/skein';
+import type { Group, Machine, Queued, ThreadMeta } from '../../shared/types';
+import { fromText, parseFrom, splitFrom } from '../../shared/skein';
+import { deliver, splitQueued, type QueueChat } from '../../shared/deliver';
 import { SkeinMcp } from './mcp';
 import { installSkill } from './skill';
 import { compact, skeinTools, type SkeinCtx } from './tools';
@@ -14,7 +15,20 @@ function fake() {
   const sent: [string, string][] = [];
   const saved: [string, string, string][] = [];
   const configured: [string, object][] = [];
-  let n = 0;
+  let n = 0, qn = 0;
+  // a thread's queue as the drivers keep it: a message with queue waits while a turn runs, else it goes in now
+  const steered: [string, string][] = [];
+  const setQ = (id: string, q: Queued[]) => void threads.set(id, { ...threads.get(id)!, queue: q });
+  const chat: QueueChat = {
+    send: async (id, m) => {
+      const t = threads.get(id)!;
+      if (m.queue && (t.status === 'running' || t.status === 'wait')) setQ(id, [...(t.queue ?? []), { id: 'q' + ++qn, text: m.text }]);
+      else (t.status === 'running' ? steered : sent).push([id, m.text]);
+    },
+    editQueued: async (id, q, text) => setQ(id, threads.get(id)!.queue!.map(x => (x.id === q ? { ...x, text } : x))),
+    dropQueued: async (id, q) => setQ(id, threads.get(id)!.queue!.filter(x => x.id !== q)),
+    orderQueue: async (id, ids) => { const q = threads.get(id)!.queue!; setQ(id, ids.map(i => q.find(x => x.id === i)!)); },
+  };
   const ctx: SkeinCtx = {
     threads: () => [...threads.values()],
     thread: id => threads.get(id),
@@ -27,7 +41,7 @@ function fake() {
       update: (id, p) => { const g = { ...groups.find(x => x.id === id)!, ...p } as Group; groups = groups.map(x => (x.id === id ? g : x)); return g; },
     },
     create: async spec => { const t = meta('n' + ++n, { ...spec, dir: spec.dir }); threads.set(t.id, t); return t; },
-    send: async (id, text) => { sent.push([id, text]); return threads.get(id)!.status === 'running' ? 'queued' : 'sent'; },
+    send: (id, text, o) => deliver(chat, id2 => threads.get(id2)!, id, text, o),
     history: async () => [{ t: 'user', id: 'u', text: 'hi' }, { t: 'tool', id: 'x', name: 'Bash', arg: 'ls', status: 'done' }, { t: 'text', id: 'r', text: 'done' }],
     layout: async op => ({ op }),
     save: async (m, path, text) => { saved.push([m, path, text]); return path.replace('~', '/home/me'); },
@@ -35,7 +49,7 @@ function fake() {
       ? [{ id: 'astra-6.3', label: 'Astra 6.3', efforts: ['low', 'medium', 'high'] }, { id: 'astra-6.3-mini', label: 'Astra 6.3 mini', efforts: [] }]
       : [{ id: 'opus', label: 'Opus 5.5', efforts: ['high'] }] }),
   };
-  return { ctx, threads, sent, saved, configured, host: skeinTools(ctx) };
+  return { ctx, chat, threads, sent, steered, setQ, saved, configured, host: skeinTools(ctx) };
 }
 const call = async (f: ReturnType<typeof fake>, caller: string, name: string, args: Record<string, unknown> = {}) => {
   const t = f.host.tools.find(x => x.name === name)!;
@@ -51,10 +65,11 @@ describe('Skein MCP tools', () => {
     expect(f.sent).toEqual([['n1', 'Build the store\nwith tests']]);
   });
 
-  it('messages a thread as from the caller, queued when it is busy', async () => {
+  it('messages a thread as from the caller: steered into a working turn, a new turn when idle', async () => {
     const f = fake();
-    expect(await call(f, 'a', 'message_thread', { thread: 'b', message: 'rebase' })).toBe('Delivered to [b](skein://thread/b). It is busy, so the message is queued there.');
-    expect(parseFrom(f.sent[0][1])).toEqual({ thread: 'a', title: 'a', text: 'rebase' });
+    expect(await call(f, 'a', 'message_thread', { thread: 'b', message: 'rebase' })).toBe('Steered into [b](skein://thread/b) (working): it reads your message in its current turn.');
+    expect(parseFrom(f.steered[0][1])).toEqual({ thread: 'a', title: 'a', text: 'rebase' });
+    expect(await call(f, 'a', 'message_thread', { thread: 'c', message: 'go' })).toBe('Sent to [c](skein://thread/c): it was idle, so it started a turn with your message.');
     await expect(call(f, 'a', 'message_thread', { thread: 'a', message: 'x' })).rejects.toThrow('That is you');
     await expect(call(f, 'a', 'message_thread', { thread: 'zz', message: 'x' })).rejects.toThrow('No thread');
   });
@@ -85,12 +100,56 @@ describe('Skein MCP tools', () => {
     expect(made.perm).toBe('auto-review');
   });
 
+  it('queues behind the turn, batching thread messages that wait next to each other but never the user\'s', async () => {
+    const f = fake();
+    f.threads.set('c', meta('c', { status: 'running' }));
+    expect(await call(f, 'a', 'message_thread', { thread: 'c', message: 'one', deliver: 'queue' })).toBe('Queued for [c](skein://thread/c) (working): next in its queue.');
+    expect(await call(f, 'b', 'message_thread', { thread: 'c', message: 'two', deliver: 'queue' })).toBe('Queued for [c](skein://thread/c) (working): in one batch with 1 other thread message, next in its queue.');
+    expect(f.threads.get('c')!.queue!.length).toBe(1);
+    expect(splitFrom(f.threads.get('c')!.queue![0].text)!.map(p => [p.thread, p.text])).toEqual([['a', 'one'], ['b', 'two']]);
+    // the user's own message breaks the batch: the next thread message is an item of its own
+    f.setQ('c', [...f.threads.get('c')!.queue!, { id: 'mine', text: 'from the user' }]);
+    expect(await call(f, 'a', 'message_thread', { thread: 'c', message: 'three', deliver: 'queue' })).toBe('Queued for [c](skein://thread/c) (working): 2 queued messages ahead.');
+    expect(f.threads.get('c')!.queue!.map(q => q.text)).toEqual([expect.any(String), 'from the user', fromText('a', 'a', 'three')]);
+    // waiting on the user: a steer waits in the queue too
+    f.threads.set('d', meta('d', { status: 'wait' }));
+    expect(await call(f, 'a', 'message_thread', { thread: 'd', message: 'x' })).toBe('Queued for [d](skein://thread/d) (waiting on the user): next in its queue.');
+    expect(f.steered).toEqual([]);
+  });
+
+  it('a steer takes the sender\'s own queued messages along, and leaves other threads\' where they are', async () => {
+    const f = fake();
+    f.threads.set('c', meta('c', { status: 'running' }));
+    await call(f, 'a', 'message_thread', { thread: 'c', message: 'first', deliver: 'queue' });
+    await call(f, 'b', 'message_thread', { thread: 'c', message: 'theirs', deliver: 'queue' });
+    expect(await call(f, 'a', 'message_thread', { thread: 'c', message: 'now' })).toBe('Steered into [c](skein://thread/c) (working): it reads your message in its current turn, with 1 message of yours that were queued there.');
+    expect(splitFrom(f.steered[0][1])!.map(p => p.text)).toEqual(['first', 'now']);
+    expect(f.threads.get('c')!.queue!.map(q => splitFrom(q.text)!.map(p => p.text))).toEqual([['theirs']]);
+  });
+
+  it('splits a batch into one queued message each, in its place', async () => {
+    const f = fake();
+    f.threads.set('c', meta('c', { status: 'running' }));
+    await call(f, 'a', 'message_thread', { thread: 'c', message: 'one', deliver: 'queue' });
+    await call(f, 'b', 'message_thread', { thread: 'c', message: 'two', deliver: 'queue' });
+    f.setQ('c', [...f.threads.get('c')!.queue!, { id: 'mine', text: 'user' }]);
+    await splitQueued(f.chat, id => f.threads.get(id)!, 'c', f.threads.get('c')!.queue![0].id);
+    expect(f.threads.get('c')!.queue!.map(q => parseFrom(q.text)?.text ?? q.text)).toEqual(['one', 'two', 'user']);
+  });
+
+  it('list_threads shows how many messages wait in each queue', async () => {
+    const f = fake();
+    f.setQ('b', [{ id: 'q', text: 'x' }]);
+    const rows = JSON.parse(await call(f, 'a', 'list_threads'));
+    expect(rows.find((r: { id: string }) => r.id === 'b').queued).toBe(1);
+  });
+
   it('message_thread switches the thread\'s model and effort first, and sends nothing when the switch is impossible', async () => {
     const f = fake();
     f.threads.set('c', { ...f.threads.get('c')!, harness: 'codex', model: 'astra-6.3-mini' });
     const out = await call(f, 'a', 'message_thread', { thread: 'c', message: 'think harder', model: 'Astra 6.3', effort: 'High' });
     expect(f.configured).toEqual([['c', { model: 'astra-6.3', effort: 'high' }]]);
-    expect(out).toMatch(/switched to model Astra 6\.3, effort high/);
+    expect(out).toMatch(/Switched it to model Astra 6\.3, effort high\./);
     expect(f.sent.length).toBe(1);
     await expect(call(f, 'a', 'message_thread', { thread: 'c', message: 'x', model: 'Opus 5.5' })).rejects.toThrow(/No model "Opus 5\.5" for Codex on This PC\. Models there: Astra 6\.3 \(astra-6\.3\)/);
     await expect(call(f, 'a', 'message_thread', { thread: 'c', message: 'x', effort: 'max' })).rejects.toThrow(/No effort "max" for Astra 6\.3\. Efforts: low, medium, high/);
@@ -127,7 +186,11 @@ describe('Skein MCP tools', () => {
 
   it('reads a thread compactly', () => {
     expect(compact([{ t: 'user', id: 'u', text: 'one' }, { t: 'text', id: 'r', text: 'two' }, { t: 'user', id: 'u2', text: 'three' }], 2)).toBe('(1 earlier lines left out)\nAssistant: two\nUser: three');
-    expect(fromText('t1', 'A [b]', 'hi')).toBe('Message from thread [A b](skein://thread/t1):\n\nhi');
+    expect(fromText('t1', 'A [b]', 'hi')).toBe('Message from another thread, [A b](skein://thread/t1), not from the user:\n\nhi');
+    // a thread's messages read as that thread's, not the user's; a batch as each sender's
+    expect(compact([{ t: 'user', id: 'u', text: fromText('t1', 'A', 'hi') + '\n\n' + fromText('t2', 'B', 'yo') }], 5)).toBe('From thread [A](skein://thread/t1): hi\nFrom thread [B](skein://thread/t2): yo');
+    // what older Skeins wrote still reads as from a thread
+    expect(parseFrom('Message from thread [A](skein://thread/t1):\n\nhi')).toEqual({ thread: 't1', title: 'A', text: 'hi' });
   });
 });
 
@@ -196,7 +259,8 @@ describe('the skein-pages skill', () => {
     const disk = new Map<string, string>();
     const fs = { read: async (_m: Machine, p: string) => { if (!disk.has(p)) throw new Error('ENOENT'); return disk.get(p)!; }, write: async (_m: Machine, p: string, t: string) => { disk.set(p, t); } };
     const m = { id: 'box', name: 'box', link: 'up', has: ['claude', 'agy'] } as Machine;
-    expect((await installSkill(m, fs)).sort()).toEqual(['~/.agents/skills/skein-pages/SKILL.md', '~/.agents/skills/skein-pages/dashboard.html', '~/.claude/skills/skein-pages/SKILL.md', '~/.claude/skills/skein-pages/dashboard.html']);
+    expect((await installSkill(m, fs)).sort()).toEqual(['~/.agents/skills/skein-coordinator/SKILL.md', '~/.agents/skills/skein-pages/SKILL.md', '~/.agents/skills/skein-pages/dashboard.html', '~/.claude/skills/skein-coordinator/SKILL.md', '~/.claude/skills/skein-pages/SKILL.md', '~/.claude/skills/skein-pages/dashboard.html']);
+    expect(disk.get('~/.agents/skills/skein-coordinator/SKILL.md')).toMatch(/^---\nname: skein-coordinator\n[\s\S]*`deliver: "queue"`/);
     expect(await installSkill(m, fs)).toEqual([]);
     expect(disk.get('~/.claude/skills/skein-pages/SKILL.md')).toMatch(/^---\nname: skein-pages\ndescription: /);
     disk.set('~/.agents/skills/skein-pages/dashboard.html', 'old');

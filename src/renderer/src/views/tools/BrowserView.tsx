@@ -23,6 +23,7 @@ import { display, hostOf, isLocalHost, normalize, portOf, withPort } from './add
 import { registerHooks, tabHook } from './hooks';
 import { ctxOf, viewState } from './repo';
 import { halfPage, useSurface } from './surface';
+import { useAnnotate } from './annotate';
 
 interface BState {
   /** the page has the keyboard (TERMINAL) */
@@ -74,6 +75,8 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const bar = useRef<VimFieldHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  const ann = useAnnotate(t, () => frames.get(t.id), () => display(st.loaded || t.url || ''));
+  const annRef = useRef(ann); annRef.current = ann;
   const ctx = ctxOf(t);
   const m = machineOf(ctx.machine);
   syncKeptKeys();
@@ -121,7 +124,8 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
         st.loaded = u; update();
       },
       title: x => { if (x && x !== t.title) { t.title = x; A.save(); update(); } },
-      loading: on => { if (on === st.loading && !(on && st.err)) return; st.loading = on; if (on) st.err = undefined; update(); },
+      loading: on => { if (!on) annRef.current.loaded(); if (on === st.loading && !(on && st.err)) return; st.loading = on; if (on) st.err = undefined; update(); },
+      ann: e => annRef.current.event(e),
       fail: (text, u) => { st.err = { text: `Couldn't load ${display(shown(u) || t.url || '')}: ${text}`, retry: () => frames.get(t.id)?.reload() }; update(); },
       focus: () => {
         // a click into the page: it has the keyboard now, and its pane has the focus
@@ -166,7 +170,7 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
 
   const { own } = useSurface(t.id, focused, {
     kind: 'terminal',
-    mode: () => (st.page ? 'TERMINAL' : 'NORMAL'),
+    mode: () => (st.page ? 'TERMINAL' : ann.on ? 'VISUAL' : 'NORMAL'),
     // the address bar keeps the keys only while you type in it: coming back to the tab is the page, in NORMAL
     fieldOwns: () => document.activeElement === bar.current?.el(),
     key: k => {
@@ -176,10 +180,13 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
         fr?.focus();
         return false;
       }
+      const took = ann.key(k);
+      if (took !== undefined) return took;
       const g = Date.now() - st.g < 1200; st.g = 0;
       const step = halfPage(host.current, 20) * 20;
       switch (k) {
         case 'i': case 'a': return enterPage();
+        case 'v': if (!fr || !t.url) return false; return ann.start();
         case 'o': case 'ctrl-l': return editAddress();
         case 'r': case 'f5': return reload();
         case '[': return back() || true;
@@ -243,6 +250,7 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
       <div className={'br-page' + (t.url ? (st.err ? ' failed' : '') : ' blank')} ref={host}>
         {!t.url && <div className="r-empty"><Icon name="globe" size="xl" /><span className="dim">Type an address, or a port like 5173{m?.ssh ? ` on ${m.name}` : ''}</span></div>}
       </div>
+      {ann.bar}
     </div>
   );
 }

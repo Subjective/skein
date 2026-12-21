@@ -1,6 +1,6 @@
 // Over a selection in a thread (mouse drag or the reader's VISUAL): Add to Chat, Add to Side Chat. In a side chat, Add to
 // Side Chat comes first and takes mod-l (quoteSelection swaps the keys the same way).
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { kb } from '../../input/platform';
 import type { Tab } from '../../state/layout';
 import { thread } from '../../state/store';
@@ -32,7 +32,8 @@ export function ChatSelection({ ref, tab, read, reader }: {
 }
 
 /** `rect`: where the selection is drawn, when the page selection does not hold it (a code editor's Vim VISUAL). */
-export function SelBar({ tab, text, rect, onDone }: { tab: Tab; text: string; rect?: () => DOMRect | null; onDone: () => void }) {
+/** `extra`: more on the bar, after a divider (annotating's camera toggle). */
+export function SelBar({ tab, text, rect, onDone, extra }: { tab: Tab; text: string; rect?: () => DOMRect | null; onDone: () => void; extra?: ReactNode }) {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -50,7 +51,7 @@ export function SelBar({ tab, text, rect, onDone }: { tab: Tab; text: string; re
   const side = <Button small variant="ghost" title={kb(inSide ? 'mod-l' : 'mod-shift-s')} onClick={() => add(true)}>Add to Side Chat</Button>;
   return (
     <div ref={bar} className="seltb" style={pos} role="toolbar" aria-label="Quote the selection" onMouseDown={e => e.preventDefault()}>
-      {inSide ? side : chat}<i />{inSide ? chat : side}
+      {inSide ? side : chat}<i />{inSide ? chat : side}{extra && <><i />{extra}</>}
     </div>
   );
 }

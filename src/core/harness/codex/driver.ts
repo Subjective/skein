@@ -328,7 +328,8 @@ export class CodexDriver implements ChatDriver {
     if (msg.queue && this.turn) {
       // behind a held message: it waits here with it (see holdQueued)
       if (this.pulled.length) { this.pulled.push({ id: clientId, input, clientUserMessageId: clientId, responsesapiClientMetadata: null }); await this.syncQueue(); return; }
-      try { await rpc.request('thread/queue/add', { threadId, input, clientUserMessageId: clientId }); }
+      // mirrored at once, so whoever queued it sees it in ThreadMeta.queue when this returns (splitting a batch)
+      try { await rpc.request('thread/queue/add', { threadId, input, clientUserMessageId: clientId }); await this.syncQueue(); }
       catch (e) { this.error((e as Error).message); }
       return;
     }
@@ -339,26 +340,27 @@ export class CodexDriver implements ChatDriver {
     }
 
     const t = this.t;
+    const start = async () => {
+      this.status('running');
+      const perm = codexPerm(permId('codex', t.perm));
+      const r = await rpc.request<{ turn: { id: string } }>('turn/start', {
+        threadId, clientUserMessageId: clientId, input,
+        // the thread's folder every turn, so a moved thread works in its new one
+        cwd: expand(this.m, t.dir),
+        ...(modelId('codex', t.model) ? { model: modelId('codex', t.model) } : {}),
+        ...(effortId(t.effort) ? { effort: effortId(t.effort) } : {}),
+        // this turn and the ones after it ('default' is standard speed)
+        ...(this.speed ? { serviceTier: this.speed } : {}),
+        ...(perm ? { approvalPolicy: perm.approvalPolicy, approvalsReviewer: perm.approvalsReviewer, sandboxPolicy: perm.sandboxPolicy } : {}),
+      });
+      this.beginTurn(r.turn.id);
+      // a turn with no input goes on from where the stop left it (Codex tells the model the user interrupted)
+      if (msg.resume) this.ev({ t: 'notice', id: continuedId(r.turn.id), text: 'Continued' });
+    };
     try {
-      if (this.turn) {
-        await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input, expectedTurnId: this.turn });
-      } else {
-        this.status('running');
-        const perm = codexPerm(permId('codex', t.perm));
-        const r = await rpc.request<{ turn: { id: string } }>('turn/start', {
-          threadId, clientUserMessageId: clientId, input,
-          // the thread's folder every turn, so a moved thread works in its new one
-          cwd: expand(this.m, t.dir),
-          ...(modelId('codex', t.model) ? { model: modelId('codex', t.model) } : {}),
-          ...(effortId(t.effort) ? { effort: effortId(t.effort) } : {}),
-          // this turn and the ones after it ('default' is standard speed)
-          ...(this.speed ? { serviceTier: this.speed } : {}),
-          ...(perm ? { approvalPolicy: perm.approvalPolicy, approvalsReviewer: perm.approvalsReviewer, sandboxPolicy: perm.sandboxPolicy } : {}),
-        });
-        this.beginTurn(r.turn.id);
-        // a turn with no input goes on from where the stop left it (Codex tells the model the user interrupted)
-        if (msg.resume) this.ev({ t: 'notice', id: continuedId(r.turn.id), text: 'Continued' });
-      }
+      if (!this.turn) await start();
+      // the turn may end between our look and the steer: then the message starts the next one
+      else await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input, expectedTurnId: this.turn }).catch(async (e: Error) => { if (this.turn) throw e; await start(); });
     } catch (e) {
       this.error((e as Error).message);
     }

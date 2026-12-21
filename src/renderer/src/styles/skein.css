@@ -522,6 +522,9 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .seltb button { height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; border-radius: 6px; }
 .seltb button:hover { background: var(--hover); }
 .seltb i { width: 1px; height: 14px; margin: 0 2px; background: var(--line-2); }
+.seltb .cam { width: 26px; padding: 0; justify-content: center; color: var(--fg-4); }
+.seltb .cam.on { color: var(--fg); background: var(--active); }
+.seltb .cam svg.i { width: 15px; height: 15px; }
 
 /* reader mode: Vim keys over read-only text; the block cursor is one selected character */
 .vim.vis { background: var(--blue); color: #fff; }
@@ -1195,6 +1198,17 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .qtray.kb .qact .rng { outline: 2px solid var(--fg-3); outline-offset: 0; color: var(--fg); }
 .qrow.editing, .qtray.kb .qrow.editing { background: var(--active); }
 .qrow.editing .qic { color: var(--fg-2); }
+.qcount { flex: none; color: var(--fg-3); }
+.qsenders { display: flex; gap: 4px; min-width: 0; overflow: hidden; mask-image: linear-gradient(to left, transparent, #000 16px); }
+.qopen { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-right: auto; margin-left: -4px; border-radius: 6px; color: var(--fg-3); transition: background var(--ease), color var(--ease); }
+.qopen:hover { background: var(--hover); color: var(--fg); }
+.qopen svg.i { width: 13px; height: 13px; transition: transform var(--ease); }
+.qopen.on svg.i { transform: rotate(90deg); }
+.qpart { position: relative; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 45px; border-radius: 10px; color: var(--fg-2); font-size: 13px; transition: background var(--ease); }
+.qpart::before { content: ""; position: absolute; left: 29px; top: 4px; bottom: 4px; width: 1px; background: var(--line); }
+.qpart:hover, .qpart.cur { background: var(--hover); }
+.qtray.kb .qpart.cur { background: var(--active); }
+.qpart:hover .qact { opacity: 1; }
 .mirror, .link-note { display: flex; align-items: center; gap: 9px; padding: 9px 10px 9px 14px; border: 1px solid var(--comp-line); border-radius: 22px; background: var(--comp); color: var(--fg-2); font-size: 13px; animation: fadeUp .18s ease; }
 .mirror svg.i { color: var(--fg-3); }
 .mirror .btn.sm { margin-left: 0; }
