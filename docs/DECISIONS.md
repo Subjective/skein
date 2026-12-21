@@ -237,7 +237,17 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   skein-coordinator) into
   ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity) on each machine whose harnesses need it, at
   start for this computer and when an SSH machine comes up, rewriting a file only when it differs (a skill only, no
-  tool and no other path, per the owner). PRs per thread are left to the thread (it writes them into the page).
+  tool and no other path, per the owner).
+- **Group dashboard: PRs, files, asks** (owner, 2026-12-21; mock `skein-pages-mock/v2`, v3): a thread's PRs are the PR
+  links that show in it (replies, tool input or output) and the PRs of branches it pushed (`git push` output, looked
+  up with `gh pr list --head`), never its current branch (threads switch branches and stack PRs in worktrees). Once
+  found a PR stays the thread's (ThreadMeta.prs). core/prs.ts looks each up with gh on the thread's machine, at most
+  once a minute, only while a page asks (skein.prs({ group })). A PR can belong to several threads: the dashboard
+  shows the group's open PRs in their own card (state glyph, #n, title, checks as one mark, age; no thread) and each
+  thread's PRs as pills on its row. Rows carry the title only, plus the pending approval's one line
+  (ThreadMeta.ask) while it needs you; no summaries or notes. Files are what children link in their report
+  (skein://file/<machine>/<path>, which opens a File tab from a page or a reply); the coordinator alone writes them
+  into the page's dashboard-data.js. No add_artifact tool (too opinionated: the skill is a reference).
 
 ## Design decisions that are settled
 

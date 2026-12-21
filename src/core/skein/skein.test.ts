@@ -1,7 +1,7 @@
 // The Skein MCP: its HTTP transport, and its tools against a fake Skein.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Group, Machine, Queued, ThreadMeta } from '../../shared/types';
-import { fromText, parseFrom, splitFrom } from '../../shared/skein';
+import { askLine, fromText, parseFrom, splitFrom } from '../../shared/skein';
 import { deliver, splitQueued, type QueueChat } from '../../shared/deliver';
 import { SkeinMcp } from './mcp';
 import { installSkill } from './skill';
@@ -182,6 +182,14 @@ describe('Skein MCP tools', () => {
     expect(f.host.instructions('b')).toMatch(/\[a\]\(skein:\/\/thread\/a\).*started you/);
     expect(f.host.instructions('a')).toMatch(/You started: \[b\]/);
     expect(f.host.instructions('a')).toMatch(/group is "Skein"/);
+    expect(f.host.instructions('b')).toMatch(/link what you made: PRs by their URL, files as \[name\]\(skein:\/\/file\/local\/<absolute path>\)/);
+    expect(f.host.instructions('a')).toMatch(/you alone keep its data file/);
+  });
+
+  it('puts a pending approval in one line for pages', () => {
+    expect(askLine({ requestId: 'r', kind: 'command', title: 'Run this command?', body: '\n  ssh -R 0:127.0.0.1:4977 linux\nmore', options: [] })).toBe('Run this command: ssh -R 0:127.0.0.1:4977 linux');
+    expect(askLine({ requestId: 'r', kind: 'question', title: 'Questions', body: '', options: [], questions: [{ id: 'q', text: 'Which format?', options: [] }] })).toBe('Questions: Which format?');
+    expect(askLine({ requestId: 'r', kind: 'other', title: 'Allow?', body: 'x'.repeat(300), options: [] })).toHaveLength(140);
   });
 
   it('reads a thread compactly', () => {

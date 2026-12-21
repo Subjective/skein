@@ -1,7 +1,7 @@
 // A stand-in for the main process, for looking at and testing the UI in a plain browser (`pnpm dev:web`).
 // Data is a small sample; terminals echo what you type.
 import type { SkeinBridge, SkeinEvent } from '@shared/api';
-import type { Group, Harness, Machine, Settings, ThreadMeta } from '@shared/types';
+import type { Group, Harness, Machine, PrInfo, Settings, ThreadMeta } from '@shared/types';
 import { moveBlocked, sidesOf } from '@shared/move';
 import { fakeEdit, fakeFs, fakeGit, ROOT } from './fakeRepo';
 import { extraThreads, fakeChat } from './fakeChat';
@@ -55,7 +55,7 @@ if (groupScene) {
     ] }),
     G('g1', 'codex', 'local', '~/projects/skein', 'Thread store and groups', 12, 190, { status: 'unread', group: 'skein', spawnedBy: 'g0', branch: 'store/groups' }),
     G('g2', 'claude', 'local', '~/projects/skein', 'Groups view in the sidebar', 0, 180, { status: 'running', group: 'skein', spawnedBy: 'g0' }),
-    G('g3', 'claude', 'linux', '~/src/skein-mcp', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0' }),
+    G('g3', 'claude', 'linux', '~/src/skein-mcp', 'Skein MCP server', 3, 170, { status: 'wait', group: 'skein', spawnedBy: 'g0', ask: 'Run this command: ssh -R 0:127.0.0.1:4977 linux' }),
     G('g4', 'codex', 'linux', '~/src/skein-mcp', 'Eval the MCP tool picks', 0, 120, { status: 'running', group: 'skein', spawnedBy: 'g3' }),
     G('g5', 'agy', 'local', '~/projects/skein', 'Thread chips in replies', 9, 160, { status: 'error', group: 'skein', spawnedBy: 'g0' }),
     G('g6', 'claude', 'local', '~/projects/skein', 'Group menus', 1, 150, { status: 'unread', group: 'skein', spawnedBy: 'g0' }),
@@ -66,6 +66,13 @@ if (groupScene) {
   );
   for (const [id, g, by] of [['t6', 'ticker', undefined], ['t5', 'ticker', 't6'], ['t8', 'ticker', 't6'], ['t7', 'etl', undefined]] as const) Object.assign(threads.find(t => t.id === id)!, { group: g, spawnedBy: by });
 }
+// the group scene's pull requests (core/prs finds them in a thread's output and pushes); #226 is shared by two threads
+const ago = (m: number) => Date.now() - m * 60_000;
+const fakePrs: PrInfo[] = !groupScene ? [] : [
+  { url: 'https://github.com/Subjective/skein/pull/226', repo: 'Subjective/skein', n: 226, title: 'groups: thread store, sidebar view and skein MCP', state: 'open', checks: { pass: 2, fail: 0, pending: 1 }, updated: ago(4), threads: ['g1', 'g2'] },
+  { url: 'https://github.com/Subjective/skein/pull/224', repo: 'Subjective/skein', n: 224, title: 'mcp: start, message and read threads', state: 'draft', checks: { pass: 0, fail: 1, pending: 0 }, updated: ago(30), threads: ['g3'] },
+  { url: 'https://github.com/Subjective/skein/pull/221', repo: 'Subjective/skein', n: 221, title: 'tokens: group colours', state: 'merged', checks: { pass: 3, fail: 0, pending: 0 }, updated: ago(180), threads: ['g7'] },
+];
 let groups: Group[] = !groupScene ? [] : [
   { id: 'skein', name: 'Skein: thread groups', color: 'violet', createdAt: now - 200 * min },
   { id: 'ticker', name: 'Trade ticker latency', color: 'green', createdAt: now - 300 * min },
@@ -211,6 +218,7 @@ export const fakeApi: SkeinBridge = {
       for (const x of [t, ...sides]) { Object.assign(x, { machine, dir, status: 'idle', updatedAt: Date.now() }); emit({ type: 'thread', thread: { ...x } }); }
       return { ...t };
     },
+    prs: async ids => fakePrs.map(p => ({ ...p, threads: p.threads.filter(t => ids.includes(t)) })).filter(p => p.threads.length),
   },
   // Claude Code's one writer (core/handoff): chat's first send closes the thread's parked terminal, which resumes later
   chat: {

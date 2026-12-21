@@ -29,7 +29,7 @@ export function trimUrl(u: string): string {
 }
 
 /** A link to a file (a path, a file: URL) rather than to the web: it leads with the file's icon (Codex). */
-const toFile = (href: string) => /^file:/i.test(href) || !/^([a-z][a-z0-9+.-]+:|\/\/|#)/i.test(href.trim());
+const toFile = (href: string) => /^(file:|skein:\/\/file\/)/i.test(href) || !/^([a-z][a-z0-9+.-]+:|\/\/|#)/i.test(href.trim());
 const clink = (k: number, href: string, label: ReactNode) =>
   // no href: Electron must not navigate. The transcript follows it (ChatView: a click, enter or g x on it)
   <a key={k} className={cx('clink', toFile(href) && 'f')} data-href={href} title={href}>

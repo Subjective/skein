@@ -16,6 +16,7 @@ import { Groups } from '../core/groups';
 import { SkeinMcp } from '../core/skein/mcp';
 import { skeinTools } from '../core/skein/tools';
 import { deliver, splitQueued } from '../shared/deliver';
+import { askLine } from '../shared/skein';
 import { log } from '../core/log';
 import * as files from '../core/files';
 import { installSkill } from '../core/skein/skill';
@@ -32,6 +33,7 @@ import { claudeContextUsed } from '../core/harness/claude/history';
 import type { Store } from '../core/store';
 import { carriedEvents, carriedPrompts, ownEvents } from '../core/side';
 import { Threads } from '../core/threads';
+import { Prs } from '../core/prs';
 
 export const DEFAULT_VIMRC = `" Skein vimrc
 " Applies to composers, readers (terminal scrollback included) and app NORMAL.
@@ -80,6 +82,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const settings = new SettingsNotices((thread, e, replace) => chatEvent(thread, e, replace), randomUUID);
   const chatEvent = (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => {
     settings.seen(thread, event.id);
+    // what the thread waits on you for, in a line, for pages (the bridge's thread.ask); it goes when the wait ends
+    if (event.t === 'approval') threads.update(thread, { ask: askLine(event.request) });
     emit({ type: 'chat', thread, event, replace });
   };
   const host = {
@@ -87,7 +91,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     thread: (id: string) => threads.get(id),
     update: (id: string, patch: Partial<import('../shared/types').ThreadMeta>) => {
       if (patch.status) ownUntil.set(id, patch.status === 'running' || patch.status === 'wait' ? Infinity : Date.now() + 5000);
-      threads.update(id, patch);
+      threads.update(id, patch.status && patch.status !== 'wait' && threads.get(id).ask ? { ...patch, ask: undefined } : patch);
     },
     event: (thread: string, event: import('../shared/types').ThreadEvent, replace?: boolean) => chatEvent(thread, event, replace),
     // what the driver's process writes as it exits is its own; a turn that starts meanwhile keeps the thread
@@ -205,6 +209,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     const t = threads.get(id);
     return (await follows.history(id).catch(() => null)) ?? harnesses.history(t, M(t.machine));
   };
+  // a thread's pull requests, for pages (core/prs)
+  const prs = new Prs({ thread: id => threads.list().find(t => t.id === id), machine: id => M(id), history: historyOf, update: (id, p) => { threads.update(id, p); } });
   // Claude Code: one writer per session between the chat driver and Skein's terminal (core/handoff)
   const handoff = new Handoff({
     hasTerm: id => ptys.hasThread(id),
@@ -358,6 +364,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         const t = threads.get(id);
         return harnesses.subHistory ? harnesses.subHistory(t, M(t.machine), sub) : { events: [] };
       },
+      prs: async ids => prs.of(ids),
       move: async (id, machine, dir) => {
         const t = threads.get(id), to = M(machine);
         const abs = await files.resolve(to, dir).catch(() => dir);
