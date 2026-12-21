@@ -5,6 +5,10 @@
 export const THREAD_URL = 'skein://thread/';
 export const threadUrl = (id: string) => THREAD_URL + id;
 /** A skein://thread link's thread id, or null. */
+/** skein://file/<machine>/<path>: a file on a machine (its id or name), for a page or a reply to open in a File tab. */
+export const FILE_URL = /^skein:\/\/file\/([^/?#]+)\/(.+)/;
+/** A link's path made whole: ~/... and C:/... stay, anything else is from the root. */
+export const absPath = (p: string) => (p.startsWith('~') || p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) ? p : '/' + p);
 export const threadOfUrl = (href: string) => (href.startsWith(THREAD_URL) ? href.slice(THREAD_URL.length).replace(/[/?#].*$/, '') || null : null);
 
 /** The text a thread receives from message_thread: who sent it (another thread, not the user), then the message. */
@@ -42,4 +46,11 @@ export function subtree(all: { id: string; spawnedBy?: string }[], id: string): 
   const out = [id];
   for (let i = 0; i < out.length; i++) for (const t of all) if (t.spawnedBy === out[i] && !out.includes(t.id)) out.push(t.id);
   return out;
+}
+
+/** A pending approval in one line: its title and the first line of what it asks (a question's first question). */
+export function askLine(r: import('./types').ApprovalRequest): string {
+  const first = (r.kind === 'question' ? r.questions?.[0]?.text : r.body)?.split('\n').find(l => l.trim())?.trim() ?? '';
+  const line = first ? `${r.title.replace(/[?:]\s*$/, '')}: ${first}` : r.title;
+  return line.length > 140 ? line.slice(0, 139) + '…' : line;
 }

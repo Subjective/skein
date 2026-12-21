@@ -2,7 +2,7 @@
 // nested under the thread that started them, Ungrouped), a group's menu, adding a thread to a group,
 // start_thread / message_thread as tool steps with the started threads' pills, a message from another thread, and
 // get_layout / set_layout.
-import { assert, keys, settle, test, URL } from './harness.mjs';
+import { assert, keys, mod, settle, test, URL } from './harness.mjs';
 
 const S = (p, f, a) => p.evaluate(f, a);
 const groupsView = async p => { await p.goto(URL + '?groups'); await p.waitForSelector('#side .row'); await settle(p, 300); await p.locator('#side [aria-label="Organize"]').click(); await p.locator('.menu .mi', { hasText: 'By group' }).click(); await p.keyboard.press('Escape'); await settle(p, 200); };
@@ -166,12 +166,54 @@ test('a batch of thread messages in the queue: one row with the senders, o opens
   assert.deepEqual(await txt(), ['Group menus are in: rename, colour and archive with Undo. Ready for a look.', 'Store migration is merged; archived threads kept their groups.', 'Then check the sidebar on Windows'], 'M splits it back, in its place');
 });
 
-test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists the group by state, follows renames, and a row opens its thread', async p => {
+test('annotate a page: v picks with j / k or f hints, Add to Chat quotes the element as a chip, and the element stays lit while the chip waits', async p => {
+  await groupsView(p);
+  await row(p, 'g0').click(); await settle(p, 400);
+  const html = '<!doctype html><html><head><title>Ann</title></head><body><h1 id="t">Release notes</h1><p class="lead">One paragraph of words.</p><button class="go">Ship it</button></body></html>';
+  await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/ann.html', h), html);
+  const got = await S(p, () => window.__skein.layout('get'));
+  await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree: { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'pg', active: 0, tabs: [{ page: '~/projects/skein/ann.html' }] } }, v: got.version });
+  let fr;
+  for (let i = 0; i < 50 && !fr; i++) { fr = p.frames().find(f => f.url().includes('/ann.html')); if (!fr) await p.waitForTimeout(100); }
+  await fr.waitForSelector('button.go');
+  await p.locator('.tab', { hasText: 'Ann' }).click(); await settle(p, 200);
+  const mode = () => p.locator('.sb-mode, [data-mode]').first().innerText().catch(() => '');
+  await keys(p, 'v'); await settle(p, 200);
+  const cur = () => fr.evaluate(() => { const b = document.querySelector('skein-annotate')?.shadowRoot?.querySelector('.cur'); const t = document.querySelector('skein-annotate')?.shadowRoot?.querySelector('.tag'); return b ? t.textContent + (b.classList.contains('on') ? ' picked' : '') : null; });
+  await fr.waitForFunction(() => document.querySelector('skein-annotate')?.shadowRoot?.querySelector('.cur'));
+  assert.equal(await cur(), 'h1', 'v outlines the first element in view');
+  await keys(p, 'j'); await keys(p, 'j'); await settle(p, 150);
+  assert.equal(await cur(), 'button.go', 'j steps through the page\'s elements');
+  await keys(p, 'k'); await settle(p, 150);
+  assert.equal(await cur(), 'p.lead');
+  // f: hints, a letter picks
+  await keys(p, 'f'); await settle(p, 150);
+  assert.deepEqual(await fr.evaluate(() => [...document.querySelector('skein-annotate').shadowRoot.querySelectorAll('.h')].map(h => h.textContent)), ['a', 's', 'd']);
+  await keys(p, 'd'); await settle(p, 250);
+  assert.equal(await cur(), 'button.go picked', 'a hint\'s letter picks it');
+  const bar = p.locator('.seltb');
+  await bar.waitFor();
+  assert.equal(await bar.locator('.cam').getAttribute('aria-pressed'), 'true', 'the camera is on by default');
+  await bar.getByText('Add to Chat').click(); await settle(p, 400);
+  const chip = await S(p, () => [...document.querySelectorAll('.pane .compw .cm-content')].map(e => e.textContent).join('|'));
+  assert.match(chip, /“Ship it \(button\.go/, 'the element is a chip in the thread\'s composer');
+  await fr.waitForFunction(() => document.querySelector('skein-annotate')?.shadowRoot?.querySelectorAll('.mk').length === 1, null, { timeout: 3000 });
+  assert.equal(await fr.evaluate(() => document.querySelector('skein-annotate').shadowRoot.querySelectorAll('.cur').length), 0, 'annotating ended');
+  // the chip gone (its ×), the element is no longer lit
+  const comp = p.locator('.pane.focus .compw .cm-content').last();
+  const cb = await comp.boundingBox();
+  await p.mouse.move(cb.x + 40, cb.y + cb.height / 2); await settle(p, 150);
+  await p.locator('.tokx').click(); await settle(p, 300);
+  assert.equal((await comp.textContent()).trim(), '');
+  await fr.waitForFunction(() => !document.querySelector('skein-annotate')?.shadowRoot?.querySelectorAll('.mk').length, null, { timeout: 3000 });
+});
+
+test('page bridge: the group dashboard from the skein-pages skill opens as a Page tab named by its title, lists its files, PRs and threads by state, follows renames, and a row opens its thread', async p => {
   const src = (await import('node:fs')).readFileSync('src/core/skein/skill.ts', 'utf8');
   const html = /export const DASHBOARD = String\.raw`([\s\S]*?)`;\n/.exec(src)[1].replace('__GROUP__', 'Skein: thread groups');
   await groupsView(p);
   await S(p, h => window.__skein.api.fs.write('local', '~/projects/skein/dash.html', h), html);
-  await S(p, () => window.__skein.api.fs.write('local', '~/projects/skein/dashboard-data.js', 'window.DASHBOARD = { threads: { g1: { summary: "Store with group, parent and archived", pr: { n: 226, state: "merged" } } } };'));
+  await S(p, () => window.__skein.api.fs.write('local', '~/projects/skein/dashboard-data.js', 'window.DASHBOARD = { files: [{ machine: "local", path: "~/projects/skein/notes/spec.md" }, { machine: "linux", path: "/home/me/report.md" }] };'));
   const got = await S(p, () => window.__skein.layout('get'));
   const tree = { split: 'row', ratio: 0.5, a: got.tree, b: { pane: 'new', active: 0, tabs: [{ page: '~/projects/skein/dash.html' }] } };
   await S(p, a => window.__skein.layout('set', a.tree, a.v), { tree, v: got.version });
@@ -185,8 +227,18 @@ test('page bridge: the group dashboard from the skein-pages skill opens as a Pag
   const heads = await fr.locator('.head').allInnerTexts();
   assert.ok(heads.some(h => /^Needs you · 1/.test(h)) && heads.some(h => /^Running/.test(h)), 'threads by state: ' + heads.join(' | '));
   await p.waitForFunction(() => [...document.querySelectorAll('.tab')].some(t => t.textContent.includes('Skein: thread groups')), null, { timeout: 3000 });
-  await fr.waitForFunction(() => document.body.textContent.includes('Store with group, parent and archived'), null, { timeout: 4000 });
-  assert.match(await fr.locator('.row', { hasText: 'Thread store and groups' }).innerText(), /#226/, 'its data file adds a summary and a PR');
+  // the files its data file lists, as links; the group's open PRs from Skein (not the merged one), each once
+  await fr.waitForFunction(() => document.querySelectorAll('.flink').length === 2 && document.querySelectorAll('.prrow').length, null, { timeout: 4000 });
+  assert.deepEqual(await fr.locator('.flink').allTextContents(), ['spec.md', 'report.mdlinux'], 'file links, a remote one with its machine');
+  assert.deepEqual(await fr.locator('.prrow .n').allInnerTexts(), ['#226', '#224'], 'open and draft PRs, newest first');
+  assert.ok(await fr.locator('.prrow.open .ck .ring').count() && await fr.locator('.prrow.draft .ck.bad').count(), 'checks: running, failed');
+  assert.equal(await fr.locator('.prrow skein-thread').count(), 0, 'no thread on a PR row');
+  // a thread's row: its title, its PRs as pills (one PR on two threads), and what it asks when it needs you
+  assert.deepEqual(await fr.locator('.row', { hasText: 'Thread store and groups' }).locator('.pr').allInnerTexts(), ['226']);
+  assert.deepEqual(await fr.locator('.row', { hasText: 'Groups view in the sidebar' }).locator('.pr').allInnerTexts(), ['226']);
+  assert.deepEqual(await fr.locator('.row', { hasText: 'Group colour tokens' }).locator('.pr.merged').allInnerTexts(), ['221'], 'a merged PR stays as its thread\'s pill');
+  assert.equal(await fr.locator('.row', { hasText: 'Skein MCP server' }).locator('.ask').innerText(), 'Run this command: ssh -R 0:127.0.0.1:4977 linux');
+  assert.equal(await fr.locator('.sum').count(), 0, 'no summaries');
   assert.equal(await fr.locator('#lead skein-thread').getAttribute('id'), 'g0', 'the lead thread\'s pill heads the page');
   const g1 = fr.locator('.row', { hasText: 'Thread store and groups' });
   assert.ok(await g1.count());
@@ -209,6 +261,11 @@ test('page bridge: the group dashboard from the skein-pages skill opens as a Pag
   assert.ok(await S(p, () => window.__skein.S.workspaces.some(w => JSON.stringify(w.tree).includes('"url":"https://example.com/"'))), 'a modifier click opens a Browser tab');
   await fire('th', 'click'); await settle(p, 400);
   assert.ok(await S(p, () => window.__skein.S.workspaces.some(w => JSON.stringify(w.tree).includes('"thread":"g2"'))), 'a skein://thread link opens the thread');
+  // a file link opens a File tab, on its machine
+  await fr.evaluate(() => document.querySelectorAll('.flink')[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true })));
+  await settle(p, 400);
+  const tab = await S(p, () => (/\{[^{}]*"path":"report\.md"[^{}]*\}/.exec(JSON.stringify(window.__skein.S.workspaces)) || [''])[0]);
+  assert.ok(/"kind":"file"/.test(tab) && /"machine":"linux"/.test(tab) && /"dir":"\/home\/me"/.test(tab), 'a skein://file link opens a File tab on its machine: ' + tab);
 });
 
 test('groups: the Groups heading\'s + makes a group named in place; J / K and a drag reorder groups', async p => {

@@ -1,9 +1,12 @@
-// The `skein` bridge for HTML pages Skein shows (an .html file's Preview, core/pages.ts): a page can list threads and
-// groups, hear when they change, open a thread, and draw a thread's live pill with <skein-thread id="...">. It is
-// read-only apart from open. The page stays in its sandbox (no preload, no Node): every page Skein serves gets
+// The `skein` bridge for HTML pages Skein shows (an .html file's Preview, core/pages.ts): a page can list threads,
+// groups and a group's pull requests, hear when they change, open a thread or a file, and draw a thread's live pill
+// with <skein-thread id="...">. It is read-only apart from opening. The page stays in its sandbox (no preload, no Node): every page Skein serves gets
 // BRIDGE_JS as its first script, the host (renderer views/tools/pagebridge.ts) pushes the state into the page, and the
 // page's few requests (hello, open) come back as console lines with a marker (a <webview>) or as postMessage (the
 // iframe stand-in of dev:web and the UI tests).
+
+import { ANNOTATE_JS, type AnnEvent } from './pageAnnotate';
+import type { PrInfo } from './types';
 
 /** Where the bridge's script is served, under the page's own site. */
 export const BRIDGE_PATH = '.skein/bridge.js';
@@ -16,6 +19,8 @@ export interface BridgeThread {
   /** The machine's name ("This Mac", or the SSH host's), and its id. */
   machine: string; machineId: string; cwd: string;
   group?: string; parent?: string; branch?: string; updated: number; archived?: boolean;
+  /** What it waits on you for, in a line (its pending approval), while it needs you. */
+  ask?: string;
 }
 export interface BridgeGroup { id: string; name: string; color: string; colorValue: string; workspace?: { machine: string; dir: string } }
 export interface BridgeState {
@@ -24,11 +29,20 @@ export interface BridgeState {
   /** Skein's theme: `vars` are its colours and fonts by name (bg, fg, fg-2, line, blue, ...), set on the page as
    *  --skein-<name>; `icons` are the harness marks and state glyphs as SVG. */
   theme: { dark: boolean; vars: Record<string, string>; icons: Record<string, string> };
+  /** The pull requests of the groups a page asked for (skein.prs), by group id; refreshed about once a minute. */
+  prs?: Record<string, PrInfo[]>;
 }
 export type BridgeRequest = { hello: true; title?: string } | { open: string } | { title: string }
   /** A web link clicked in the page: `tab` (a modifier or middle click) opens a Browser tab beside, else the default
    *  browser. `menu` is a right-click on it, at x / y in the page. */
-  | { link: string; tab?: boolean } | { menu: string; x: number; y: number };
+  | { link: string; tab?: boolean } | { menu: string; x: number; y: number }
+  /** Annotating (shared/pageAnnotate): what was picked. */
+  | { ann: AnnEvent }
+  /** skein.prs: keep this group's pull requests in the state while the page is open. */
+  | { prs: string }
+  /** A skein://file/<machine>/<path> link: open the file in a File tab. */
+  | { file: { machine: string; path: string } };
+
 
 /** A <script> for the page at `rel` (relative, so it works at any depth and under any base). */
 export function bridgeTag(rel: string): string {
@@ -78,10 +92,21 @@ export const BRIDGE_JS = String.raw`(() => {
     async thread(id) { await ready(); const t = state.threads.find(x => x.id === id); return t ? copy(t) : null; },
     async groups() { await ready(); return copy(state.groups); },
     async theme() { await ready(); return copy(state.theme); },
+    /** A group's pull requests (an id or a name), newest first: the PRs its threads made or pushed to, each with its
+     *  threads. Skein looks them up with gh and keeps them fresh (about once a minute) while the page is open. */
+    async prs(o = {}) {
+      await ready();
+      const g = o.group != null && groupOf(o.group);
+      if (!g) return [];
+      if (!(state.prs && state.prs[g.id])) { send({ prs: g.id }); await new Promise(r => { const f = () => { if (state.prs && state.prs[g.id]) { subs.delete(f); r(); } }; subs.add(f); }); }
+      return copy(state.prs[g.id]);
+    },
     /** fn() runs whenever a thread, a group or the theme changes; the returned function stops it. */
     onChange(fn) { subs.add(fn); return () => subs.delete(fn); },
     /** Open the thread in Skein. */
     open(id) { send({ open: String(id) }); },
+    /** Open a file in a File tab: machine is its id or name ('local' for this computer), path absolute or ~/.... */
+    openFile(machine, path) { send({ file: { machine: String(machine), path: String(path) } }); },
   };
   Object.defineProperty(window, 'skein', { value: Object.freeze(skein) });
 
@@ -132,13 +157,14 @@ export const BRIDGE_JS = String.raw`(() => {
   // beside, right-click to the link menu; a skein://thread link opens the thread. Other links (another page beside
   // this one, a #hash) stay in the page.
   const linkOf = e => { for (const n of e.composedPath()) if (n.tagName === 'A' && n.href) return n.href; return null; };
-  const THREAD = /^skein:\/\/thread\/([^/?#]+)/;
+  const THREAD = /^skein:\/\/thread\/([^/?#]+)/, FILE = /^skein:\/\/file\/([^/?#]+)\/([^?#]+)/;
   const onLink = (e, how) => {
     const u = linkOf(e); if (!u) return;
-    const th = THREAD.exec(u), web = /^https?:/i.test(u);
-    if (!th && !web) return;
+    const th = THREAD.exec(u), fl = FILE.exec(u), web = /^https?:/i.test(u);
+    if (!th && !fl && !web) return;
     e.preventDefault(); e.stopPropagation();
     if (th) { if (how !== 'menu') send({ open: decodeURIComponent(th[1]) }); return; }
+    if (fl) { if (how !== 'menu') send({ file: { machine: decodeURIComponent(fl[1]), path: decodeURIComponent(fl[2]) } }); return; }
     if (how === 'menu') send({ menu: u, x: e.clientX, y: e.clientY });
     else send({ link: u, tab: how === 'tab' || e.metaKey || e.ctrlKey || e.shiftKey });
   };
@@ -150,4 +176,4 @@ export const BRIDGE_JS = String.raw`(() => {
   let told = document.title;
   new MutationObserver(() => { if (document.title !== told) { told = document.title; send({ title: told }); } }).observe(document, { subtree: true, childList: true, characterData: true });
 })();
-`;
+` + ANNOTATE_JS;

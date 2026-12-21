@@ -1,9 +1,12 @@
 // The host end of the skein bridge (shared/pageBridge): an HTML preview's page asks with hello, and gets the threads,
-// groups and theme now and again whenever they change; open(id) opens that thread. What a page sees is only what the
+// groups and theme now and again whenever they change; open(id) opens that thread, a file link opens a File tab. A
+// group's pull requests come once the page asks (skein.prs), and again about once a minute while it is open. What a page sees is only what the
 // sidebar shows (titles, states, where threads run), and nothing it sends can change a thread.
 import { openLink, openLinkMenu, webUrl } from './linkmenu';
 import type { BridgeRequest, BridgeState, BridgeThreadState } from '../../../../shared/pageBridge';
-import type { ThreadMeta } from '../../../../shared/types';
+import { absPath } from '../../../../shared/skein';
+import type { PrInfo, ThreadMeta } from '../../../../shared/types';
+import { api } from '../../api';
 import * as A from '../../state/actions';
 import { S, subscribe } from '../../state/store';
 import { FILL, STROKE } from '../../ui/icons';
@@ -32,7 +35,7 @@ export function bridgeState(): BridgeState {
     threads: S.threads.filter(t => !t.side).sort((a, b) => b.updatedAt - a.updatedAt).map(t => ({
       id: t.id, title: t.title, state: STATE[t.status] ?? 'idle', harness: t.harness, machine: name(t.machine), machineId: t.machine, cwd: t.dir,
       ...(t.group ? { group: t.group } : {}), ...(t.spawnedBy ? { parent: t.spawnedBy } : {}), ...(t.branch ? { branch: t.branch } : {}),
-      updated: t.updatedAt, ...(t.archived ? { archived: true } : {}),
+      updated: t.updatedAt, ...(t.archived ? { archived: true } : {}), ...(t.status === 'wait' && t.ask ? { ask: t.ask } : {}),
     })),
     groups: S.groups.map(g => ({ id: g.id, name: g.name, color: g.color, colorValue: vars['grp-' + g.color] ?? '', ...(g.workspace ? { workspace: g.workspace } : {}) })),
     theme: { dark: document.documentElement.dataset.theme !== 'light', vars, icons },
@@ -42,11 +45,23 @@ export function bridgeState(): BridgeState {
 /** Serve one page's bridge: answer its hello, follow the app's state while it is open, open the threads it asks
  *  for. The returned function stops it. */
 export function serveBridge(fr: () => Frame | undefined, onTitle?: (t: string) => void): { request(r: BridgeRequest): void; dispose(): void } {
-  let last = '', live = false;
+  let last = '', live = false, gone = false;
+  // the groups whose PRs the page asked for, and what gh said last
+  const prs = new Map<string, PrInfo[] | undefined>();
+  let prTimer: ReturnType<typeof setInterval> | null = null;
+  const fetchPrs = async (g: string) => {
+    const ids = S.threads.filter(t => t.group === g && !t.side).map(t => t.id);
+    const l = ids.length ? await api.threads.prs(ids).catch(() => prs.get(g) ?? []) : [];
+    if (gone || !prs.has(g)) return;
+    prs.set(g, l); push();
+  };
   const push = (force = false) => {
     const f = fr();
     if (!f || !live) return;
-    const st = bridgeState(), j = JSON.stringify(st);
+    const st: BridgeState = bridgeState();
+    const known = [...prs].filter((e): e is [string, PrInfo[]] => !!e[1]);
+    if (known.length) st.prs = Object.fromEntries(known);
+    const j = JSON.stringify(st);
     if (!force && j === last) return;
     last = j;
     f.push(st);
@@ -62,12 +77,22 @@ export function serveBridge(fr: () => Frame | undefined, onTitle?: (t: string) =
       if ('title' in r && typeof r.title === 'string') onTitle?.(r.title.slice(0, 200));
       if ('hello' in r) { live = true; push(true); }
       else if ('open' in r && typeof r.open === 'string' && S.threads.some(t => t.id === r.open)) A.openThread(r.open);
+      else if ('prs' in r && typeof r.prs === 'string' && S.groups.some(g => g.id === r.prs)) {
+        if (prs.has(r.prs)) return;
+        prs.set(r.prs, undefined); void fetchPrs(r.prs);
+        prTimer ??= setInterval(() => { for (const g of prs.keys()) void fetchPrs(g); }, 60_000);
+      } else if ('file' in r && r.file && typeof r.file.path === 'string' && typeof r.file.machine === 'string') {
+        const want = r.file.machine, m = S.machines.find(x => x.id === want) ?? S.machines.find(x => x.name.toLowerCase() === want.toLowerCase());
+        if (!m) return;
+        const p = absPath(r.file.path), cut = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+        A.openFile(m.id, p.slice(0, cut) || '/', p.slice(cut + 1));
+      }
       else if ('link' in r && webUrl(r.link)) openLink(r.link, r.tab ? 'tab' : 'os');
       else if ('menu' in r && webUrl(r.menu)) {
         const box = fr()?.el.getBoundingClientRect(), x = (box?.left ?? 0) + (Number(r.x) || 0), y = (box?.top ?? 0) + (Number(r.y) || 0);
         openLinkMenu(r.menu, new DOMRect(x, y, 0, 0));
       }
     },
-    dispose: () => { off(); mo.disconnect(); if (timer) clearTimeout(timer); },
+    dispose: () => { gone = true; off(); mo.disconnect(); if (timer) clearTimeout(timer); if (prTimer) clearInterval(prTimer); },
   };
 }

@@ -648,10 +648,13 @@ function Chat({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) 
     const to = link.matches('.clink') ? chatLink(link.dataset.href || '', th.dir) : chatLink(link.dataset.p || link.textContent || '', th.dir);
     if (to.kind === 'none') { toast(`Skein does not open ${(link.dataset.href || '').replace(/:.*/, ':')} links`); return; }
     if (to.kind === 'external') { if (split && webUrl(to.url)) openInTab(to.url, t); else void api.app.openExternal(to.url); return; }
-    const local = !machine(th.machine)?.ssh, full = to.dir.replace(/[\\/]+$/, '') + '/' + to.path;
-    if (local && !split && OS_OPENS.test(to.path)) { void api.app.openPath(full).catch(() => toast(`No file at ${to.path}`)); return; }
+    // a skein://file link names its machine (by id or name)
+    const m = to.machine ? machine(to.machine) ?? S.machines.find(x => x.name.toLowerCase() === to.machine!.toLowerCase()) : machine(th.machine);
+    if (!m) { toast(`No machine ${to.machine}`); return; }
+    const full = to.dir.replace(/[\\/]+$/, '') + '/' + to.path;
+    if (!m.ssh && !split && OS_OPENS.test(to.path)) { void api.app.openPath(full).catch(() => toast(`No file at ${to.path}`)); return; }
     reader.clear();
-    openFileAt({ machine: th.machine, dir: to.dir }, to.path, { line: to.line, col: to.col, split });
+    openFileAt({ machine: m.id, dir: to.dir }, to.path, { line: to.line, col: to.col, split });
   };
   // a right-click (or shift-f10 / the menu key in the reader) on a web link: New tab or Default browser
   // a right-click on a web link: its menu; elsewhere on one of your messages: Edit and resend, Copy (Josh, 2026-12-03)

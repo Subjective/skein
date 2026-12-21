@@ -221,3 +221,24 @@ test('browser: a failed forward shows an error row with Retry', async p => {
   await settle(p, 400);
   assert.equal(await B(p).locator('.err-row').count(), 1);
 });
+
+test('browser: v annotates any page: the outline follows j, enter picks with the Add to Chat bar, VISUAL meanwhile, esc backs out', async p => {
+  await openBrowser(p);
+  await visit(p, 'localhost:5199/preview/one.html');
+  await keys(p, 'v'); await settle(p, 200);
+  assert.equal(await mode(p), 'VISUAL');
+  const fr = p.frames().find(f => f.url().includes('/preview/one.html'));
+  const cur = () => fr.evaluate(() => { const r = document.querySelector('skein-annotate')?.shadowRoot; const b = r?.querySelector('.cur'); return b ? r.querySelector('.tag').textContent + (b.classList.contains('on') ? ' picked' : '') : null; });
+  assert.equal(await cur(), 'h1');
+  await keys(p, 'j'); await settle(p, 150);
+  assert.equal(await cur(), 'input');
+  await keys(p, 'Enter'); await settle(p, 250);
+  assert.equal(await cur(), 'input picked');
+  await p.locator('.seltb').waitFor();
+  await keys(p, 'Escape'); await settle(p, 150);
+  assert.equal(await p.locator('.seltb').count(), 0, 'esc drops the pick');
+  assert.equal(await cur(), 'input');
+  await keys(p, 'Escape'); await settle(p, 200);
+  assert.equal(await cur(), null, 'and then annotating');
+  assert.equal(await mode(p), 'NORMAL');
+});
