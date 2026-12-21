@@ -72,6 +72,39 @@ await test('a draft follows the thread in both panes while editing a message kee
   assert.equal(await fields.first().inputValue(), 'First draft continued');
 });
 
+await test('a restored chat follows its history before its first visit and keeps its editor after that', async p => {
+  await p.evaluate(async () => {
+    const { api, S, layout } = window.__skein;
+    const { version } = await layout('get');
+    const history = api.threads.history, follow = api.chat.follow;
+    const thread = S.threads.find(t => t.title === 'Tidy PowerShell profile').id;
+    window.loaded = 0; window.follows = [];
+    api.threads.history = id => { if (id === thread) window.loaded++; return history(id); };
+    api.chat.follow = (id, on) => { if (id === thread) window.follows.push(on); return follow(id, on); };
+    await layout('set', { active: 0, tabs: [{ kind: 'new' }, { kind: 'thread', view: 'chat', thread }] }, version);
+  });
+  await p.waitForFunction(() => window.loaded && window.follows.length);
+  assert.equal(await p.locator('.pane .chat .cm-editor').count(), 0);
+  const tabs = p.locator('.pane [role=tab]');
+  await tabs.nth(1).click();
+  await p.locator('.keep.on .m-asst').first().waitFor();
+  await composer(p).click();
+  await p.keyboard.type('Resumed draft');
+  const field = await composer(p).elementHandle();
+  await keys(p, 'Escape');
+  assert.equal(await mode(p), 'NORMAL');
+  await keys(p, 'i');
+  assert.equal(await mode(p), 'INSERT');
+  await tabs.first().click();
+  await tabs.nth(1).click();
+  assert.equal(await composer(p).inputValue(), 'Resumed draft');
+  assert.ok(await composer(p).evaluate((el, old) => el === old && el === document.activeElement, field));
+  assert.deepEqual(await p.evaluate(() => [window.loaded, window.follows]), [1, [true]]);
+  await tabs.nth(1).click({ button: 'middle' });
+  await p.waitForFunction(() => window.follows.length === 2);
+  assert.deepEqual(await p.evaluate(() => window.follows), [true, false]);
+});
+
 await test('switching chats preserves a long transcript and draft without letting a hidden editor take focus', async p => {
   const first = 'Walk through the backlog', second = 'Add timestamps to chat rows';
   await openChat(p, first); await allTicks(p);

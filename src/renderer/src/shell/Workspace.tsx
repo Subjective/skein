@@ -1,6 +1,5 @@
 // Panes, splits, tab bars and popups for the workspace on screen.
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import * as A from '../state/actions';
 import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
 import { S, Shown, thread, update, useApp, ws } from '../state/store';
@@ -153,7 +152,7 @@ const ChatSlot = memo(function ChatSlot({ t, on }: { t: Tab; on: boolean }) {
   return <div className={cx('keep', on ? 'on' : 'paused')} ref={slot} />;
 });
 const PaneChat = memo(function PaneChat({ t, on, pane, focused }: { t: Tab; on: boolean; pane: string; focused: boolean }) {
-  return createPortal(<Shown.Provider value={on}><ChatView t={t} focused={focused} pane={pane} /></Shown.Provider>, chatHost(t));
+  return <Shown.Provider value={on}><ChatView t={t} focused={focused} pane={pane} host={chatHost(t)} /></Shown.Provider>;
 }, (a, b) => !a.on && !b.on && a.t === b.t);
 
 /** A webview needs visibility:hidden to stop drawing. */

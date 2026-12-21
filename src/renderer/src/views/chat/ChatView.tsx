@@ -3,7 +3,7 @@
 // with the reader; y / n answer the oldest request from NORMAL anywhere in the tab (G7). Claude Code driven from its
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import type { Density, QuestionAnswer, ThreadEvent, ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
@@ -50,11 +50,15 @@ if (typeof document !== 'undefined') document.addEventListener('mousedown', e =>
 type Sub = Extract<ThreadEvent, { t: 'sub' }>;
 setSubNames(t => { const e = t.thread ? log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub) : undefined; return e?.t === 'sub' ? { name: subName(e.name), task: e.task } : { name: 'Subagent' }; });
 
-export function ChatView({ t, focused, pane }: { t: Tab; focused: boolean; pane?: string }) {
+interface ChatProps { t: Tab; focused: boolean; pane?: string; host?: HTMLElement }
+export function ChatView(p: ChatProps) {
   useApp(); useChat(); startChat();
-  const th = thread(t.thread);
-  if (!th) return <div className="empty">This thread is gone.</div>;
-  return <Chat key={th.id + (t.sub || '')} t={t} th={th} focused={focused} pane={pane} />;
+  const th = thread(p.t.thread);
+  if (!th) {
+    const empty = <div className="empty">This thread is gone.</div>;
+    return p.host ? createPortal(empty, p.host) : empty;
+  }
+  return <Chat key={th.id + (p.t.sub || '')} {...p} th={th} />;
 }
 
 /** How many of the last turns a long thread draws first. */
@@ -74,11 +78,33 @@ function useRecentFirst(events: ThreadEvent[]): ThreadEvent[] {
   return useMemo(() => (cut ? events.slice(cut) : events), [events, cut]);
 }
 
-function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boolean; pane?: string }) {
+function Chat({ t, th, focused, pane, host }: ChatProps & { th: ThreadMeta }) {
   const shown = useContext(Shown);
   useEffect(() => { if (focused && !t.sub) A.markRead(th.id); else if (!focused) A.releaseUnread(th.id); }, [focused, th.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const lg = log(th.id);
   const sub = t.kind === 'sub' ? lg.events.find((e): e is Sub => e.t === 'sub' && e.id === t.sub) : undefined;
+  const running = t.kind === 'sub' ? sub?.status === 'running' : th.status === 'running';
+  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
+  // running render, which would hand that render the previous turn's start (or the time the chat opened)
+  const [since, setSince] = useState(Date.now);
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
+  // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
+  useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
+
+  // Restoring a workspace still loads history and follows live events for every open chat. Wait
+  // for its first visit to mount the transcript, editor and portal listeners. Keep them after that.
+  const visited = useRef(shown);
+  useLayoutEffect(() => { if (shown) visited.current = true; }, [shown]);
+  if (!visited.current && !shown) return null;
+  const content = <ChatBody t={t} th={th} focused={focused} pane={pane} lg={lg} sub={sub} running={running} since={since} />;
+  return host ? createPortal(content, host) : content;
+}
+
+function ChatBody({ t, th, focused, pane, lg, sub, running, since }: ChatProps & {
+  th: ThreadMeta; lg: ReturnType<typeof log>; sub?: Sub; running: boolean; since: number;
+}) {
+  const shown = useContext(Shown);
   const subTurns = useSubTurns(th, sub);
   const events = t.kind === 'sub' ? subTurns.events : lg.events;
   const drawn = useRecentFirst(events);
@@ -90,7 +116,6 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
   const editor = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const read = useRef<HTMLDivElement>(null);
-  const running = t.kind === 'sub' ? sub?.status === 'running' : th.status === 'running';
   // read-only: Skein's own terminal drives it (G4), or the harness runs it in a terminal outside Skein (one writer per session)
   const outside = t.kind !== 'sub' && !!th.external && !(th.harness === 'claude' && th.drive === 'term');
   const mirror = t.kind !== 'sub' && ((th.harness === 'claude' && th.drive === 'term') || outside);
@@ -128,14 +153,7 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
   const bref = useRef<number | null>(null);   // the same for the background processes' tray (BgTray)
   const aref = useRef(false);   // the question tray has the keys (QuestionTray)
   const below = useRef<() => boolean>(() => false);   // j off the transcript's last line: the tray, the queue or a question, if any
-  // when the running turn started, for its Working line. Set in render, not an effect: an effect runs after the first
-  // running render, which would hand that render the previous turn's start (or the time the chat opened)
-  const [since, setSince] = useState(Date.now);
-  const [wasRunning, setWasRunning] = useState(running);
-  if (running !== wasRunning) { setWasRunning(running); if (running) setSince(Date.now()); }
-  // the transcript is followed live while the chat shows it, whoever writes it (another terminal, Skein's own)
-  useEffect(() => { api.chat.follow(th.id, true); return () => api.chat.follow(th.id, false); }, [th.id]);
-  useEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => registerChatTab(t.id, { thread: th.id, draft: key, composer, editor, reader: () => reader, enter: () => !!read.current && reader.enter(read.current, 'back') }), [t.id, th.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // rule 15: a popup over this pane notes where the keyboard was (the reader's cursor, or the composer's mode and
   // position) and puts it back when it closes
   useEffect(() => registerHooks(t.id, {
@@ -323,7 +341,7 @@ function Chat({ t, th, focused, pane }: { t: Tab; th: ThreadMeta; focused: boole
   };
   const stop = () => void api.chat.interrupt(th.id);
   // Codex: the last turn was stopped, so with nothing typed send continues it (Codex's ▶; Claude Code has no such call)
-  const canContinue = th.harness === 'codex' && t.kind !== 'sub' && !running && events.filter(e => e.t !== 'worked').at(-1)?.t === 'interrupted';
+  const canContinue = th.harness === 'codex' && t.kind !== 'sub' && !running && events.findLast(e => e.t !== 'worked')?.t === 'interrupted';
 
   // ---- the queue: messages waiting for the running turn (QueueTray) ----
   const queue = t.kind === 'sub' ? [] : th.queue ?? [];
