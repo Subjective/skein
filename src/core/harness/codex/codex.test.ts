@@ -377,6 +377,20 @@ describe('Codex driver', () => {
     expect(h.thread('s').status).toBe('error');
   });
 
+  it('cancels an app-server still starting on quit, even when launch resolves late', async () => {
+    const h = fakeHost([]);
+    let stopped = false, cancelled = false;
+    const servers = new CodexServers(async (_m, signal) => {
+      signal?.addEventListener('abort', () => { cancelled = true; });
+      return { rpc: new Rpc(() => {}, () => { stopped = true; }) };
+    });
+    const pending = servers.get(h.host.machine('local'));
+    servers.dispose();
+    expect(cancelled).toBe(true);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(stopped).toBe(true);
+  });
+
   it('shows a crash and starts a new server on the next send', async () => {
     const { srv, h, d } = setup({ sessionId: 'cx-1' });
     await d.send({ text: 'go' });
