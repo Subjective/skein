@@ -35,7 +35,6 @@ import { openInTab, openLinkMenu, webUrl } from '../tools/linkmenu';
 import { openContextMenu, pointAt } from '../../ui/contextmenu';
 import { yank } from '../../input/register';
 import { openFile as openFileAt, openTool, splitClick } from '../tools/open';
-import './chat.css';
 
 /** With Vim keys off, what a tab with nothing focused still takes: enter types, up reads, the mirror bar's arrows. */
 const NOVIM_IDLE = new Set(['enter', 'up', 'left', 'right', 'space', 'esc']);

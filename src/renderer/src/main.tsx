@@ -1,6 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import './styles/skein.css';
 import './styles/app.css';
+// Keep the view overrides after the base styles, independent of how the modules are split.
+import './views/chat/chat.css';
+import './views/tools/tools.css';
 import { spriteHtml } from './ui/icons';
 import { App, boot } from './shell/App';
 import { owner, startKeyboard } from './shell/keyboard';
