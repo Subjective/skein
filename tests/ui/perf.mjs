@@ -21,12 +21,14 @@ try {
   await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   const measure = async (name, fn) => {
+    await longTasks.evaluate(read => read());
     const a = await metrics();
     await fn();
     const b = await metrics();
+    const stalls = await longTasks.evaluate(read => read());
     const delta = (key, scale = 1) => +((b[key] - a[key]) * scale).toFixed(1);
     console.log(name, { taskMs: delta('TaskDuration', 1000), scriptMs: delta('ScriptDuration', 1000),
-      layoutMs: delta('LayoutDuration', 1000), layouts: delta('LayoutCount'), styles: delta('RecalcStyleCount') });
+      layoutMs: delta('LayoutDuration', 1000), layouts: delta('LayoutCount'), styles: delta('RecalcStyleCount'), ...stalls });
   };
   const heap = async name => {
     await cdp.send('HeapProfiler.collectGarbage');
@@ -40,6 +42,16 @@ try {
   await frames();
   console.log('launcher ready (ms)', Math.round(await p.evaluate(() => performance.now())));
   await heap('launcher');
+  // The browser reports long tasks in wall time (50 ms or more). Zero means no task met that threshold.
+  const longTasks = await p.evaluateHandle(() => {
+    const entries = [];
+    const observer = new PerformanceObserver(list => entries.push(...list.getEntries()));
+    observer.observe({ type: 'longtask' });
+    return () => {
+      const tasks = entries.splice(0).concat(observer.takeRecords());
+      return { longTasks: tasks.length, longestLongTaskMs: Math.max(0, ...tasks.map(t => t.duration)) };
+    };
+  });
   await p.locator('#side').getByText('Walk through the backlog', { exact: true }).first().click();
   const chat = p.locator('.pane.focus .tb .seg button[aria-label^="Chat"]');
   if (await chat.getAttribute('aria-pressed') !== 'true') await chat.click();
@@ -186,6 +198,41 @@ try {
     console.log('after closing chat ' + i, { jsMiB: +(usedSize / 2 ** 20).toFixed(1), nodes, jsEventListeners });
   }
   await reader.close();
+
+  // Restore 25 separate conversations through the layout API. Use a copy of the same short
+  // sample history for each so the cost of the editors doesn't depend on changing transcripts.
+  const restored = await browser.newPage({ viewport });
+  restored.on('pageerror', e => errors.push(e.message));
+  await restored.goto(url.href);
+  await restored.locator('.newp .cm-content').first().waitFor();
+  const inspect = await restored.context().newCDPSession(restored);
+  const liveBytes = async () => {
+    await inspect.send('HeapProfiler.collectGarbage');
+    return (await inspect.send('Runtime.getHeapUsage')).usedSize;
+  };
+  const initial = await liveBytes();
+  await restored.evaluate(async () => {
+    const { S, api, layout } = window.__skein;
+    const source = S.threads.find(t => t.title === 'Tidy PowerShell profile');
+    const sample = await api.threads.history(source.id);
+    api.threads.history = async () => structuredClone(sample);
+    const { version } = await layout('get');
+    const tabs = Array.from({ length: 25 }, (_, i) => {
+      const id = 'restored' + i;
+      S.threads.push({ ...source, id, title: 'Chat ' + i });
+      return { kind: 'thread', thread: id, view: 'chat' };
+    });
+    await layout('set', { tabs, active: 0 }, version);
+  });
+  await restored.locator('.keep.on .m-asst').first().waitFor();
+  await restored.waitForTimeout(500);
+  const extraMiB = +(((await liveBytes()) - initial) / 2 ** 20).toFixed(2);
+  const { nodes, jsEventListeners } = await inspect.send('Memory.getDOMCounters');
+  console.log('25 restored chats', { extraMiB, nodes, jsEventListeners });
+  await restored.locator('.pane [role=tab]').nth(1).click();
+  await restored.locator('.keep.on .m-asst').first().waitFor();
+  assert.ok(await restored.locator('.keep.on .compw .cm-content').evaluate(el => el === document.activeElement));
+  await restored.close();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
