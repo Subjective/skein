@@ -1,5 +1,5 @@
 // Panes, splits, tab bars and popups for the workspace on screen.
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import * as A from '../state/actions';
 import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
 import { S, Shown, thread, update, useApp, ws } from '../state/store';
@@ -42,14 +42,15 @@ function ViewSeg({ t }: { t: Tab }) {
 
 /** What a tab shows after its title: a thread's state, or a spinner while a subagent runs. */
 export function TabState({ t }: { t: Tab }) {
+  if (t.kind === 'sub' && t.thread) return <SubState id={t.thread} sub={t.sub} />;
+  const th = t.kind === 'thread' && thread(t.thread);
+  return th ? <ThreadStatus t={th} /> : null;
+}
+// Only a subagent's spinner comes from the chat stream. Other tabs need no subscription per token.
+function SubState({ id, sub }: { id: string; sub?: string }) {
   useChat();
-  const th = thread(t.thread);
-  if (t.kind === 'thread') return th ? <ThreadStatus t={th} /> : null;
-  if (t.kind === 'sub' && t.thread) {
-    const e = log(t.thread).events.find(x => x.t === 'sub' && x.id === t.sub);
-    return e?.t === 'sub' && e.status === 'running' ? <Spinner /> : null;
-  }
-  return null;
+  const e = log(id).events.find(x => x.t === 'sub' && x.id === sub);
+  return e?.t === 'sub' && e.status === 'running' ? <Spinner /> : null;
 }
 /** A tab's icon: a file shows its language badge (TS, CSS...), everything else its kind's icon. */
 export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'file' && t.path ? <LangBadge path={t.path} /> : <Icon name={icon} />);
@@ -58,15 +59,15 @@ export const TabIcon = ({ t, icon }: { t: Tab; icon: string }) => (t.kind === 'f
 const grpOf = (t: Tab) => { const g = t.kind === 'thread' ? S.threads.find(x => x.id === t.thread)?.group : undefined; return g ? S.groups.find(x => x.id === g)?.color : undefined; };
 
 function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
-  const m = tabMeta(t);
+  const m = tabMeta(t), group = grpOf(t), dirty = t.kind === 'file' && fileDirty(t);
   return (
-    <div className={cx('tab', on && 'on', t.kind === 'file' && fileDirty(t) && 'dirty', grpOf(t) && 'grp')} style={grpOf(t) ? { ['--gc' as string]: `var(--grp-${grpOf(t)})` } : undefined} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
+    <div className={cx('tab', on && 'on', dirty && 'dirty', group && 'grp')} style={group ? { ['--gc' as string]: `var(--grp-${group})` } : undefined} title={m.hint ? `${m.title} · ${m.hint}` : m.title} role="tab" aria-selected={on} data-id={t.id}
       onMouseDown={e => { if (e.button === 1) { e.preventDefault(); A.closeTab(t.id); } else if (!(e.target as HTMLElement).closest('.tx')) startTabDrag(e, t, pane.id); }}
       onClick={() => A.activate(pane.id, t.id)} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openTabMenu(t, pointAt(e)); }}>
       <TabIcon t={t} icon={m.icon} />{m.ssh && <Icon name="host" />}
       <span className="t">{m.title}{m.hint && <span className="th">{m.hint}</span>}</span>
       <TabState t={t} />
-      <button className="tx" aria-label={t.kind === 'file' && fileDirty(t) ? 'Close tab (unsaved changes)' : 'Close tab'} title="Close tab · hold alt to pop it out" onClick={e => { e.stopPropagation(); if (e.altKey) A.popOut(t.id); else A.closeTab(t.id); }}><i className="dd" aria-hidden="true" /><Icon name="x" /><Icon name="popout" /></button>
+      <button className="tx" aria-label={dirty ? 'Close tab (unsaved changes)' : 'Close tab'} title="Close tab · hold alt to pop it out" onClick={e => { e.stopPropagation(); if (e.altKey) A.popOut(t.id); else A.closeTab(t.id); }}><i className="dd" aria-hidden="true" /><Icon name="x" /><Icon name="popout" /></button>
     </div>
   );
 }
@@ -77,7 +78,13 @@ function TabBar({ g }: { g: Pane }) {
   const corner = !s.sideOpen && g === leaves(w.tree)[0];
   const tabs = useRef<HTMLDivElement>(null);
   // B8: tabs that don't fit scroll sideways inside their bar; the bar fades at the edge that has more (ovl / ovr)
-  const mark = () => { const b = tabs.current; if (!b) return; b.classList.toggle('ovl', b.scrollLeft > 1); b.classList.toggle('ovr', b.scrollLeft + b.clientWidth < b.scrollWidth - 1); };
+  // Resize, scroll and a change of tab/count cover width and overflow changes. Measuring on every render
+  // would force a layout of the whole window in the middle of a tab switch.
+  const mark = () => {
+    const b = tabs.current; if (!b) return;
+    const left = b.scrollLeft, right = left + b.clientWidth < b.scrollWidth - 1;
+    b.classList.toggle('ovl', left > 1); b.classList.toggle('ovr', right);
+  };
   useEffect(() => {   // the active tab is always scrolled into view (within the bar only)
     const b = tabs.current, on = b?.querySelector<HTMLElement>('.tab.on'); if (!b || !on) return;
     const l = on.offsetLeft - (on.offsetParent === b ? 0 : b.offsetLeft), r = l + on.offsetWidth;
@@ -85,7 +92,6 @@ function TabBar({ g }: { g: Pane }) {
     mark();
   }, [g.active, g.tabs.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const b = tabs.current; if (!b) return; const ro = new ResizeObserver(mark); ro.observe(b); return () => ro.disconnect(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(mark);
   return (
     <header className={cx('tb', corner && 'corner', corner && s.info.platform === 'mac' && 'lights-pad')}
       onContextMenu={e => { if ((e.target as HTMLElement).closest('button, .tab, .seg')) return; e.preventDefault(); openBarMenu(g, pointAt(e)); }}>
@@ -115,14 +121,14 @@ function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
     </section>
   );
 }
-/** A hidden tab is display:none, except a Browser tab's: a page under display:none keeps drawing at full rate (its
- *  webview is never told it is hidden), while visibility:hidden stops its frames and keeps its size for coming back.
- *  It stays mounted (a terminal keeps its host, a chat its scroll) but holds still: it is not drawn again while hidden
- *  (memo here, Shown for its own subscriptions), and catches up when it shows. */
+/** Keep the host and scroll position while hidden. A webview needs visibility:hidden to stop drawing.
+ *  For chats, content-visibility:hidden lets Chromium reuse the transcript's layout on the next switch.
+ *  Clip its empty wrapper too so the wrapper itself can't intercept clicks. */
 const Keep = memo(function Keep({ t, on, focused }: { t: Tab; on: boolean; focused: boolean }) {
   const live = t.kind === 'browser' || t.kind === 'page';
+  const chat = !on && (t.kind === 'sub' || (t.kind === 'thread' && t.view === 'chat'));
   return (
-    <div className={cx('keep', on && 'on', !on && live && 'held')} style={on || live ? undefined : { display: 'none' }}>
+    <div className={cx('keep', on && 'on', !on && live && 'held', chat && 'paused')} style={on || live || chat ? undefined : { display: 'none' }}>
       <Shown.Provider value={on}><TabBody t={t} focused={focused} /></Shown.Provider>
     </div>
   );

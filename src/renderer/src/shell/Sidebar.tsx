@@ -8,7 +8,7 @@ import type { Surface } from '../input/dispatcher';
 import { api } from '../api';
 import * as A from '../state/actions';
 import { allTabs, mkTab } from '../state/layout';
-import { openLayer, S, toast, topLayer, update, useApp, useSel, ws } from '../state/store';
+import { openLayer, S, toast, topLayer, update, useApp, ws } from '../state/store';
 import { cx, Dot, Icon, IconButton, Spinner } from '../ui/primitives';
 import type { IconName } from '../ui/icons';
 import { animate, MOTION } from '../ui/motion';
@@ -509,27 +509,29 @@ function noticeFresh() {
   seen = now;
 }
 
-/** Open in some tab of this workspace (the row is tinted). */
-const shown = (id: string) => allTabs(ws()).some(x => x.tab.kind === 'thread' && x.tab.thread === id);
-
-/** Everything a row draws from the state, so a row redraws only when it changes (the sidebar can hold hundreds). */
-function rowLook(t: ThreadMeta, sfx?: boolean) {
-  const m = S.machines.find(x => x.id === t.machine), ft = A.currentTab(), cur = S.sideCursor === t.id;
-  return [t.title, t.harness, t.status, age(t.updatedAt), t.pinned, t.archived, t.machine, t.dir, m?.name, !!m?.ssh, sfx && projectName(t.machine, t.dir),
-    shown(t.id), fresh.has(t.id), ft.kind === 'thread' && ft.thread === t.id, cur, cur && S.sideFocus, S.sideEdit === 'thread:' + t.id].join('\u0001');
+/** Walk the workspace once per sidebar render, not once for every row (including collapsed folders) on
+ *  every store notification. A thread may change in place, so memo also needs a snapshot of what the row draws. */
+function threadRows() {
+  const open = new Set(allTabs(ws()).filter(x => x.tab.kind === 'thread').map(x => x.tab.thread));
+  const ft = A.currentTab();
+  return (t: ThreadMeta, opts?: RowOptions) => {
+    const m = S.machines.find(x => x.id === t.machine), cur = S.sideCursor === t.id;
+    const look = [t.title, t.harness, t.status, age(t.updatedAt), t.pinned, t.archived, t.machine, t.dir, m?.name, !!m?.ssh,
+      opts?.sfx && projectName(t.machine, t.dir), fresh.has(t.id), cur, cur && S.sideFocus, S.sideEdit === 'thread:' + t.id].join('\u0001');
+    return <Row key={t.id} t={t} {...opts} look={look} vis={open.has(t.id)} foc={ft.kind === 'thread' && ft.thread === t.id} />;
+  };
 }
 
-/** `now` moves on with the clock, so the ages redraw. */
-const Row = memo(function Row({ t, d, sfx, badge }: { t: ThreadMeta; d?: number; sfx?: boolean; badge?: boolean; now: number }) {
-  const s = useSel(() => rowLook(t, sfx));
-  const ft = A.currentTab();
+interface RowOptions { d?: number; sfx?: boolean; badge?: boolean }
+const Row = memo(function Row({ t, d, sfx, badge, vis, foc }: RowOptions & { t: ThreadMeta; vis: boolean; foc: boolean; look: string }) {
+  const s = S;
   const m = s.machines.find(x => x.id === t.machine);
   const ref = useRef<HTMLDivElement>(null);
   const cur = s.sideCursor === t.id;
   const editing = s.sideEdit === 'thread:' + t.id;
   useEffect(() => { if (cur && s.sideFocus) ref.current?.scrollIntoView({ block: 'nearest' }); }, [cur, s.sideFocus]);
   return (
-    <div ref={ref} className={cx('row', badge && (d ?? 0) > 1 && 'kid', shown(t.id) && 'vis', fresh.has(t.id) && 'fresh', ft.kind === 'thread' && ft.thread === t.id && 'foc', cur && 'cur')} style={{ ['--d' as string]: d || 0 }} data-thread={t.id}
+    <div ref={ref} className={cx('row', badge && (d ?? 0) > 1 && 'kid', vis && 'vis', fresh.has(t.id) && 'fresh', foc && 'foc', cur && 'cur')} style={{ ['--d' as string]: d || 0 }} data-thread={t.id}
       title={`${t.title} · ${m?.name ?? t.machine} ${t.dir}`}
       onClick={e => {
         // the first click opens it at once; a double-click then renames it
@@ -589,17 +591,27 @@ function Group({ k, children }: { k: string; children: React.ReactNode }) {
  *  starter isn't in the list sits at the top. */
 function tree<T>(ts: ThreadMeta[], draw: (t: ThreadMeta, d: number) => T, d0: number): T[] {
   const ids = new Set(ts.map(t => t.id));
-  const at = (parent: string | undefined, d: number): T[] => ts.filter(t => (parent ? t.spawnedBy === parent : !t.spawnedBy || !ids.has(t.spawnedBy)))
-    .sort((a, b) => a.createdAt - b.createdAt).flatMap(t => [draw(t, d), ...at(t.id, d + 1)]);
-  return at(undefined, d0);
+  const children = new Map<string | undefined, ThreadMeta[]>();
+  for (const t of ts) {
+    const parent = t.spawnedBy && ids.has(t.spawnedBy) ? t.spawnedBy : undefined;
+    const list = children.get(parent);
+    if (list) list.push(t); else children.set(parent, [t]);
+  }
+  const out: T[] = [];
+  const at = (parent: string | undefined, d: number) => {
+    const list = children.get(parent);
+    if (list) for (const t of list.sort((a, b) => a.createdAt - b.createdAt)) { out.push(draw(t, d)); at(t.id, d + 1); }
+  };
+  at(undefined, d0);
+  return out;
 }
 const grpStyle = (g: GroupT) => ({ ['--gc' as string]: `var(--grp-${g.color})` });
 
 /** The Groups view: each group is a row like a project (its name a pill in its colour, its state at the end, ⋯ on
  *  hover), its threads nested under the thread that started them. Ungrouped holds the rest, nested the same way. */
-function GroupsView({ now, rest }: { now: number; rest: ThreadMeta[] }) {
+function GroupsView({ draw, rest }: { draw: ReturnType<typeof threadRows>; rest: ThreadMeta[] }) {
   const s = useApp();
-  const row = (t: ThreadMeta, d: number) => <Row key={t.id} now={now} t={t} d={d} badge />;
+  const row = (t: ThreadMeta, d: number) => draw(t, { d, badge: true });
   return <>
     {s.groups.length > 0 && <><Head k="h:groups" label="Groups" add={{ label: 'New group', run: () => void newGroup() }} />
     <Group k="h:groups">{s.groups.map(g => {
@@ -744,7 +756,8 @@ export function Sidebar() {
   const s = useApp();
   if (s.threads.length || seen) noticeFresh();   // threads change in place, so compare every render (cheap)
   // ages ("3m", "2h") move on by themselves: redraw twice a minute
-  const [now, tick] = useState(0);
+  const [, tick] = useState(0);
+  const row = threadRows();
   useEffect(() => { const i = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(i); }, []);
   useEffect(() => restoreEdge(SIDEBAR_EDGE), []);
   const live = s.threads.filter(t => !t.archived && !t.side);
@@ -759,12 +772,12 @@ export function Sidebar() {
       </div>
       <div className="s-nav"><button className={cx('nav', s.sideFocus && s.sideCursor === 'new' && 'cur')} onClick={() => run('tabnew')}><Icon name="compose" /><span>New thread</span></button></div>
       <div className="s-list">
-        {pinned.length > 0 && <><Head k="h:pinned" label="Pinned" /><Group k="h:pinned">{pinned.map(t => <Row key={t.id} now={now} t={t} />)}</Group></>}
-        {s.settings.sideView === 'groups' ? <GroupsView now={now} rest={rest} />
+        {pinned.length > 0 && <><Head k="h:pinned" label="Pinned" /><Group k="h:pinned">{pinned.map(t => row(t))}</Group></>}
+        {s.settings.sideView === 'groups' ? <GroupsView draw={row} rest={rest} />
           : s.settings.sideView === 'harness'
-          ? HARNESSES.map(([h, label]) => { const ts = rest.filter(t => t.harness === h); return ts.length ? <div key={h}><Head k={'h:hx:' + h} label={label} /><Group k={'h:hx:' + h}>{ts.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></div> : null; })
+          ? HARNESSES.map(([h, label]) => { const ts = rest.filter(t => t.harness === h); return ts.length ? <div key={h}><Head k={'h:hx:' + h} label={label} /><Group k={'h:hx:' + h}>{ts.map(t => row(t, { sfx: true }))}</Group></div> : null; })
           : s.settings.sideView === 'recent'
-          ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{rest.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group></>
+          ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{rest.map(t => row(t, { sfx: true }))}</Group></>
           : s.machines.map(m => {
             const ts = rest.filter(t => t.machine === m.id);
             if (!hasProjects(m.id, ts) && !m.ssh) return null;
@@ -786,7 +799,7 @@ export function Sidebar() {
                             <IconButton icon="compose" label={`New thread in ${d}`} small className="add" onClick={e => { e.stopPropagation(); newIn(m.id, d); }} />
                           </span>
                         </div>
-                        <div className="project-threads" inert={!!shut}><div>{ts.filter(t => t.dir === d).map(t => <Row key={t.id} now={now} t={t} d={1} />)}</div></div>
+                        <div className="project-threads" inert={!!shut}><div>{ts.filter(t => t.dir === d).map(t => row(t, { d: 1 }))}</div></div>
                       </div>
                     );
                   })}
@@ -794,7 +807,7 @@ export function Sidebar() {
               </div>
             );
           })}
-        <Head k="h:archived" label="Archived" /><Group k="h:archived">{archived.map(t => <Row key={t.id} now={now} t={t} sfx />)}</Group>
+        <Head k="h:archived" label="Archived" /><Group k="h:archived">{archived.map(t => row(t, { sfx: true }))}</Group>
       </div>
       <div className="s-foot">
         <button className="mbtn" title="Machines" aria-label="Machines" onClick={e => openMachines(e.currentTarget.getBoundingClientRect())}><Icon name="host" /></button>

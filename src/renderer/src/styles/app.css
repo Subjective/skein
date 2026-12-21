@@ -31,6 +31,7 @@ body > .drop { left: 0; top: 0; contain: layout paint; transition-property: tran
 /* Panes keep every tab mounted; only the active one shows. */
 .keep { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .keep.held { position: absolute; inset: 0; visibility: hidden; }
+.keep.paused { position: absolute; inset: 0; content-visibility: hidden; clip-path: inset(100%); }
 
 /* Terminals */
 .term-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
