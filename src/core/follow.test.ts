@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Machine, ThreadEvent, ThreadMeta } from '../shared/types';
 import { claudeTurnState, codexTurnState, endsTurn, Follower, Follows, sessionOfFile, type FollowHost, type TurnState } from './follow';
 import { spawn } from 'node:child_process';
-import { LineSplitter, LocalTail, RemoteTail } from './tail';
+import { LineSplitter, LocalTail, RemoteTail, type TailSink } from './tail';
 
 const J = (o: object) => JSON.stringify(o);
 const user = (uuid: string, parent: string | null, content: unknown, ts = new Date().toISOString()) =>
@@ -251,6 +251,44 @@ describe('Follower', () => {
   });
 
   // Codex: the rollout is only watched; what it holds is read back through the app-server (host.read).
+  it.each([true, false])('tracks Codex state, activity age and byte offset with the turn marker near the end: %s', async near => {
+    const sid = '0b5e2a8c-1111-2222-3333-444455556666', dir = join(root, 'codex', 'sessions', '2026', '11', '20');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `rollout-2026-11-20T10-00-00-${sid}.jsonl`);
+    const t: ThreadMeta = { ...claudeThread(sid), harness: 'codex' }, h = host(t);
+    const now = Date.now();
+    const ev = (type: string, age: number) => J({ type: 'event_msg', timestamp: new Date(now - age), payload: { type } });
+    const big = J({ type: 'response_item', payload: { output: '✓'.repeat(50_000) } });
+    const start = ev('turn_started', 1000);
+    const text = [
+      ...(near ? [big, start] : [start, big]),
+      J({ type: 'response_item', timestamp: new Date(now - 600) }),
+      J({ type: 'event_msg', timestamp: 'unknown' }),
+      J({ type: 'turn_context', timestamp: new Date(now - 100) }),
+      'malformed', '',
+    ].join('\n');
+    const finish = ev('turn_complete', 50);
+    writeFileSync(file, text + finish);   // the final record is not complete until the newline
+    let tail!: TailSink, offset = 0;
+    const f = new Follower(t.id, h.api, { now: () => now, tail: (_p, off, sink) => { offset = off; tail = sink; return { stop() {} }; } });
+    await f.load(); f.start();
+    try {
+      expect(offset).toBe(Buffer.byteLength(text));
+      expect(f.state()).toBe('running');
+      expect(f.lastEntryAge()).toBe(600);
+      tail.lines([finish, big]);
+      await f.refold();
+      expect(f.state()).toBe('idle');
+      expect(f.lastEntryAge()).toBe(50);
+      expect(h.acts).toEqual([{ state: 'idle', ended: true }]);
+      tail.lines([start]);
+      expect(f.state()).toBe('running');
+      tail.reset();
+      expect(f.state()).toBe('idle');
+      expect(f.lastEntryAge()).toBe(Infinity);
+    } finally { f.stop(); }
+  });
+
   it('follows a Codex rollout: re-reads through the host on each write', async () => {
     const sid = '0b5e2a8c-1111-2222-3333-444455556666', dir = join(root, 'codex', 'sessions', '2026', '11', '20');
     mkdirSync(dir, { recursive: true });
