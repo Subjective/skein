@@ -3360,6 +3360,16 @@ await test('Markdown tables render as tables: alignment, formatting in cells, si
   assert.equal(await u.locator('.tbl').evaluate(e => getComputedStyle(e).overflowX), 'auto');
 });
 
+await test('a phrase in a table cell keeps about two lines beside a column of prose', async p => {
+  await openChat(p, 'Tidy PowerShell profile');
+  await composer(p).fill(`| Option | When | Cost | Notes |\n|---|---|---|---|\n| Lock on restore | Restores that land mid-write | One extra lock per restore | ${'The restore waits for the store to flush before it reads. '.repeat(4)}|\n\nphrases`);
+  await composer(p).press('Enter');
+  const u = p.locator('.pane.focus .keep.on .m-user', { hasText: 'phrases' });
+  await u.waitFor();
+  const w = await u.locator('tbody td').evaluateAll(cs => cs.map(c => c.offsetWidth));
+  assert.ok(w[1] >= 170 && w[2] >= 170, `no skinny column: ${w}`);
+});
+
 await test('Markdown tables: an empty first header cell keeps every column in place', async p => {
   await openChat(p, 'Tidy PowerShell profile');
   await composer(p).fill('|   | A | B |\n|---|---|---|\n| x | 1 | 2 |\n|  |  | 3 |\n\nend');

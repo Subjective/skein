@@ -965,6 +965,37 @@ await test('file: a table in the preview stays drawn while edited; Vim moves thr
   assert.equal((await ed(p)).text, before, 'moving changed nothing');
 });
 
+await test('file: a wide preview table keeps its titles and labels on one line and scrolls sideways in a narrow pane', async p => {
+  const names = ['Feature', 'Claude Code', 'Codex app-server', 'Antigravity', 'Cursor', 'Skein today'];
+  const row = l => `| ${l} | ${names.slice(1).map(() => 'Separate collaboration mode, with approval').join(' | ')} |`;
+  const prose = 'A paragraph that wraps at the pane, not at the table. '.repeat(6);
+  await p.evaluate(t => window.__skein.api.fs.write('local', '~/projects/skein/docs/TABLES.md', t), `${prose}\n\n| ${names.join(' | ')} |\n|${' --- |'.repeat(6)}\n${row('Subagents')}\n${row('Plan mode')}\n`);
+  await openFile(p, 'package.json');
+  await findFile(p, 'TABLES.md');
+  await F(p).locator('.md-tr').first().waitFor();
+  await settle(p, 300);
+  const look = () => F(p).locator('.md-live .cm-scroller').evaluate(s => {
+    const lines = td => { const r = document.createRange(); r.selectNodeContents(td); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; };
+    return {
+      heads: [...s.querySelectorAll('.md-thead .md-td')].map(lines), labels: [...s.querySelectorAll('.md-tr .md-c0')].map(lines),
+      rows: [...s.querySelectorAll('.md-tr')].map(r => [...r.querySelectorAll('.md-td')].map(c => c.offsetWidth).join()),
+      box: s.clientWidth, wide: s.scrollWidth, left: s.scrollLeft, text: s.querySelector('.cm-line').offsetWidth,
+    };
+  });
+  const v = await look();
+  assert.ok(v.heads.every(n => n === 1), `titles on one line: ${v.heads}`);
+  assert.ok(v.labels.every(n => n === 1), `labels on one line: ${v.labels}`);
+  assert.ok(v.rows.every(r => r === v.rows[0]), `columns line up: ${JSON.stringify(v.rows)}`);
+  assert.ok(v.rows[0].split(',').slice(1).every(w => +w >= 170), `no skinny column: ${v.rows[0]}`);
+  assert.ok(v.wide > v.box, 'the table is wider than the pane');
+  assert.ok(v.text <= v.box, 'text keeps the pane\'s width');
+  // the keyboard reaches the far columns and back
+  await keys(p, 'G k $');
+  assert.ok((await look()).left > 0, 'scrolled to the cursor');
+  await keys(p, '0');
+  assert.equal((await look()).left, 0, 'back to the table\'s edge');
+});
+
 await test('file: in a preview table, tab and enter move between cells and add rows; o adds one; the menu edits rows and columns', async p => {
   await openFile(p, 'package.json');
   await findFile(p, 'TABLES.md');

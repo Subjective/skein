@@ -44,7 +44,7 @@ export const skeinTheme = EditorView.theme({
   '&.nonum .cm-line, &.nonum .cm-gone .del': { paddingLeft: '14px' },
   // the live Preview (editor/markdown.ts): the preview's type (.doc / .prose) on the file's own text
   '&.md-live': { font: '14px/1.650 var(--sans)' },
-  '&.md-live .cm-content': { maxWidth: '760px', padding: '14px 0 32px' },
+  '&.md-live .cm-content': { minWidth: '0', maxWidth: '760px', padding: '14px 0 32px' },
   '&.md-live .cm-line': { padding: '0 22px' },
   '&.md-live .cm-activeLine:not(.md-fence)': { backgroundColor: 'transparent' },
   '.md-h': { fontWeight: '600' },
@@ -99,13 +99,16 @@ export const skeinTheme = EditorView.theme({
   // the closing fence: only the block's bottom edge
   '.md-fence.md-fend': { height: '10px', lineHeight: '0', paddingBottom: '0 !important' },
   // a table (mdtable.ts): each row a line of cells, the hairline grid and rounded box of a chat reply's table (Cursor);
-  // the cells are the file's text, each column as wide as its widest cell (a <style> the editor measures)
+  // the cells are the file's text, each column as wide as its widest cell, shrinking to its floor when the pane is
+  // narrower (a <style> the editor measures). Past that the editor scrolls sideways; its other lines keep the pane's width
   '&.md-live .cm-line.md-tr': { display: 'flex', width: 'fit-content', maxWidth: 'calc(100% - 44px)', margin: '0 22px', padding: '0', font: '13.5px/1.5 var(--sans)' },
   // the space around the table is the rows' padding, not a margin: CodeMirror measures a line's box, and a margin
   // it does not see puts every click below the table that far off
   '&.md-live .cm-line.md-tr.md-thead': { paddingTop: '2px' },
   '&.md-live .cm-line.md-tr.md-tlast': { paddingBottom: '6px' },
   '.md-td': { flex: '0 1 auto', boxSizing: 'border-box', minWidth: '48px', maxWidth: '28em', padding: '8px 12px', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', borderRight: '1px solid var(--line)', borderBottom: '1px solid var(--line)', textAlign: 'left' },
+  // while the widths are measured: every cell on one line
+  '&.md-probe .md-td': { flex: 'none', width: 'auto !important', minWidth: '0 !important', maxWidth: 'none', whiteSpace: 'pre' },
   '.md-td.md-c0': { borderLeft: '1px solid var(--line)' },
   '.md-thead .md-td': { borderTop: '1px solid var(--line)', fontWeight: '600' },
   '.md-thead .md-td, .md-thead .md-td *': { color: 'var(--fg)' },

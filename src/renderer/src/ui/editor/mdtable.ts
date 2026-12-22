@@ -162,32 +162,51 @@ const tableField = StateField.define<DecorationSet>({
   provide: f => EditorView.outerDecorations.from(f),
 });
 
-/** Column widths: each column as wide as its widest cell on screen, per table, as a <style> in the editor. */
+/** The narrowest a cell `w` px wide on one line may get, as a chat reply's cells: a label or a value keeps its line,
+ *  a longer cell about two lines, a sentence a few words. */
+const LABEL = 190, MID = 176, PROSE = 244;
+export const floorOf = (w: number, head: boolean) => head || w <= LABEL ? w : Math.min(PROSE, Math.max(MID, Math.ceil(w / 2) + 30));
+
+/** Column widths: each column as wide as its widest cell on screen, and the floor it may shrink to (its header's one
+ *  line at least), per table, as a <style> in the editor. */
 const widths = ViewPlugin.fromClass(class {
   style = document.createElement('style');
   css = '';
   id = String(Math.random()).slice(2, 10);
+  /** One-line widths by a cell's drawing, so a move measures only the cells it redraws. */
+  known = new Map<string, number>();
   constructor(readonly view: EditorView) {
     view.dom.dataset.mdt = this.id;
     view.dom.appendChild(this.style);
     this.measure();
   }
-  update(u: ViewUpdate) { if (u.docChanged || u.viewportChanged || u.geometryChanged || u.selectionSet) this.measure(); }
+  update(u: ViewUpdate) {
+    if (u.geometryChanged && !u.docChanged) this.known.clear();   // the font or the zoom may have changed
+    if (u.docChanged || u.viewportChanged || u.geometryChanged || u.selectionSet) this.measure();
+  }
   measure() {
     this.view.requestMeasure({
       key: this,
       read: v => {
-        const w = new Map<string, number>(), rg = document.createRange();
-        for (const td of v.contentDOM.querySelectorAll<HTMLElement>('.md-tr > .md-td')) {
-          const k = (td.parentElement as HTMLElement).dataset.tbl, c = td.dataset.c;
-          rg.selectNodeContents(td);
-          const s = getComputedStyle(td), px = Math.ceil(rg.getBoundingClientRect().width + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth));
-          const key = `${k}:${c}`;
-          w.set(key, Math.max(w.get(key) ?? 0, px));
+        const cells = [...v.contentDOM.querySelectorAll<HTMLElement>('.md-tr > .md-td')].map(td => {
+          const row = td.parentElement as HTMLElement, head = row.classList.contains('md-thead');
+          return { td, head, col: `${row.dataset.tbl}:${td.dataset.c}`, key: `${head ? 'h' : ''}${td.className}|${td.innerHTML}` };
+        });
+        const fresh = cells.filter(c => !this.known.has(c.key));
+        if (fresh.length) {
+          // on one line each: a wrapped cell's own width is only its longest line's
+          v.dom.classList.add('md-probe');
+          for (const c of fresh) this.known.set(c.key, Math.ceil(c.td.getBoundingClientRect().width));
+          v.dom.classList.remove('md-probe');
         }
-        return [...w].map(([key, px]) => { const [k, c] = key.split(':'); return `.cm-editor[data-mdt="${this.id}"] .md-tr[data-tbl="${k}"] > .md-td[data-c="${c}"]{width:${px}px}`; }).join('\n');
+        const cols = new Map<string, { w: number; min: number }>();
+        for (const c of cells) {
+          const w = this.known.get(c.key)!, was = cols.get(c.col) ?? { w: 0, min: 0 };
+          cols.set(c.col, { w: Math.max(was.w, w), min: Math.max(was.min, floorOf(w, c.head)) });
+        }
+        return [...cols].map(([key, { w, min }]) => { const [k, c] = key.split(':'); return `.cm-editor[data-mdt="${this.id}"] .md-tr[data-tbl="${k}"] > .md-td[data-c="${c}"]{width:${w}px;min-width:min(${min}px,28em)}`; }).join('\n');
       },
-      write: css => { if (css !== this.css) { this.css = css; this.style.textContent = css; } },
+      write: css => { if (css !== this.css) { this.css = css; this.style.textContent = css; this.view.requestMeasure(); } },
     });
   }
   destroy() { this.style.remove(); }
@@ -406,6 +425,8 @@ export function tableEditing(): Extension {
   return [
     tableField,
     widths,
+    // a cursor in a table wider than the pane shows its cell's edge too, and the table's own at either end
+    EditorView.scrollMargins.of(() => ({ left: 35, right: 13 })),
     cellClicks,
     ViewPlugin.define(v => { views.v = v; return { destroy: () => { views.v = null; } }; }),
     snap(views),
