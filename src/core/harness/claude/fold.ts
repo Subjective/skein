@@ -31,6 +31,8 @@ export interface UserIn {
   timestamp?: string;
   parentUuid?: string | null;
   message: { content?: unknown };
+  /** Read in the middle of a turn: the id it was sent with (see steerOf). */
+  steer?: string;
   isMeta?: boolean;
   isCompactSummary?: boolean;
   isVisibleInTranscriptOnly?: boolean;
@@ -163,6 +165,14 @@ export function promptOf(m: UserIn): { text: string; images: string[] } | 'inter
   return { text: text ?? '', images };
 }
 
+/** A message Claude Code read in the middle of a turn (yours, or its own word that a background task ended). It keeps
+ *  these as a `queued_command` attachment, not a user entry: this is the user entry it would have been. */
+export function steerOf(e: Record<string, unknown>): UserIn | null {
+  const a = e.type === 'attachment' ? e.attachment as { type?: string; prompt?: unknown; source_uuid?: string; isMeta?: boolean } | undefined : undefined;
+  if (a?.type !== 'queued_command' || a.prompt == null) return null;
+  return { uuid: e.uuid as string, parentUuid: e.parentUuid as string | null, timestamp: e.timestamp as string, message: { content: a.prompt }, steer: a.source_uuid ?? String(e.uuid), ...(a.isMeta ? { isMeta: true } : {}) };
+}
+
 /** Whether an entry was written by Claude Code's own terminal (or another front end), not Skein's chat. Entries
  *  without one (older Claude Code) count as the chat's. */
 const isTerminal = (entrypoint?: string) => !!entrypoint && !entrypoint.startsWith('sdk');
@@ -274,10 +284,10 @@ export class ClaudeFold {
     this.named = typedCommand(raw)?.slice(1).split(' ')[0];
     this.term = local && isTerminal(m.entrypoint);
     if (this.command || this.term) { if (m.uuid) this.last = m.uuid; return; }
-    const id = this.promptId ?? m.uuid ?? 'u' + this.now();
+    const id = this.promptId ?? m.steer ?? m.uuid ?? 'u' + this.now();
     this.promptId = undefined;
     this.before.set(id, m.parentUuid ?? this.last);
-    this.put({ t: 'user', id, text: p.text, ...(p.images.length ? { images: p.images } : {}) }, m.uuid);
+    this.put({ t: 'user', id, text: p.text, ...(p.images.length ? { images: p.images } : {}), ...(m.steer ? { steer: true as const } : {}) }, m.uuid);
     if (forked) this.forkStarted(forkId(id), 'general-purpose', p.text, undefined, this.at(m));
   }
 

@@ -3,7 +3,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Machine, ThreadEvent } from '../../shared/types';
+import type { Machine, Queued, ThreadEvent } from '../../shared/types';
 import { run } from '../exec';
 import { sq } from '../shell';
 
@@ -119,6 +119,22 @@ export function deferred<T = void>() {
   let resolve!: (v: T) => void, reject!: (e: unknown) => void;
   const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
+}
+
+/** Messages sent into a running turn that the agent hasn't read yet (ThreadMeta.steers), oldest first. */
+export class Steers {
+  private waiting: Queued[] = [];
+  constructor(private changed: (steers: Queued[]) => void) {}
+  get size() { return this.waiting.length; }
+  add(m: Queued) { this.changed(this.waiting = [...this.waiting, m]); }
+  /** The agent read it (or it never got there): it waits no more. */
+  take(id: string): Queued | undefined {
+    const m = this.waiting.find(x => x.id === id);
+    if (m) this.changed(this.waiting = this.waiting.filter(x => x !== m));
+    return m;
+  }
+  /** Nothing will read them now: all of them. */
+  clear(): Queued[] { const all = this.waiting; if (all.length) this.changed(this.waiting = []); return all; }
 }
 
 /** What /status shows in its popup (neither harness answers it outside its terminal UI): the thread's settings

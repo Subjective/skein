@@ -1181,6 +1181,8 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .qtray.kb .qrow.cur { background: var(--active); }
 .qrow.dragging { opacity: .4; }
 .qrow.over::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 2px; border-radius: 1px; background: var(--blue); }
+.qwait { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 22px; color: var(--fg); font-size: 13.500px; cursor: default; }
+.qstate { flex: none; margin-left: auto; color: var(--fg-3); font-size: 12.500px; }
 .qgrip { position: absolute; left: 4px; display: grid; place-items: center; width: 14px; height: 24px; color: var(--fg-4); opacity: 0; cursor: grab; transition: opacity var(--ease); }
 .qgrip svg.i { width: 14px; height: 14px; }
 .qrow:hover .qgrip { opacity: 1; }

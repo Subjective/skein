@@ -15,7 +15,7 @@ import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { sqPath, which } from '../../shell';
-import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, throttle, tidy, type ErrorKind } from '../common';
+import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, Steers, throttle, tidy, type ErrorKind } from '../common';
 import { COMMAND_KIND, commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
 import { ClaudeFold, forkId, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
@@ -236,19 +236,43 @@ export class ClaudeDriver implements ChatDriver {
     if (kind === 'info') return;
 
     const uuid = randomUUID();
-    this.lastSend = { id: uuid, text, images };
+    const m: Queued = { id: uuid, text, ...(images?.length ? { images } : {}) };
     this.sentText.set(uuid, text);
     const content = [...imageBlocks(images), ...(text ? [{ type: 'text' as const, text }] : [])];
-    // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
-    // (/compact) shows no message of yours, only that notice
-    this.command = /^\/([\w:-]+)(?:\s|$)/.exec(text.trim())?.[1];
-    this.fold.newPrompt();
-    if (kind !== 'notice') this.ev({ t: 'user', id: uuid, text, ...(images?.length ? { images } : {}), at: Date.now(), ...(this.running ? { steer: true as const } : {}) });
+    // into the running turn: it waits above the composer until Claude Code says it read it (onRead). An older one
+    // (over SSH) never says, so there it shows where it was sent
+    if (this.running && this.lifecycle && kind !== 'notice') this.steers.add(m);
+    else this.begin(m, kind !== 'notice');
     this.tasks.clearEnded();
     // a turn you start resumes a paused queue: it goes on when this turn ends (as Codex's does)
     if (this.t.queuePaused) this.setQueue(this.queue, false);
     if (!this.running) this.startTurn(uuid);
     this.inbox!.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid: uuid as SDKUserMessage['uuid'] } as SDKUserMessage);
+  }
+
+  /** Your message is the one Claude works on from here. */
+  private begin(m: Queued, show = true) {
+    this.lastSend = m;
+    // a command's turn: what Claude Code answers itself (not the model) is a notice; one that changes the thread
+    // (/compact) shows no message of yours (`show`), only that notice
+    this.command = /^\/([\w:-]+)(?:\s|$)/.exec(m.text.trim())?.[1];
+    this.fold.newPrompt();
+    if (show) this.ev({ t: 'user', ...m, at: Date.now(), ...(this.running && !this.carried ? { steer: true as const } : {}) });
+    if (this.carried) { this.carried = false; this.turnId = m.id; }
+  }
+  /** Messages sent into the running turn that Claude Code hasn't read yet (ThreadMeta.steers). */
+  private steers = new Steers(steers => this.host.update(this.id, { steers }));
+  /** Claude Code says when it starts on each message (command_lifecycle). */
+  private lifecycle = false;
+  /** The turn ended before it read a steer, which starts the next one: that turn runs, and its message is still to come. */
+  private carried = false;
+  /** Claude Code read a steer: at a step of the running turn, or as a turn of its own. */
+  private onRead(id: string) {
+    const m = this.steers.take(id); if (!m) return;
+    this.partial.flush();
+    const own = !this.running;
+    this.begin(m);
+    if (own) this.startTurn(id);
   }
 
   /** Info commands, for the popup over the composer. /status and /mcp are answered from what the SDK reports
@@ -436,7 +460,7 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   async release(): Promise<void> {
-    if (this.running) await this.turnDone.promise;
+    while (this.running) await this.turnDone.promise;   // a steer the turn didn't read has one of its own
     await this.stop();
   }
 
@@ -540,7 +564,7 @@ export class ClaudeDriver implements ChatDriver {
 
     const query = await this.query();
     this.inbox = new Inbox();
-    this.stderr = '';
+    this.stderr = ''; this.lifecycle = false;
     this.q = query({ prompt: this.inbox, options: opts });
     const q = this.q;
     this.pump = this.read(q);
@@ -558,6 +582,8 @@ export class ClaudeDriver implements ChatDriver {
     this.q = null; this.inbox = null;
     this.quiet?.reject(new Error('Claude Code stopped')); this.quietSent = false;
     for (const [rid, p] of this.approvals) this.settle(rid, p, { behavior: 'deny', message: 'Stopped.' }, 'Cancelled');
+    // nothing reads these now, but what you wrote isn't lost
+    for (const s of this.steers.clear()) this.ev({ t: 'user', ...s, at: Date.now() });
     if (!intended) {
       const text = (failure instanceof Error ? failure.message : failure ? String(failure) : '') || this.stderr.trim().split('\n').slice(-3).join('\n') || 'Claude Code stopped unexpectedly.';
       const kind = errorKind(text + ' ' + this.stderr);
@@ -571,6 +597,9 @@ export class ClaudeDriver implements ChatDriver {
   }
 
   private onMessage(m: SDKMessage) {
+    // (the SDK's types leave this message out)
+    const life = m as unknown as { type: string; command_uuid?: string; state?: string };
+    if (life.type === 'command_lifecycle') { this.lifecycle = true; if (life.state === 'started' && life.command_uuid) this.onRead(life.command_uuid); return; }
     // between turns the process still talks (a background process ended): what it writes now is this driver's
     if (!this.running) this.host.own?.(this.id);
     // a background process ended while no turn ran: Claude Code starts a turn by itself to tell the model, which
@@ -623,11 +652,15 @@ export class ClaudeDriver implements ChatDriver {
         this.fastNotice(m as { fast_mode_state?: FastModeState; fast_mode_disabled_reason?: FastModeDisabledReason });
         const window = Math.max(0, ...Object.values((r as { modelUsage?: Record<string, { contextWindow?: number }> }).modelUsage ?? {}).map(x => x.contextWindow ?? 0));
         const ctx = window && this.contextUsed ? { ctx: Math.min(100, Math.round((this.contextUsed / window) * 100)), ctxTokens: { used: this.contextUsed, max: window } } : {};
-        this.host.update(this.id, { status: r.is_error ? 'error' : 'idle', updatedAt: Date.now(), ...ctx });
+        const stopped = this.interrupted || r.is_error || r.subtype !== 'success';
+        // a steer that came too late for this turn: Claude Code goes straight on with it, as a turn of its own
+        const on = !stopped && this.steers.size > 0;
+        this.host.update(this.id, { status: r.is_error ? 'error' : on ? 'running' : 'idle', updatedAt: Date.now(), ...ctx });
         this.contextUsage();
         this.endTurn();
+        if (on) { this.startTurn('steer-' + randomUUID()); this.carried = true; }
         // a stop or a failed turn pauses the queue (as Codex does); otherwise the next one starts
-        if (this.queue.length && (this.interrupted || r.is_error || r.subtype !== 'success')) this.setQueue(this.queue, true);
+        if (this.queue.length && stopped) this.setQueue(this.queue, true);
         else this.nextQueued();
         return;
       }
@@ -681,7 +714,7 @@ export class ClaudeDriver implements ChatDriver {
     this.status('running');
   }
   private endTurn() {
-    this.running = false; this.turnDone.resolve();
+    this.running = this.carried = false; this.turnDone.resolve();
     this.endCompacting();
   }
 
@@ -757,6 +790,7 @@ export class ClaudeDriver implements ChatDriver {
 
   /** Resume the session just before a user message, so the next send replaces it and what followed. */
   private async rewindTo(userEventId: string) {
+    this.steers.clear();   // they go with what the rewind takes out
     if (this.running) { await this.interrupt(); await this.turnDone.promise; }
     await this.stop();
     const h = await this.transcriptFold();
