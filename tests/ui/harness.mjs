@@ -1,7 +1,6 @@
 // The UI test harness: one dev:web server, a Chromium per worker, `test(name, fn)` registration and shared helpers.
 // Specs (tests/ui/*.spec.mjs) register tests; run.mjs runs them. Each test gets a fresh page.
 import assert from 'node:assert/strict';
-import { isDeepStrictEqual } from 'node:util';
 
 export { assert };
 export const URL = 'http://localhost:5199/';
@@ -47,15 +46,6 @@ export async function page(browser, o = {}) {
   return p;
 }
 
-/** Wait until `read()` gives `want` (deep-equal), then go on; past `ms`, fail with what it last gave. For anything
- *  the app does a moment later (an agent's answer, a list that loads): reading it once races the app. */
-export async function eventually(read, want, msg, ms = 8000) {
-  for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 30))) {
-    const got = await read();
-    if (isDeepStrictEqual(got, want)) return;
-    if (Date.now() > end) assert.deepEqual(got, want, msg);
-  }
-}
 export const settle = (p, ms = 120) => p.waitForTimeout(ms);
 /** The Vim mode shown in the status bar. */
 export const mode = p => p.locator('#status .vim').innerText();

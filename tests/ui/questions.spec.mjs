@@ -1,6 +1,6 @@
 // Questions the agent asks (views/chat/QuestionTray): on the composer's top edge, one at a time with ‹ 1 of 3 ›,
 // options, multi-select, an answer of your own, Skip, Skip all, Submit. Every state, by keys and by mouse.
-import { assert, eventually, keys, mode, settle, test } from './harness.mjs';
+import { assert, keys, mode, settle, test } from './harness.mjs';
 
 async function openChat(p, title = 'Add timestamps to chat rows') {
   await p.locator('#side').getByText(title, { exact: true }).first().click();
@@ -21,10 +21,13 @@ async function ask(p, text = 'ask') {
   await tray(p).waitFor();
   await settle(p, 200);
 }
-/** The transcript's record of the last answers, '' before there is one. The tray goes first and the record follows, so
- *  wait for it (textContent: a new reply may not be painted yet). */
-const answered = p => p.evaluate(() => { const i = [...document.querySelectorAll('.pane.focus .keep.on .col[data-read] .i-ask')].at(-1); return (i?.closest('.note-block') ?? i?.closest('.note-row'))?.textContent ?? ''; });
-const answer = async p => { await p.locator('.pane.focus .keep.on .col[data-read] .i-ask').first().waitFor({ state: 'attached' }); return answered(p); };
+/** The transcript's record of the last answers. The tray closes at once and the record comes with the agent's event,
+ *  so wait for the one after your last message (textContent: a new reply may not be painted yet, skein-ci-flakes). */
+const answered = p => ({ innerText: async () => (await p.waitForFunction(() => {
+  const col = document.querySelector('.pane.focus .keep.on .col[data-read]'), i = [...col.querySelectorAll('.i-ask')].at(-1), u = [...col.querySelectorAll('.m-user')].at(-1);
+  if (!i || (u && !(u.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING))) return null;
+  return (i.closest('.note-block') ?? i.closest('.note-row'))?.textContent;
+})).jsonValue() });
 
 await test('a question shows on the composer, not in the transcript, and takes the keys', async p => {
   await ask(p);
@@ -95,7 +98,7 @@ await test('submit: enter on the last question sends; the answers stay in the tr
   assert.equal(await tray(p).getByRole('button', { name: 'Submit' }).isVisible(), true);
   await keys(p, 'j Enter');
   await tray(p).waitFor({ state: 'detached' });
-  const note = await answer(p);
+  const note = await answered(p).innerText();
   assert.ok(note.includes('Answered 3 questions'), note);
   assert.ok(note.includes('JSON files') && note.includes('Unit tests, Windows build') && note.includes('/resume'), note);
   // the keys go back to the composer
@@ -109,13 +112,13 @@ await test('skip: s passes over one (it reads skipped), S skips them all', async
   await keys(p, '2 Enter'); await settle(p, 200);
   await keys(p, 's');
   await tray(p).waitFor({ state: 'detached' });
-  const note = await answer(p);
+  const note = await answered(p).innerText();
   assert.ok(note.includes('Answered 1 of 3 questions') && note.includes('Skipped') && note.includes('Where should restored sessions keep their state?'), note);
   await composer(p).fill('ask again'); await composer(p).press('Enter');
   await tray(p).waitFor(); await settle(p, 200);
   await keys(p, 'S');
   await tray(p).waitFor({ state: 'detached' });
-  await eventually(() => answered(p), 'Skipped the questions');
+  assert.equal(await answered(p).innerText(), 'Skipped the questions');
 });
 
 await test('mouse: a click picks and goes on; Next, Skip, the pager and Skip all work', async p => {
@@ -135,7 +138,7 @@ await test('mouse: a click picks and goes on; Next, Skip, the pager and Skip all
   assert.equal(await mode(p), 'INSERT');
   await tray(p).getByRole('button', { name: 'Submit' }).click();
   await tray(p).waitFor({ state: 'detached' });
-  const note = await answer(p);
+  const note = await answered(p).innerText();
   assert.ok(note.includes('Answered 2 of 3 questions') && note.includes('In memory') && note.includes('/reopen'), note);
 });
 
@@ -143,7 +146,7 @@ await test('mouse: Skip all', async p => {
   await ask(p);
   await tray(p).getByRole('button', { name: 'Skip all' }).click();
   await tray(p).waitFor({ state: 'detached' });
-  await eventually(() => answered(p), 'Skipped the questions');
+  assert.equal(await answered(p).innerText(), 'Skipped the questions');
 });
 
 await test('focus: esc gives the keys to the composer, k from it comes back, y / n from NORMAL', async p => {
@@ -167,7 +170,7 @@ await test('focus: esc gives the keys to the composer, k from it comes back, y /
   await p.evaluate(() => document.activeElement?.blur());
   await keys(p, 'n');
   await tray(p).waitFor({ state: 'detached' });
-  await eventually(() => answered(p), 'Skipped the questions');
+  assert.equal(await answered(p).innerText(), 'Skipped the questions');
 });
 
 await test('a question with no options takes only your answer', async p => {
@@ -179,7 +182,7 @@ await test('a question with no options takes only your answer', async p => {
   await keys(p, 'Enter'); await p.keyboard.type('fix/restore-race');
   await keys(p, 'Enter');
   await tray(p).waitFor({ state: 'detached' });
-  const note = await answer(p);
+  const note = await answered(p).innerText();
   assert.ok(note.includes('Answered 1 question') && note.includes('What should the new branch be called?') && note.includes('fix/restore-race'), note);
 });
 
