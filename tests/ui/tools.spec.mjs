@@ -1819,8 +1819,11 @@ await test('file: v and V offer Add to Chat as a mouse selection does, following
   // mod-l with the page selection gone (CodeMirror draws VISUAL itself): the editor's own selection is quoted
   await p.locator('.file-v .cm-line').nth(2).click();
   await keys(p, 'Escape v e');
-  await p.evaluate(() => getSelection().removeAllRanges());
-  await keys(p, `${mod}+l`);
+  // both in one go: given a moment, the editor sees the page selection has gone and drops VISUAL too
+  await p.evaluate(m => {
+    getSelection().removeAllRanges();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', code: 'KeyL', [m]: true, bubbles: true, cancelable: true }));
+  }, mod === 'Meta' ? 'metaKey' : 'ctrlKey');
   await p.waitForFunction(() => document.querySelectorAll('.compw .cm-content .tok').length === 2);
   assert.equal(await p.locator('.toast', { hasText: 'Select text' }).count(), 0);
 });

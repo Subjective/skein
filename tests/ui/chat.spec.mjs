@@ -3330,7 +3330,7 @@ await test('the transcript fades out above the composer, with a band in the pane
 
 await test('Markdown bold is Semibold everywhere; code is Regular on Windows (Cascadia 350 is SemiLight), 350 on the Mac', async p => {
   const w = async os => {
-    const q = await page({ os });
+    const q = await page(p.context().browser(), { os });
     try {
       await openChat(q, 'Tidy PowerShell profile');
       await composer(q).fill('a **bold** word and `code`');
