@@ -306,3 +306,78 @@ test('groups: the Groups heading\'s + makes a group named in place; J / K and a 
   assert.equal((await names()).includes('Release'), false);
   assert.match(await p.locator('.toast').last().innerText(), /Deleted Release/);
 });
+
+// Josh, 2026-12-22: with Archived open, archiving a thread took the sidebar's cursor, and its scroll, down to it there;
+// so did taking a thread out of its group, down to Ungrouped. The cursor stays where it was, on a neighbour.
+const list = p => S(p, () => {
+  const s = window.__skein.S, l = document.querySelector('#side .s-list'), c = l.querySelector('.row.cur')?.getBoundingClientRect(), r = l.getBoundingClientRect();
+  return { cur: s.sideCursor, top: l.scrollTop, seen: !!c && c.top >= r.top - 1 && c.bottom <= r.bottom + 1 };
+});
+const stays = async (p, what, before, cur) => {
+  await settle(p, 300);
+  const s = await list(p);
+  assert.ok(Math.abs(s.top - before) < 40, `${what}: the list stays put (${before} to ${s.top})`);
+  assert.equal(s.cur, cur, `${what}: the cursor goes to the neighbour`);
+  assert.ok(s.seen, `${what}: which is in view`);
+};
+const short = async (p, ids) => {
+  await p.setViewportSize({ width: 1100, height: 420 });
+  await S(p, async ids => {
+    const { S, api } = window.__skein;
+    S.collapsed = { ...S.collapsed, 'h:archived': false };
+    for (const id of ids) await api.threads.update(id, { archived: true });
+  }, ids);
+  await settle(p, 300);
+};
+const archived = (p, id) => S(p, id => window.__skein.S.threads.find(t => t.id === id).archived, id);
+const archiveButton = async (p, id) => { await row(p, id).hover(); await row(p, id).getByRole('button', { name: 'Archive thread' }).click(); };
+
+test('sidebar: archiving leaves the list where it is, by click, menu and x', async p => {
+  await groupsView(p);
+  await short(p, ['t3', 't4']);
+  await S(p, () => { window.__skein.S.sideFocus = false; });
+  await row(p, 'g5').scrollIntoViewIfNeeded();
+  let top = (await list(p)).top;
+  // the click also gives the sidebar the keys
+  const order = await p.locator('#side .grp[data-grp="skein"] .row').evaluateAll(els => els.map(e => e.dataset.thread));
+  const leaf = order.filter(id => ['g1', 'g2', 'g5', 'g6', 'g7'].includes(id)), after = id => order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
+  await archiveButton(p, leaf[0]);
+  assert.equal(await archived(p, leaf[0]), true);
+  await stays(p, 'click', top, after(leaf[0]));
+  // the cursor out of view, down in Archived, the keys in the panes: a click on Archive does not go to it
+  await S(p, () => { window.__skein.S.sideFocus = false; window.__skein.S.sideCursor = 't4'; });
+  await row(p, leaf[1]).scrollIntoViewIfNeeded(); top = (await list(p)).top;
+  await archiveButton(p, leaf[1]);
+  await stays(p, 'click, cursor elsewhere', top, after(leaf[1]));
+  await row(p, leaf[2]).click({ button: 'right' }); await settle(p, 200);
+  top = (await list(p)).top;
+  await keys(p, 'a');
+  await stays(p, 'menu', top, after(leaf[2]));
+  // x, on the group's last thread: up, not on to the next heading
+  await row(p, leaf[4]).click({ button: 'right' }); await settle(p, 200); await keys(p, 'Escape'); await settle(p, 200);
+  top = (await list(p)).top;
+  await keys(p, 'x');
+  assert.equal(await archived(p, leaf[4]), true);
+  await stays(p, 'x', top, leaf[3]);
+});
+
+test('sidebar: taking a thread out of its group leaves the list where it is; in another view its row keeps the cursor', async p => {
+  await groupsView(p);
+  await short(p, []);
+  const out = async id => {
+    await row(p, id).scrollIntoViewIfNeeded();
+    await row(p, id).click({ button: 'right' }); await settle(p, 200);
+    const top = (await list(p)).top;
+    await keys(p, 'g'); await settle(p, 200);
+    await p.locator('.menu .mi', { hasText: 'Remove from group' }).click(); await settle(p, 300);
+    assert.equal(await S(p, id => window.__skein.S.threads.find(t => t.id === id).group ?? null, id), null, 'out of the group');
+    return top;
+  };
+  const order = await p.locator('#side .grp[data-grp="skein"] .row').evaluateAll(els => els.map(e => e.dataset.thread)), i = order.indexOf('g2');
+  let top = await out('g2');
+  await stays(p, 'remove', top, order[i + 1] ?? order[i - 1]);
+  await S(p, () => { window.__skein.S.settings.sideView = 'recent'; });
+  await row(p, 'g6').click({ button: 'right' }); await settle(p, 200); await keys(p, 'Escape');
+  top = await out('g6');
+  await stays(p, 'recent', top, 'g6');
+});

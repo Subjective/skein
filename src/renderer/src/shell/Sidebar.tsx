@@ -91,9 +91,9 @@ function OrganizeMenu({ at, close }: { at: DOMRect; close: () => void }) {
 }
 
 /** Items in sidebar order, for j / k: headings ('fold:<key>') and threads (ids). */
-function navOrder(): string[] {
+function navOrder(threads = S.threads): string[] {
   const out: string[] = ['new'];   // New thread first, so k from the top heading reaches it
-  const live = S.threads.filter(t => !t.archived && !t.side);
+  const live = threads.filter(t => !t.archived && !t.side);
   const pinned = pinnedOf(live).filter(listed), rest = sorted(live.filter(t => !t.pinned && listed(t)));
   if (pinned.length) { out.push('fold:h:pinned'); if (!shut('h:pinned')) out.push(...pinned.map(t => t.id)); }
   if (S.settings.sideView === 'groups') {
@@ -108,8 +108,21 @@ function navOrder(): string[] {
     out.push('fold:h:' + m.id); if (shut('h:' + m.id)) continue;
     for (const d of dirsOf(m.id, ts)) { const k = m.id + ':' + d; out.push('fold:' + k); if (!shut(k)) out.push(...ts.filter(t => t.dir === d).map(t => t.id)); }
   }
-  out.push('fold:h:archived'); if (!shut('h:archived')) out.push(...archivedThreads(S.threads).map(t => t.id));
+  out.push('fold:h:archived'); if (!shut('h:archived')) out.push(...archivedThreads(threads).map(t => t.id));
   return out;
+}
+/** Threads about to change section (archived, restored, another group): the cursor on one of them stays where it is in
+ *  the list, on the row below in its section, else the one above. It would follow the thread, and scroll the list there. */
+function stepOff(ids: string[], change: Partial<ThreadMeta>) {
+  const before = navOrder(), i = before.indexOf(S.sideCursor || ''), cur = before[i];
+  if (!cur || !ids.includes(cur)) return;
+  const after = navOrder(S.threads.map(t => (ids.includes(t.id) ? { ...t, ...change } : t)));
+  const heading = (order: string[]) => order.slice(0, Math.max(0, order.indexOf(cur))).findLast(x => x.startsWith('fold:'));
+  if (after.includes(cur) && heading(before) === heading(after)) return;   // its row does not move (another view, or pinned)
+  const stays = (x: string) => !ids.includes(x) && after.includes(x);
+  const below = before.slice(i + 1).find(x => !ids.includes(x));
+  const n = below && !below.startsWith('fold:') ? below : before.slice(0, i).findLast(stays);
+  update(s => { s.sideCursor = n ?? 'new'; });
 }
 /** A machine's projects: folders with threads (most recent first) and folders added with its +, in the order
  *  they were dragged into. */
@@ -176,7 +189,7 @@ const hasProjects = (m: string, ts: ThreadMeta[]) => ts.length > 0 || (S.project
 const shut = (k: string, c = S.collapsed) => c[k] ?? k === 'h:archived';
 const archivedThreads = (ts: ThreadMeta[]) => ts.filter(t => t.archived && !t.side);
 const fold = (k: string) => update(s => { s.collapsed = { ...s.collapsed, [k]: !shut(k, s.collapsed) }; });
-const archive = (t: ThreadMeta) => A.archiveThread(t.id, !t.archived);
+const archive = (t: ThreadMeta) => { stepOff([t.id], { archived: !t.archived }); A.archiveThread(t.id, !t.archived); };
 const pin = (t: ThreadMeta) => {
   void api.threads.update(t.id, { pinned: !t.pinned });
   const ids = pinnedOf(S.threads.filter(x => !x.archived && !x.side)).map(x => x.id).filter(x => x !== t.id);
@@ -194,6 +207,7 @@ function archiveChats(m: string, d: string) {
   const ids = threadsIn(m, d).map(t => t.id), added = !projectKept(m, d);
   if (!ids.length) return;
   if (added) update(s => { s.projects = { ...s.projects, [m]: [...(s.projects[m] || []), d] }; });
+  stepOff(ids, { archived: true });
   A.archiveThreads(ids, <span>Archived {ids.length === 1 ? '1 thread' : `${ids.length} threads`} in <b>{projectName(m, d)}</b></span>, 'archive',
     () => { if (added) update(s => { s.projects = { ...s.projects, [m]: (s.projects[m] || []).filter(x => x !== d) }; }); });
 }
@@ -408,7 +422,7 @@ const sideSurface: Surface = {
         if (t) A.openThread(t.id, { split: k === 'O' || k === 'shift-enter' });
         return true;
       case '/': searchSidebar(); return true;
-      case 'x': if (t) { go(i + 1); archive(t); } return true;
+      case 'x': if (t) { archive(t); reveal(S.sideCursor!); } return true;
       case 'f': organize(); return true;
       case 'J': case 'K': if (cur) { shiftItem(cur, k === 'J' ? 1 : -1); reveal(cur); } return true;
       case 'p': if (t) pin(t); else if (isFold && !key!.startsWith('h:') && !key!.startsWith('g:')) { const m = key!.split(':')[0]; pinDir(m, key!.slice(m.length + 1)); } return true;
@@ -481,14 +495,16 @@ function turn(head: HTMLElement, change: () => void) {
   requestAnimationFrame(() => { if (ch && from) animate(ch, [{ transform: from }, { transform: getComputedStyle(ch).transform }], MOTION.base); });
 }
 
-/** A click in the sidebar gives it the keys (a click in the panes takes them back); the cursor is re-picked
+/** A click in the sidebar gives it the keys (a click in the panes takes them back). The cursor goes to the thread
+ *  pressed, so the list does not scroll off to a cursor out of view; pressing anything else keeps it, or re-picks it
  *  when it is on nothing visible: the thread on screen, else the first row. */
-function takeKeys() {
+function takeKeys(at: HTMLElement) {
   if (S.sideFocus) return;
-  const order = navOrder();
+  const order = navOrder(), pressed = at.closest<HTMLElement>('.row')?.dataset.thread;
   update(s => {
     s.sideFocus = true;
-    if (!s.sideCursor || !order.includes(s.sideCursor)) { const t = A.currentTab(); s.sideCursor = t.thread && order.includes(t.thread) ? t.thread : order[0] ?? null; }
+    if (pressed) s.sideCursor = pressed;
+    else if (!s.sideCursor || !order.includes(s.sideCursor)) { const t = A.currentTab(); s.sideCursor = t.thread && order.includes(t.thread) ? t.thread : order[0] ?? null; }
     s.tick++;
   });
 }
@@ -666,6 +682,7 @@ function newInGroup(g: GroupT) {
  *  the group back). */
 function archiveGroup(g: GroupT) {
   const ids = S.threads.filter(t => t.group === g.id && !t.archived).map(t => t.id);
+  stepOff(ids, { archived: true });
   void api.groups.remove(g.id);
   A.archiveThreads(ids, <span>{ids.length ? 'Archived' : 'Deleted'} <b>{g.name}</b></span>, ids.length ? 'archive' : 'trash', () => {
     void api.groups.create(g.name, ids).then(n => api.groups.update(n.id, { color: g.color, ...(g.workspace ? { workspace: g.workspace } : {}) }));
@@ -737,14 +754,14 @@ function groupMenu(t: ThreadMeta, at: HTMLElement) {
       const d = it.data;
       // the thread moves with the threads it started (theirs too), so the nesting stays whole
       const all = subtree(S.threads, t.id);
-      if (d === '-') { for (const id of all) void api.threads.update(id, { group: undefined }); return; }
+      if (d === '-') { stepOff(all, { group: undefined }); for (const id of all) void api.threads.update(id, { group: undefined }); return; }
       if (d?.startsWith('+')) {
         const g = await api.groups.create(d.slice(1) || t.title, all);
         update(s => { s.collapsed = { ...s.collapsed, ['g:' + g.id]: false }; });
         if (d === '+') renameRow('group:' + g.id);
         return;
       }
-      if (d) for (const id of all) void api.threads.update(id, { group: d });
+      if (d) { stepOff(all, { group: d }); for (const id of all) void api.threads.update(id, { group: d }); }
     },
   });
 }
@@ -763,7 +780,7 @@ export function Sidebar() {
   const live = s.threads.filter(t => !t.archived && !t.side);
   const pinned = pinnedOf(live).filter(listed), rest = sorted(live.filter(t => !t.pinned && listed(t))), archived = archivedThreads(s.threads);
   return (
-    <aside id="side" className={cx(s.sideFocus && 'focus')} onMouseDown={e => { if (!(e.target as HTMLElement).closest('input, .s-top, .s-nav, .s-foot, .rsz')) takeKeys(); }}>
+    <aside id="side" className={cx(s.sideFocus && 'focus')} onMouseDown={e => { const at = e.target as HTMLElement; if (!at.closest('input, .s-top, .s-nav, .s-foot, .rsz')) takeKeys(at); }}>
       <div className="s-top">
         <IconButton icon="sidebar" label="Hide sidebar" keys="ldr b" onClick={() => run('sidebar')} />
         <IconButton icon="search" label="Search" keys="mod-k" onClick={() => run('palette')} />
