@@ -447,7 +447,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {!p.bare && <Chip icon={permRow(h, th.perm)?.icon ?? 'shield'} className={cx(permRow(h, th.perm)?.warn && 'warn')} lbl="lbl" label={permLabel(h, th.perm)} title="Permissions" onClick={e => pickPerm(e.currentTarget.getBoundingClientRect())} />}
         <span className="sp" />
         {p.bare && p.model && <SubModel thread={th} model={p.model} />}
-        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortId(th.effort) === 'persistent' ? <><Icon name="infinity" className="inl" />Persistent</> : effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
+        {!p.bare && <Chip icon={h} caret raw title="Model and effort" label={<><span>{modelLabel(h, th.model, th.machine)}</span><span className="lbl dim">{effortLabel(th.effort)}{ultraOf(th.id) && modelDef(h, th.model, th.machine).ultra ? ' · Ultracode' : ''}{speedTag(modelDef(h, th.model, th.machine), speedOf(th.id))}</span></>}
           onClick={e => pickModel(e.currentTarget.getBoundingClientRect())} />}
         {p.showContext && ctx != null && (
           <button type="button" className="ib" aria-label={`Context usage: ${ctx}% used`} title={`Context usage: ${ctx}% used, ${100 - ctx}% available`}
