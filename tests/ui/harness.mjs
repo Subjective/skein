@@ -1,4 +1,4 @@
-// The UI test harness: one Chromium, one dev:web server, `test(name, fn)` registration and shared helpers.
+// The UI test harness: one dev:web server, a Chromium per worker, `test(name, fn)` registration and shared helpers.
 // Specs (tests/ui/*.spec.mjs) register tests; run.mjs runs them. Each test gets a fresh page.
 import assert from 'node:assert/strict';
 
@@ -13,10 +13,6 @@ let current = '';
 export const _setFile = f => { current = f; };
 export const _tests = () => registry;
 
-let browser = null;
-export const _setBrowser = b => { browser = b; };
-
-/** A fresh page on the app with page errors collected (a test fails on any). */
 /** A composer is a CodeMirror field (contenteditable), not a textarea: its value and placeholder read the same way. */
 let patched = false;
 function patchLocator(p) {
@@ -34,7 +30,8 @@ function patchLocator(p) {
   };
 }
 
-export async function page(o = {}) {
+/** A fresh page on the app with page errors collected (a test fails on any). */
+export async function page(browser, o = {}) {
   const p = await browser.newPage({ viewport: o.viewport || { width: 1280, height: 800 }, ...(o.dpr ? { deviceScaleFactor: o.dpr } : {}) });
   patchLocator(p);
   p.setDefaultTimeout(o.timeout || 8000);

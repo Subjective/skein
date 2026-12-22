@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # a new push to a PR replaces its run; every commit on main gets a full run
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # a new push to a PR replaces its run; every commit on main gets a full run, without waiting for the one before
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,18 +33,6 @@ jobs:
         run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
-      - name: UI tests (Linux, Chromium against the dev server)
-        if: runner.os == 'Linux'
-        run: |
-          pnpm exec playwright install --with-deps chromium
-          pnpm test:ui
-      - name: UI test failure screenshots
-        if: failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-failures
-          path: tests/ui/failures/
-          if-no-files-found: ignore
       - name: Build
         run: pnpm build
       - name: node-pty and node:sqlite inside Electron
@@ -55,3 +43,35 @@ jobs:
       - name: App launches (Windows, macOS)
         if: runner.os != 'Linux'
         run: node scripts/launch-check.cjs
+
+  # the UI suite against the dev server, split across machines; two browsers at once is what 4 CPUs run without
+  # slowing each other down
+  ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: ui (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # no --with-deps: the runner has Chromium's libraries, and the extra fonts' mirror can stall for minutes
+      - run: pnpm exec playwright install --only-shell chromium
+      - name: UI tests
+        run: pnpm test:ui --workers=2 --shard=${{ matrix.shard }}/4
+      - name: Failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failures-${{ matrix.shard }}
+          path: tests/ui/failures/
+          if-no-files-found: ignore
