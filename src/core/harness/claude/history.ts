@@ -3,7 +3,7 @@
 // conversation is the chain from the newest entry back through parentUuid, not the file in order.
 import type { Machine, SubHistory, ThreadEvent, ThreadMeta } from '../../../shared/types';
 import { harnessFileWith, jsonLines, readHarnessFile } from '../common';
-import { ClaudeFold, collector, forkedLaunch, localOutput, promptOf, subPromptId, type AssistantIn, type UserIn } from './fold';
+import { ClaudeFold, collector, forkedLaunch, localOutput, promptOf, steerOf, subPromptId, type AssistantIn, type UserIn } from './fold';
 
 type Entry = Record<string, unknown> & { uuid?: string; parentUuid?: string | null; logicalParentUuid?: string | null; type?: string; isSidechain?: boolean; timestamp?: string };
 
@@ -61,6 +61,10 @@ export function parseClaudeTranscript(text: string | Record<string, unknown>[], 
       if (p && p !== 'interrupted') { endTurn(); turnStart = at; turnId = String(e.uuid); if (e.uuid && !Number.isNaN(at)) sent.set(e.uuid, at); }
       fold.user(e as unknown as UserIn);
       if (!Number.isNaN(at)) turnEnd = at;
+    } else if (e.type === 'attachment') {
+      // read at a step of the turn, which goes on
+      const s = steerOf(e);
+      if (s) { fold.user(s); if (!Number.isNaN(at)) sent.set(s.steer!, at); }
     } else if (e.type === 'assistant') {
       fold.assistant(e as unknown as AssistantIn);
       const mm = (e as unknown as AssistantIn).message?.model;

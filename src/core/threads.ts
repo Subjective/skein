@@ -10,8 +10,8 @@ export class Threads {
   private map = new Map<string, ThreadMeta>();
   private sessions = new Map<string, string>();
   constructor(private store: Store) {
-    // nothing runs a queue after a restart until you resume it, and no background process outlives the app
-    for (const { tasks: _, ...t } of store.rows<ThreadMeta>('threads')) this.record({ ...t, status: t.status === 'running' ? 'idle' : t.status, ...(t.queue?.length ? { queuePaused: true } : {}) });
+    // nothing runs a queue after a restart until you resume it, and no background process or unread steer outlives the app
+    for (const { tasks: _, steers: __, ...t } of store.rows<ThreadMeta>('threads')) this.record({ ...t, status: t.status === 'running' ? 'idle' : t.status, ...(t.queue?.length ? { queuePaused: true } : {}) });
   }
   // Discovery looks up every session, and a watcher looks it up on every write. Index the id so
   // that ordinary metadata updates never leave an old thread object in the index.

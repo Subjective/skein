@@ -16,7 +16,7 @@ import type { ChatDriver, ChatHost } from '../../chat';
 import { spawnOn } from '../../exec';
 import { log } from '../../log';
 import { which } from '../../shell';
-import { contextLine, deferred, errorKind, Shown, statusRows, throttle, tidy } from '../common';
+import { contextLine, deferred, errorKind, Shown, statusRows, Steers, throttle, tidy } from '../common';
 import { commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
 import { codexHistory, continuedId } from './history';
 import { agentStates, commandStep, INIT_PROMPT, itemEvents, ReviewItems, turnError } from './items';
@@ -333,10 +333,12 @@ export class CodexDriver implements ChatDriver {
       catch (e) { this.error((e as Error).message); }
       return;
     }
+    const mine: Queued = { id: clientId, text, ...(images?.length ? { images } : {}) };
     if (!msg.resume) {
       this.sent.add(clientId);
       this.lastUser = { id: clientId, text, images };
-      this.ev({ t: 'user', id: clientId, text, ...(images?.length ? { images } : {}), at: Date.now(), ...(this.turn ? { steer: true as const } : {}) });
+      // into the running turn: it waits above the composer until Codex reads it (its item/started)
+      if (this.turn) this.steers.add(mine); else this.ev({ t: 'user', ...mine, at: Date.now() });
     }
 
     const t = this.t;
@@ -362,13 +364,16 @@ export class CodexDriver implements ChatDriver {
       // the turn may end between our look and the steer: then the message starts the next one
       else await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input, expectedTurnId: this.turn }).catch(async (e: Error) => {
         if (this.turn) throw e;
-        if (!msg.resume) this.ev({ t: 'user', id: clientId, text, ...(images?.length ? { images } : {}), at: Date.now() }, true);   // a turn of its own after all
+        if (this.steers.take(clientId)) this.ev({ t: 'user', ...mine, at: Date.now() });   // a turn of its own after all
         await start();
       });
     } catch (e) {
+      if (this.steers.take(clientId)) this.ev({ t: 'user', ...mine, at: Date.now() });
       this.error((e as Error).message);
     }
   }
+  /** Messages sent into the running turn that Codex hasn't read yet (ThreadMeta.steers). */
+  private steers = new Steers(steers => this.host.update(this.id, { steers }));
 
   /** /compact (thread/compact/start), /review [what to look at] (review/start: the uncommitted changes, or your
    *  instructions), /status (the thread's settings, account/read and account/rateLimits/read). */
@@ -504,10 +509,11 @@ export class CodexDriver implements ChatDriver {
       }
       if (!this.turn) { this.pause(false); await rpc.request('thread/queue/start', { threadId, queuedSubmissionId: id }); return; }
       const q = (await this.queued()).find(x => x.id === id); if (!q) return;
-      const clientId = randomUUID(), m = queuedOf(q);
+      const clientId = randomUUID();
       this.sent.add(clientId);
-      this.ev({ t: 'user', id: clientId, text: m.text, ...(m.images?.length ? { images: m.images } : {}), at: Date.now(), steer: true });
-      await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input: q.input, expectedTurnId: this.turn });
+      this.steers.add({ ...queuedOf(q), id: clientId });
+      // refused (the turn just ended): it is still in the queue
+      await rpc.request('turn/steer', { threadId, clientUserMessageId: clientId, input: q.input, expectedTurnId: this.turn }).catch(e => { this.steers.take(clientId); throw e; });
       await rpc.request('thread/queue/delete', { threadId, queuedSubmissionId: id });
     } catch (e) { this.error((e as Error).message); }
   }
@@ -788,6 +794,7 @@ export class CodexDriver implements ChatDriver {
   private onExit(reason: string) {
     this.loaded = false;
     this.tasks.stopAll(); this.execs.clear(); this.poll(false);
+    this.unread();
     const wasRunning = !!this.turn;
     for (const [rid, p] of this.approvals) this.settle(rid, p, {}, 'Cancelled');
     this.turn = null; this.turnEnd.resolve();
@@ -862,6 +869,9 @@ export class CodexDriver implements ChatDriver {
 
   // ---- notifications ----
 
+  /** The turn ended without reading these: they show where it left them, so what you wrote isn't lost. */
+  private unread() { for (const s of this.steers.clear()) this.ev({ t: 'user', ...s, at: Date.now(), steer: true }); }
+
   private onNotify(method: string, p: Params) {
     // between turns the app-server still writes this thread (a background terminal ended): that is this driver's
     if (!this.turn) this.host.own?.(this.id);
@@ -872,6 +882,7 @@ export class CodexDriver implements ChatDriver {
         this.flush.flush();
         this.toBackground();
         const turn = p.turn as { id: string; status: string; error: Parameters<typeof turnError>[1] | null; durationMs: number | null; completedAt?: number | null };
+        this.unread();
         const ms = turn.durationMs ?? (this.turnStarted ? Date.now() - this.turnStarted : 0);
         if (turn.status === 'failed' && turn.error) this.ev(turnError('e-' + turn.id, turn.error));
         if (turn.status === 'interrupted') this.ev({ t: 'interrupted', id: 'i-' + turn.id });
@@ -887,7 +898,11 @@ export class CodexDriver implements ChatDriver {
         const item = p.item as ThreadItem;
         if (item.type === 'commandExecution' && this.exec(method, item)) return;
         if (p.turnId && item.type === 'userMessage') this.turnOfLive.set(item.clientId ?? item.id, String(p.turnId));
-        if (item.type === 'userMessage' && item.clientId && this.sent.has(item.clientId)) return; // shown when sent
+        if (item.type === 'userMessage' && item.clientId && this.sent.has(item.clientId)) {   // shown when sent, a steer when it is read
+          const s = this.steers.take(item.clientId);
+          if (s) { this.flush.flush(); this.ev({ t: 'user', ...s, at: Date.now(), steer: true }); }
+          return;
+        }
         if (!this.review.shows(item)) return;
         if (method === 'item/completed') { this.items.delete(item.id); this.text.delete(item.id); this.flush.flush(); } else this.items.set(item.id, item);
         for (const e of itemEvents(item, method === 'item/started')) this.ev(e, true);

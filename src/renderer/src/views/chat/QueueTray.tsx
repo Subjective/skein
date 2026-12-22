@@ -20,6 +20,9 @@ import { fromText } from '@shared/skein';
 export interface QueueTrayProps {
   tabId: string;
   items: Queued[];
+  /** Messages sent into the running turn, until the agent reads them (ThreadMeta.steers): over the queue, with
+   *  nothing to do on them. */
+  steers?: Queued[];
   paused?: boolean;
   /** The row with the keys, or null when the composer or the reader has them. */
   cursor: number | null;
@@ -49,6 +52,21 @@ const partText = (p: FromPart) => fromText(p.thread, p.title, p.text);
 
 /** The tray with no rows (its border and padding, mostly tucked under the composer): a new tray grows from there. */
 const shell = (el: HTMLElement) => { const s = getComputedStyle(el); return parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom); };
+
+/** A waiting message on one line: its words; one from another thread leads with who sent it; a batch shows how many. */
+function Words({ m }: { m: Queued }) {
+  const parts = splitFrom(m.text), from = parts?.length === 1 ? parts[0] : null, batch = parts && parts.length > 1 ? parts : null;
+  if (batch) return <>
+    <span className="qcount">{batch.length} messages</span>
+    <span className="qsenders">{[...new Set(batch.map(x => x.thread))].map(id => <span key={id} className="qfrom"><ThreadChip id={id} /></span>)}</span>
+  </>;
+  const text = from ? from.text : m.text;
+  return <>
+    {from && <span className="qfrom"><ThreadChip id={from.thread} /></span>}
+    <span className="qtext" title={text}>{text.replace(/\s+/g, ' ')}</span>
+  </>;
+}
+const Images = ({ m }: { m: Queued }) => (m.images?.length ? <span className="qimgs">{m.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span> : null);
 
 export function QueueTray(p: QueueTrayProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -94,7 +112,7 @@ export function QueueTray(p: QueueTrayProps) {
     const from = was.current || shell(el), to = el.offsetHeight;
     was.current = to;
     if (from !== to) animate(el, [{ height: `${from}px` }, { height: `${to}px` }], MOTION.base);
-  }, [p.items, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.items, p.steers, p.paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startEdit = (id: string) => props.current.onEdit(id);
   const editing = p.editing;
@@ -158,9 +176,15 @@ export function QueueTray(p: QueueTrayProps) {
   // the cursor leaving the tray, or its row, leaves the batch's messages too
   useEffect(() => { setSub(null); }, [p.cursor]);
 
-  if (!p.items.length) return null;
+  const steers = p.steers ?? [];
+  if (!p.items.length && !steers.length) return null;
   return (
-    <div ref={box} className={cx('qtray', p.cursor != null && 'kb')} role="list" aria-label={`${p.items.length} queued`}>
+    <div ref={box} className={cx('qtray', p.cursor != null && 'kb')} role="list" aria-label={[steers.length && `${steers.length} steering`, p.items.length && `${p.items.length} queued`].filter(Boolean).join(', ')}>
+      {steers.map(m => (
+        <div key={m.id} role="listitem" className="qwait" title="The agent reads it at its next step">
+          <Icon name="steer" className="qic" /><Words m={m} /><Images m={m} /><span className="qstate shine">Steering</span>
+        </div>
+      ))}
       {p.paused && (
         <div className="qhead"><Icon name="clock" /><span>Queue paused after stop</span><span className="sp" />
           <Button small variant="ghost" title="Start the next one · r" onClick={p.onResume}>Resume</Button></div>
@@ -168,11 +192,8 @@ export function QueueTray(p: QueueTrayProps) {
       <div className="qrows">
         {p.items.map((it, i) => {
           const cur = p.cursor === i;
-          // a message from another thread (message_thread) shows who sent it, then its words; a batch of them shows
-          // how many and who, and opens into one row each
-          const parts = splitFrom(it.text), from = parts?.length === 1 ? parts[0] : null, batch = parts && parts.length > 1 ? parts : null;
-          const text = from ? from.text : it.text;
-          const senders = batch ? [...new Set(batch.map(x => x.thread))] : [];
+          // a batch of messages from other threads opens into one row each
+          const parts = splitFrom(it.text), batch = parts && parts.length > 1 ? parts : null;
           const isOpen = !!batch && open.has(it.id);
           return (<div key={it.id} className={cx('qitem', batch && 'batch', isOpen && 'open')}>
             {(
@@ -186,12 +207,9 @@ export function QueueTray(p: QueueTrayProps) {
               onDoubleClick={() => startEdit(it.id)}>
               <span className="qgrip" aria-hidden="true"><Icon name="grip" /></span>
               <Icon name={editing === it.id ? 'pencil' : parts ? 'up' : 'queue'} className="qic" />
-              {from && <span className="qfrom"><ThreadChip id={from.thread} /></span>}
-              {batch && <span className="qcount">{batch.length} messages</span>}
-              {batch && <span className="qsenders">{senders.map(id => <span key={id} className="qfrom"><ThreadChip id={id} /></span>)}</span>}
-              {!batch && <span className="qtext" title={text}>{text.replace(/\s+/g, ' ')}</span>}
+              <Words m={it} />
               {batch && <button type="button" className={cx('qopen', isOpen && 'on')} aria-label={isOpen ? 'Fold the messages' : 'Show the messages'} title={`${isOpen ? 'Fold' : 'Show'} the messages · o`} aria-expanded={isOpen} onClick={() => toggle(it.id)}><Icon name="chev" /></button>}
-              {!!it.images?.length && <span className="qimgs">{it.images.slice(0, 3).map((src, j) => <img key={j} src={src} alt="" />)}</span>}
+              <Images m={it} />
               {editing === it.id ? (
                 <span className="qact on">
                   <button type="button" className={cx('qsteer', cur && ring === 0 && 'rng')} title="Keep it as it was · esc" onClick={p.onCancelEdit}>Cancel</button></span>
