@@ -546,6 +546,9 @@ function When({ t }: { t: number }) {
  *  the latest reply, the thread's last activity) stands in. */
 export function replyEnd(user: Ev<'user'> | undefined, reply: ThreadEvent[], fallback?: number): number | undefined {
   if (user?.at == null) return fallback;
+  // a steer came in the middle of the turn, whose time counts from before it: its record says when it ended
+  const end = user.steer && reply.findLast(e => e.t === 'worked')?.end;
+  if (end) return end;
   return user.at + (workedMs(reply) ?? 0);
 }
 

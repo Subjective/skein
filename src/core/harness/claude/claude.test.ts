@@ -419,6 +419,62 @@ describe('Claude driver', () => {
     await d.release();
   });
 
+  it('a steer shows where Claude Code reads it: at a step of the turn, or as the next turn when it came too late', async () => {
+    const life = (command_uuid: unknown, state: string) => ({ type: 'command_lifecycle', command_uuid, state }) as never;
+    const say = (id: string, text: string) => ({ type: 'assistant', uuid: id, message: { id, content: [{ type: 'text', text }] }, parent_tool_use_id: null }) as never;
+    const h = fakeHost([{ id: 't1', sessionId: '44444444-4444-4444-4444-444444444444' }]);
+    let step = () => {};
+    const go = () => new Promise<void>(r => { step = r; });
+    const sdk = fakeSdk(async function* (m) {
+      const c = (m.message as { content: { type: string; text?: string }[] }).content[0].text;
+      yield life(m.uuid, 'started');
+      if (c !== 'one') { yield say('m3', 'answer to late'); yield result(10); return; }
+      await go();
+      yield say('m1', 'a note');
+      yield life(h.thread('t1').steers![0].id, 'started');   // read at this step, the turn goes on
+      yield say('m2', 'final reply');
+      await go();
+      yield result(10);
+    });
+    const d = new ClaudeDriver('t1', h.host, async () => sdk.query);
+    const texts = () => h.view().flatMap(e => (e.t === 'user' ? [`${e.steer ? 'steer' : 'you'}: ${e.text}`] : e.t === 'text' ? [e.text] : []));
+    await d.send({ text: 'one' });
+    await tick(20);
+    await d.send({ text: 'mid' });
+    expect(h.thread('t1').steers).toMatchObject([{ text: 'mid' }]);
+    expect(texts()).toEqual(['you: one']);   // not in the chat until it is read
+    step();
+    await until(() => texts().length === 4);
+    expect(texts()).toEqual(['you: one', 'a note', 'steer: mid', 'final reply']);
+    expect(h.thread('t1').steers).toEqual([]);
+    // the last reply is out: this one gets a turn of its own, with no idle moment between the two
+    await d.send({ text: 'late' });
+    const n = h.statuses.length;
+    step();
+    await until(() => texts().includes('answer to late'));
+    expect(texts().slice(-2)).toEqual(['you: late', 'answer to late']);
+    expect(h.statuses.slice(n)).not.toContain('error');
+    await until(() => h.thread('t1').status === 'idle');
+    expect(h.statuses.slice(n).filter(s => s === 'idle')).toHaveLength(1);
+    await d.release();
+  });
+
+  it('reads back a message Claude Code took in the middle of a turn (a queued_command attachment)', () => {
+    const at = (uuid: string, parent: string, attachment: object) => J({ type: 'attachment', uuid, parentUuid: parent, timestamp: '2026-11-20T10:00:06Z', attachment });
+    const { events, fold } = parseClaudeTranscript([
+      user('u1', null, 'one'),
+      asst('a1', 'u1', 'm1', { type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'tu1', content: 'x' }]),
+      at('q1', 'r1', { type: 'queued_command', prompt: [{ type: 'text', text: 'mid' }], source_uuid: 'sent-1', commandMode: 'prompt' }),
+      at('q2', 'q1', { type: 'queued_command', prompt: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>', commandMode: 'task-notification' }),
+      asst('a2', 'q2', 'm2', { type: 'text', text: 'final' }, '2026-11-20T10:00:09Z'),
+    ].join('\n'));
+    // under the id it was sent with, one turn's time at its end
+    expect(events.map(e => e.t)).toEqual(['user', 'tool', 'user', 'text', 'worked']);
+    expect(events[2]).toMatchObject({ id: 'sent-1', text: 'mid', steer: true });
+    expect(fold.before.get('sent-1')).toBe('r1');
+  });
+
   it('keeps a queue: each waits for the turn before it, can be edited, reordered, steered, and a stop pauses it', async () => {
     const got: string[] = [];
     let open: (() => void)[] = [];

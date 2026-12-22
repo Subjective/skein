@@ -734,7 +734,7 @@ function ChatBody({ t, th, focused, pane, lg, sub, running, since }: ChatProps &
             onLeaveDown={() => { setBcur(null); if (!toQueue(0) && !toAsk()) composer.current?.focus(false); }}
             onLeaveUp={() => { setBcur(null); if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onOpenSub={id => openSub(th, id)} />}
-          <QueueTray key={th.id} tabId={t.id} items={queue} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
+          <QueueTray key={th.id} tabId={t.id} items={queue} steers={t.kind === 'sub' ? undefined : th.steers} paused={th.queuePaused} running={!!running} cursor={focused ? qcur : null} onCursor={setQcur}
             onLeaveDown={() => { setQcur(null); if (!toAsk()) composer.current?.focus(false); }}
             onLeaveUp={() => { setQcur(null); if (toTray()) return; if (!read.current || !reader.enter(read.current, 'view')) composer.current?.focus(false); }}
             onSteer={id => void api.chat.steerQueued(th.id, id)} onDrop={dropQueued} editing={tc.queued?.id ?? null} onEdit={editQueued} onCancelEdit={cancelQueued}

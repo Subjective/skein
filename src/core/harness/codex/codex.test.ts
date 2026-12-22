@@ -101,6 +101,12 @@ function fakeServer(reply: (method: string, params: Record<string, unknown>) => 
   };
 }
 
+/** Codex reads the message steered in last: its item starts. */
+const readSteer = (srv: ReturnType<typeof fakeServer>, threadId: string) => {
+  const s = srv.got.filter(g => g.method === 'turn/steer').at(-1)!.params;
+  srv.notify('item/started', { threadId, turnId: 'turn-1', item: { type: 'userMessage', id: 'i-steer', clientId: s.clientUserMessageId, content: s.input } });
+};
+
 describe('Codex driver', () => {
   const setup = (thread: object = {}) => {
     const srv = fakeServer(method => {
@@ -179,6 +185,14 @@ describe('Codex driver', () => {
     expect(h.view().find(e => e.id === 'ap-cmd1')).toMatchObject({ t: 'notice', text: 'Always allowed: npm test' });
     await d.send({ text: 'also lint' });
     expect(srv.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { expectedTurnId: 'turn-1' } });
+    // it waits above the composer until Codex reads it, and joins the chat there
+    const users = () => h.view().filter(e => e.t === 'user');
+    expect(h.thread('t1').steers).toMatchObject([{ text: 'also lint' }]);
+    expect(users()).toHaveLength(1);
+    readSteer(srv, 'cx-1');
+    await until(() => users().length === 2);
+    expect(users()[1]).toMatchObject({ text: 'also lint', steer: true });
+    expect(h.thread('t1').steers).toEqual([]);
   });
 
   it('asks requestUserInput as a question card (every question, one with no options too) and answers by question id', async () => {
@@ -274,6 +288,8 @@ describe('Codex driver', () => {
     await d.steerQueued(a);
     expect(srv.got.find(g => g.method === 'turn/steer')?.params).toMatchObject({ expectedTurnId: 'turn-1', input: [{ type: 'text', text: 'second' }] });
     await until(() => h.thread('t1').queue?.length === 1);
+    readSteer(srv, 'cx-1');
+    await until(() => !h.thread('t1').steers?.length);
     expect(h.view().filter(e => e.t === 'user').map(e => (e as { text: string }).text)).toEqual(['first', 'second']);
     // a stop pauses it; resume starts the next
     srv.notify('turn/completed', { threadId: 'cx-1', turn: { id: 'turn-1', status: 'interrupted', error: null, durationMs: 10 } });
@@ -353,9 +369,11 @@ describe('Codex driver', () => {
   });
 
   it('marks a message steered into a running turn, live and in history', async () => {
-    const { h, d } = setup({ sessionId: 'cx-1' });
+    const { srv, h, d } = setup({ sessionId: 'cx-1' });
     await d.send({ text: 'first' });
     await d.send({ text: 'and this' });
+    readSteer(srv, h.thread('t1').sessionId!);
+    await until(() => !h.thread('t1').steers?.length);
     expect(h.view().filter(e => e.t === 'user').map(e => e.t === 'user' && !!e.steer)).toEqual([false, true]);
     const user = (id: string) => ({ type: 'userMessage', id, clientId: null, content: [{ type: 'text', text: 'go', text_elements: [] }] });
     const turns = [

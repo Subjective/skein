@@ -209,6 +209,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   message_thread: no hooks and no automatic notes. A message arrives as an ordinary message whose first line names
   the sender as another thread, not the user (`shared/skein` fromText; the server's instructions say to weigh it below
   the user's words), drawn as "From <pill>" over the bubble (the reader's cursor takes the pill).
+- **A steer shows where it is read** (owner, 2026-12-22): a message sent into a running turn waits over the composer
+  (`ThreadMeta.steers`, "Steering", above the queue; nothing to do on it, so the keys pass it by) and joins the chat when
+  the harness says it read it: Claude Code's `command_lifecycle` started (not in the SDK's types; an older CLI over SSH
+  sends none, so there it shows at once), Codex's `item/started`. One that came too late for Claude's turn starts the
+  next one, which runs with no idle moment between. Claude Code records a mid-turn message as a `queued_command`
+  attachment, which history reads as yours.
 - **Steer, queue and batches** (owner, 2026-12-20; `shared/deliver`): message_thread `deliver: "steer"` (default) goes
   into a working turn, starts a turn on an idle thread and waits in the queue of one waiting on the user; `"queue"`
   waits for the turn to end. A steer takes the sender's own queued messages along (other threads' stay). Thread
