@@ -21,8 +21,13 @@ async function ask(p, text = 'ask') {
   await tray(p).waitFor();
   await settle(p, 200);
 }
-/** The transcript's record of the last answers (textContent: a new reply may not be painted yet, skein-ci-flakes). */
-const answered = p => ({ innerText: () => p.evaluate(() => { const i = [...document.querySelectorAll('.pane.focus .keep.on .col[data-read] .i-ask')].at(-1); return (i?.closest('.note-block') ?? i?.closest('.note-row'))?.textContent ?? ''; }) });
+/** The transcript's record of the last answers. The tray closes at once and the record comes with the agent's event,
+ *  so wait for the one after your last message (textContent: a new reply may not be painted yet, skein-ci-flakes). */
+const answered = p => ({ innerText: async () => (await p.waitForFunction(() => {
+  const col = document.querySelector('.pane.focus .keep.on .col[data-read]'), i = [...col.querySelectorAll('.i-ask')].at(-1), u = [...col.querySelectorAll('.m-user')].at(-1);
+  if (!i || (u && !(u.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING))) return null;
+  return (i.closest('.note-block') ?? i.closest('.note-row'))?.textContent;
+})).jsonValue() });
 
 await test('a question shows on the composer, not in the transcript, and takes the keys', async p => {
   await ask(p);
