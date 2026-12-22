@@ -88,6 +88,9 @@ export interface ThreadMeta {
   /** Messages sent while a turn ran, waiting for it to end; each starts a turn of its own, in order. Codex keeps
    *  them itself (thread/queue/*); Claude Code's are Skein's. */
   queue?: Queued[];
+  /** Messages sent into the running turn that the agent hasn't read yet, oldest first. Each joins the transcript where
+   *  it is read: at the turn's next step, or as the next turn when this one was already on its last reply. Live only. */
+  steers?: Queued[];
   /** Its pull requests' links (core/prs): ones it linked or whose branch it pushed. Kept once found. */
   prs?: string[];
   /** While it waits on you (status 'wait'): what it asks, in a line (the approval's title and the start of its body). */

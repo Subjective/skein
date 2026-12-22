@@ -29,10 +29,14 @@ await test('enter queues while a turn runs; nothing shows in the transcript yet;
   assert.equal(await p.locator('.qtray').getAttribute('aria-label'), '3 queued');
 });
 
-await test('mod-enter steers while a turn runs (into the transcript, not the queue)', async p => {
+await test('mod-enter steers while a turn runs: over the composer until it is read, then in the transcript', async p => {
   await openChat(p, 'Fix session-restore race');
   await composer(p).fill('steer this');
   await composer(p).press(`${mod}+Enter`);
+  const wait = p.locator('.pane.focus .keep.on .qwait');
+  await wait.waitFor();
+  assert.match(await wait.innerText(), /steer this\s*Steering/);
+  assert.ok(!(await users(p)).some(t => t.includes('steer this')));
   await p.locator('.pane.focus .keep.on .m-user', { hasText: 'steer this' }).waitFor();
   assert.equal(await rows(p).count(), 0);
 });

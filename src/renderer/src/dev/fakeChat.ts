@@ -286,17 +286,53 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
     setQueue(thread, rest); turn(thread, head);
   };
   let qn = 0;
+  // a steer waits above the composer until the agent reads it (ThreadMeta.steers): at its next step, or, when the
+  // turn has ended by then, as the next turn
+  const setSteers = (thread: string, steers: Queued[]) => { const t = th(thread); t.steers = steers; emit({ type: 'thread', thread: { ...t } }); };
+  const steer = (thread: string, m: { text: string; images?: string[] }, then?: () => void) => {
+    const s = { id: 's' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) };
+    setSteers(thread, [...(th(thread).steers ?? []), s]);
+    later(thread, 1200, () => {
+      setSteers(thread, (th(thread).steers ?? []).filter(x => x !== s));
+      push(thread, th(thread).status === 'running' ? { ...sent(m), steer: true } as ThreadEvent : sent(m));
+      then?.();
+    });
+  };
   const queue = {
     steer: async (thread: string, qid: string) => {
       const t = th(thread), m = t.queue?.find(x => x.id === qid); if (!m) return;
       setQueue(thread, t.queue!.filter(x => x !== m));
-      if (t.status === 'running') push(thread, sent(m)); else turn(thread, m);
+      if (t.status === 'running') steer(thread, m); else turn(thread, m);
     },
     remove: async (thread: string, qid: string) => setQueue(thread, (th(thread).queue ?? []).filter(x => x.id !== qid)),
     edit: async (thread: string, qid: string, text: string, images?: string[]) => setQueue(thread, (th(thread).queue ?? []).map(x => x.id === qid ? { ...x, text, images: images ?? x.images } : x)),
     order: async (thread: string, ids: string[]) => { const q = th(thread).queue ?? []; setQueue(thread, ids.map(i => q.find(x => x.id === i)!).filter(Boolean)); },
     resume: async (thread: string) => { setQueue(thread, th(thread).queue ?? [], false); next(thread); },
     hold: async (thread: string, qid: string | null) => { if (qid) held.set(thread, qid); else { held.delete(thread); next(thread); } },
+  };
+  // the turn a message of yours starts, or goes on with
+  const work = (thread: string, m: ChatSend) => {
+    // say "background" and the agent starts background processes (tests/ui background)
+    if (/\bbackground\b/i.test(m.text)) background(thread);
+    // say "parallel" and three tool calls run at once (a folded run with a spinner) and end with the turn (tests/ui chat "G while tool calls run")
+    if (/\bparallel\b/i.test(m.text)) {
+      const x = /\bslowly\b/i.test(m.text) ? 8 : 1, ts = [tool('Read', 'sessions/restore.ts'), tool('Grep', 'lastActive'), tool('Shell', 'pnpm test sessions')];
+      later(thread, 200 * x, () => ts.forEach(t => push(thread, { ...t, status: 'running' } as ThreadEvent)));
+      later(thread, 700 * x, () => ts.forEach(t => push(thread, t, true)));
+    }
+    if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
+    // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
+    // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)
+    // ask for a "diagram" and the reply draws a Mermaid flowchart, then one that can't be drawn (tests/ui chat)
+    // ask for a "markdown sample" and the reply draws every kind of Markdown (tests/ui chat "reader: j / k through every kind of Markdown")
+    // ask for "paths" and the reply names files in inline code: some there, some not (tests/ui chat "paths in inline code")
+    // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
+    reply(thread, /\bimages\b/i.test(m.text) ? 'Here is the screenshot:\n\n![The app](docs/screenshot.png)\n\nAnd one that is gone: ![Old logo](docs/old-logo.png)'
+      : /\bdiagram\b/i.test(m.text) ? DIAGRAM_MD
+      : /\bmarkdown sample\b/i.test(m.text) ? SAMPLE_MD
+      : /\bpaths\b/i.test(m.text) ? 'Saved `C:\\Users\\you\\Pictures\\fun.png`. The types are in `sessions/types.ts:2`, the hosts in `/etc/hosts`; `sessions/missing.ts` is gone, `sessions` is a folder and `foo.bar` is code.'
+      : /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
+      : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
   };
   return {
     settings,
@@ -378,32 +414,14 @@ export function fakeChat(emit: (e: SkeinEvent) => void, threads: ThreadMeta[]) {
       if (m.queue && th(thread)?.status === 'running') { setQueue(thread, [...(th(thread).queue ?? []), { id: 'q' + ++qn, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }]); return; }
       if (m.retry) { const list = ev(thread); const e = list[list.length - 1]; if (e?.t === 'error') { list.pop(); emit({ type: 'chat', thread, event: { t: 'notice', id: e.id, text: 'Retrying' }, replace: true }); } }
       else if (m.resume) push(thread, { t: 'notice', id: id(), text: 'Continued' });
-      else push(thread, th(thread).status === 'running' ? { ...sent(m), steer: true } as ThreadEvent : sent(m));   // a steer, as the drivers mark it
-      // say "background" and the agent starts background processes (tests/ui background)
-      if (/\bbackground\b/i.test(m.text)) background(thread);
-      // say "parallel" and three tool calls run at once (a folded run with a spinner) and end with the turn (tests/ui chat "G while tool calls run")
-      if (/\bparallel\b/i.test(m.text)) {
-        const x = /\bslowly\b/i.test(m.text) ? 8 : 1, ts = [tool('Read', 'sessions/restore.ts'), tool('Grep', 'lastActive'), tool('Shell', 'pnpm test sessions')];
-        later(thread, 200 * x, () => ts.forEach(t => push(thread, { ...t, status: 'running' } as ThreadEvent)));
-        later(thread, 700 * x, () => ts.forEach(t => push(thread, t, true)));
-      }
-      if (th(thread).queuePaused) setQueue(thread, th(thread).queue ?? [], false);   // a turn you start resumes the queue
-      // ask for "links" and the reply holds every kind a reply links to (tests/ui chat "links in a reply");
-      // ask for "images" and the reply shows the project's screenshot, and one image that isn't there (tests/ui chat)
-      // ask for a "diagram" and the reply draws a Mermaid flowchart, then one that can't be drawn (tests/ui chat)
-      // ask for a "markdown sample" and the reply draws every kind of Markdown (tests/ui chat "reader: j / k through every kind of Markdown")
-      // ask for "paths" and the reply names files in inline code: some there, some not (tests/ui chat "paths in inline code")
-      // say "slowly" and the turn takes 8 times as long (tests/ui chat "a running turn's Working line")
-      reply(thread, /\bimages\b/i.test(m.text) ? 'Here is the screenshot:\n\n![The app](docs/screenshot.png)\n\nAnd one that is gone: ![Old logo](docs/old-logo.png)'
-        : /\bdiagram\b/i.test(m.text) ? DIAGRAM_MD
-        : /\bmarkdown sample\b/i.test(m.text) ? SAMPLE_MD
-        : /\bpaths\b/i.test(m.text) ? 'Saved `C:\\Users\\you\\Pictures\\fun.png`. The types are in `sessions/types.ts:2`, the hosts in `/etc/hosts`; `sessions/missing.ts` is gone, `sessions` is a folder and `foo.bar` is code.'
-        : /\blinks\b/i.test(m.text) ? `See [the README](README.md#L3), [the types](${th(thread).dir}/sessions/types.ts:2), [Open the mockup HTML](mockups/index.html), [the docs](https://example.com/skein) and [an odd one](ftp://example.com/x). The preview runs at http://localhost:3020/d/stuff?ho=da&ha=sa.`
-        : 'This is the browser preview, so no agent is attached. In the app the reply streams in here, and the same turn shows in the thread\'s terminal view.', /\bslowly\b/i.test(m.text) ? 8 : 1);
+      else if (th(thread).status === 'running') { steer(thread, m, () => work(thread, m)); return; }
+      else push(thread, sent(m));
+      work(thread, m);
     },
     interrupt: async (thread: string) => {
       for (const t of timers.get(thread) || []) clearTimeout(t);
       timers.delete(thread);
+      if (th(thread).steers?.length) { for (const s of th(thread).steers!) push(thread, { ...sent(s), steer: true } as ThreadEvent); setSteers(thread, []); }
       const list = ev(thread), last = list[list.length - 1];
       if (last?.t === 'text' && last.streaming) push(thread, { ...last, streaming: false }, true);
       push(thread, { t: 'interrupted', id: id() });
