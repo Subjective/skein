@@ -24,6 +24,18 @@ describe('forks', () => {
   });
 });
 
+describe('archiving', () => {
+  const fake = { rows: () => [], put: () => {} } as unknown as import('./store').Store;
+  it('notes when a thread comes back, leaving its place in the list alone', () => {
+    const threads = new Threads(fake), t = threads.create({ harness: 'claude', machine: 'local', dir: '/w', view: 'chat' });
+    threads.update(t.id, { updatedAt: 5, archived: true });
+    expect(threads.get(t.id).restoredAt).toBeUndefined();
+    const back = threads.update(t.id, { archived: false });
+    expect(back.restoredAt).toBeGreaterThan(5);
+    expect(back.updatedAt).toBe(5);
+  });
+});
+
 describe('discovery titles', () => {
   const fake = { rows: () => [], put: () => {} } as unknown as import('./store').Store;
   const f = (title?: string) => ({ harness: 'claude' as const, sessionId: 's1', dir: '/w', title, updatedAt: 1, createdAt: 1 });

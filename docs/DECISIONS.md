@@ -371,6 +371,12 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   machine's projects (UI state `pinnedDirs`; its pin shows where the compose button does). Archive chats keeps the
   project, empty; Remove project archives its threads too (Skein only) and drops it; one Undo each. A thread you
   mark unread while it is on screen stays unread until you leave it or open it again.
+- **Auto-archive** (owner, 2026-12-22; `shared/autoArchive`, `state/autoArchive`): Settings > General, off until turned
+  on, then after 7 days without activity, or any number of days. Skein only, as archiving is. Pinned, unread, working and
+  waiting threads stay, as do ones open in a tab of any workspace; a side chat in use keeps its thread. It looks every
+  minute and when Settings closes, not under an open menu, dialog or toast. The machine's sessions are read first, so one
+  you went on with outside Skein stays, and an offline machine's threads wait. One toast, with Undo. A restored thread
+  gets the same days again.
 - **More right-click menus** (owner, 2026-12-03): one shared menu (`ui/contextmenu`), letters pick rows, no ⌘ keys.
   Files tree: the ⋯ menu's path rows (a folder has no Copy contents). File editor: Cut, Copy, Paste only (a
   right-click keeps the selection). Tab: Close, Close others, Split right / down (the tab moves to a new split),

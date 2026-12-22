@@ -796,6 +796,9 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .s-txt span { font-size: 12.500px; color: var(--fg-3); }
 .s-row .seg.txt button { height: 26px; padding: 0 14px; font-size: 12.500px; }
 .s-row .btn.sm { margin: 0; min-width: 58px; justify-content: center; }
+.s-num { display: flex; align-items: center; gap: 8px; font-size: 12.500px; color: var(--fg-2); }
+.s-num input { width: 52px; height: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--comp); color: var(--fg); font: inherit; text-align: center; transition: border-color var(--ease); }
+.s-num input:focus { border-color: var(--fg-3); }
 .s-row kbd { font-size: 12px; padding: 3px 8px; }
 .swb { display: grid; place-items: center; padding: 4px; }
 .swb .sw { width: 34px; height: 20px; }
