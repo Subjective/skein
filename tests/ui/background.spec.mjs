@@ -44,7 +44,7 @@ const insets = p => p.evaluate(() => [...document.querySelectorAll('.pane.focus 
 
 await test('the trays sit on the composer (and on each other) with the same room below their rows as above', async p => {
   for (const dpr of [1, 1.5]) {
-    const q = await page({ dpr });
+    const q = await page(p.context().browser(), { dpr });
     await openChat(q, 'Tidy PowerShell profile', false);
     await composer(q).click();
     await q.keyboard.insertText('Start the dev server in the background'); await q.keyboard.press('Enter');
