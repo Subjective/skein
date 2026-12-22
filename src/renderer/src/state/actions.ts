@@ -437,6 +437,12 @@ export function save() {
 
 export function notImplemented(what: string) { toast(`${what} is not built yet`); }
 
+/** Look for sessions on a machine started or continued outside Skein. A remote machine's new ones arrive as thread events. */
+export async function discover(m: string) {
+  const found = await api.threads.discover(m);
+  if (found.length) update(s => { const known = new Set(s.threads.map(t => t.id)); s.threads = [...s.threads, ...found.filter(t => !known.has(t.id))]; });
+}
+
 // ---------- archiving ----------
 /** Archive a thread (or bring it back). Archiving closes every tab and popup showing it, its side chats and its
  *  subagents, in every workspace; the toast's Undo brings the thread and those tabs back where they were. A side

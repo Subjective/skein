@@ -39,7 +39,7 @@ export class Threads {
     // activity moves a thread up the Recent list: a turn starting or ending, or it asking you something. Marking a
     // reply read or unread is not activity.
     const moved = patch.status && prev && patch.status !== prev.status && patch.status !== 'unread' && !(prev.status === 'unread' && patch.status === 'idle');
-    const t = { ...prev, ...(moved && patch.updatedAt === undefined ? { updatedAt: Date.now() } : {}), ...patch, id };
+    const t = { ...prev, ...(moved && patch.updatedAt === undefined ? { updatedAt: Date.now() } : {}), ...(prev.archived && patch.archived === false ? { restoredAt: Date.now() } : {}), ...patch, id };
     this.record(t); this.store.put('threads', id, t); emit({ type: 'thread', thread: t });
     return t;
   }

@@ -1,12 +1,14 @@
 // Overlays opened by commands: palette, : line, pane search, workspaces, machines, keyboard sheet, settings.
 // All are the shared Menu or Dialog, so they look and key the same.
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import type { DirEntry, Machine, ThreadMeta } from '@shared/types';
+import { MAX_ARCHIVE_DAYS } from '@shared/autoArchive';
 import { ALIASES, COMMANDS, Keymap, parseVimrc, toVimKeys } from '../input/keymap';
 import { kb } from '../input/platform';
 import type { Surface } from '../input/dispatcher';
 import { api } from '../api';
 import * as A from '../state/actions';
+import { archiveDays, archiveIdle } from '../state/autoArchive';
 import { allTabs, mkTab, type Pane, type Tab, type Workspace } from '../state/layout';
 import { machine, openLayer, S, thread, topLayer, update, useApp, ws } from '../state/store';
 import { fuzzyTop } from '../ui/fuzzy';
@@ -526,7 +528,18 @@ function KeysSheet({ close }: { close: () => void }) {
 }
 
 // ---------- settings ----------
-interface Row { label: string; desc?: string; seg?: [string, string][]; get?: () => string; set?: (v: string) => void; sw?: () => boolean; toggle?: () => void; btn?: string; run?: () => void; extra?: React.ReactNode; preview?: (v: string) => React.ReactNode }
+/** A whole number typed in place, from 1 to `max`: each valid one is kept as it is typed; left empty, the last one stays. */
+const NumField = forwardRef<HTMLInputElement, { label: string; num: NonNullable<Row['num']>; onFocus: () => void; onBlur: () => void }>(function NumField({ label, num, onFocus, onBlur }, ref) {
+  const [text, setText] = useState<string | null>(null), n = num.get();
+  return (
+    <label className="s-num">
+      <input ref={ref} aria-label={label} inputMode="numeric" autoComplete="off" value={text ?? n}
+        onFocus={e => { setText(String(n)); e.currentTarget.select(); onFocus(); }} onBlur={() => { setText(null); onBlur(); }}
+        onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, String(num.max).length); setText(v); if (+v) num.set(Math.min(num.max, +v)); }} />
+      <span>{n === 1 ? num.unit : num.unit + 's'}</span>
+    </label>);
+});
+interface Row { label: string; desc?: string; seg?: [string, string][]; get?: () => string; set?: (v: string) => void; sw?: () => boolean; toggle?: () => void; btn?: string; run?: () => void; num?: { get: () => number; set: (n: number) => void; max: number; unit: string }; extra?: React.ReactNode; preview?: (v: string) => React.ReactNode }
 /** A titled card of rows; the first group of a section usually has no title. */
 interface Group { title?: string; rows: Row[] }
 
@@ -562,12 +575,18 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
   const [peek, setPeek] = useState<{ row: string; v: string } | null>(null);
   const { kb: keyed, onKey, pointer } = useKeyCursor();
   const cursor = s.settings.vim && keyed;
+  const field = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => () => void archiveIdle(), []);   // it waits while this is open, so days passed on the way to yours don't count
   const sections: [string, string, Group[]][] = [
     ['General', 'sliders', [{ rows: [
       { label: 'Default view', desc: 'How new threads open', seg: [['chat', 'Chat'], ['term', 'Terminal']], get: () => s.settings.defaultView, set: v => setSetting({ defaultView: v as never }) },
       { label: 'Sidebar', desc: 'How threads are listed', seg: [['grouped', 'Folder'], ['groups', 'Group'], ['harness', 'Harness'], ['recent', 'Recent']], get: () => s.settings.sideView, set: v => setSetting({ sideView: v as never }) },
       { label: 'Messages during a turn', desc: 'Queue them for when it ends, or steer it now', seg: [['queue', 'Queue'], ['steer', 'Steer']], get: () => s.settings.followUp || 'queue', set: v => setSetting({ followUp: v as never }) },
       { label: 'On launch', desc: 'Reopen your last workspaces or start fresh', seg: [['restore', 'Restore'], ['empty', 'Start empty']], get: () => s.settings.launch || 'restore', set: v => setSetting({ launch: v as never }) },
+    ] }, { title: 'Archive', rows: [
+      { label: 'Auto-archive threads', desc: 'Pinned, unread and open threads stay', sw: () => !!s.settings.autoArchive, toggle: () => setSetting({ autoArchive: !s.settings.autoArchive }) },
+      ...(s.settings.autoArchive ? [{ label: 'Archive after', desc: 'Time without activity', num: { get: archiveDays, set: (n: number) => void setSetting({ archiveDays: n }), max: MAX_ARCHIVE_DAYS, unit: 'day' } }] : []),
     ] }]],
     ['Appearance', 'sun', [
       { rows: [{ label: 'Theme', desc: 'Light, dark, or match the system', seg: [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], get: () => s.settings.theme, set: v => setSetting({ theme: v as never }) }] },
@@ -595,13 +614,15 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
   const groups = sections[sec][2];
   const rows = groups.flatMap(g => g.rows);
   const r = rows[Math.min(row, rows.length - 1)];
-  const step = (x: Row, d: number) => { if (!x.seg || !x.get || !x.set) return; const i = x.seg.findIndex(o => o[0] === x.get!()); x.set(x.seg[(i + d + x.seg.length) % x.seg.length][0]); };
-  const press = (x: Row) => { if (x.seg) step(x, 1); else if (x.toggle) x.toggle(); else x.run?.(); };
+  const step = (x: Row, d: number) => { if (x.num) { x.num.set(Math.max(1, Math.min(x.num.max, x.num.get() + d))); return; } if (!x.seg || !x.get || !x.set) return; const i = x.seg.findIndex(o => o[0] === x.get!()); x.set(x.seg[(i + d + x.seg.length) % x.seg.length][0]); };
+  const press = (x: Row) => { if (x.seg) step(x, 1); else if (x.num) field.current?.focus(); else if (x.toggle) x.toggle(); else x.run?.(); };
   const goSec = (i: number) => { setSec(Math.max(0, Math.min(sections.length - 1, i))); setRow(0); };
   useDialogSurface({
-    onEsc: () => { onKey(); if (col === 'rows') setCol('nav'); else close(); },
+    mode: () => (typing ? 'INSERT' : 'NORMAL'),
+    onEsc: () => { onKey(); if (typing) field.current?.blur(); else if (col === 'rows') setCol('nav'); else close(); },
     key: k => {
       onKey();
+      if (typing) { if (k === 'enter' || k === 'tab' || k === 'shift-tab') { field.current?.blur(); return true; } return false; }
       if (k === 'q') { close(); return true; }
       if (col === 'nav') {
         if (k === 'j' || k === 'down') { goSec(sec + 1); return true; }
@@ -616,12 +637,12 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
       if (k === 'G') { setRow(rows.length - 1); return true; }
       if (k === 'g') { setRow(0); return true; }
       if (k === 'shift-tab') { setCol('nav'); return true; }
-      if (k === 'l' || k === 'right') { if (r?.seg) step(r, 1); else if (r?.sw && !r.sw()) r.toggle?.(); return true; }
-      if (k === 'h' || k === 'left') { if (r?.seg) step(r, -1); else if (r?.sw?.()) r.toggle?.(); else setCol('nav'); return true; }
+      if (k === 'l' || k === 'right') { if (r?.seg || r?.num) step(r, 1); else if (r?.sw && !r.sw()) r.toggle?.(); return true; }
+      if (k === 'h' || k === 'left') { if (r?.seg || r?.num) step(r, -1); else if (r?.sw?.()) r.toggle?.(); else setCol('nav'); return true; }
       if (k === 'enter' || k === 'space') { if (r) press(r); return true; }
       return k.length === 1 || k === 'tab';
     },
-  }, [sec, row, col, rows.length, s.settings]);
+  }, [sec, row, col, rows.length, s.settings, typing]);
   let n = -1;
   return (
     <Dialog onClose={close} className="settings" label="Settings">
@@ -638,12 +659,13 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
                 const i = ++n, cur = cursor && col === 'rows' && i === row;
                 const shown = peek?.row === x.label ? peek.v : cur && x.preview && x.get ? x.get() : null;
                 return (
-                  <div key={x.label} className={cx('s-row', cur && 'cur')} onMouseMove={() => { if (i !== row || col !== 'rows') { setRow(i); setCol('rows'); } }}>
+                  <div key={x.label} className={cx('s-row', cur && 'cur')} onMouseMove={() => { if (!typing && (i !== row || col !== 'rows')) { setRow(i); setCol('rows'); } }}>
                     <div className="s-txt"><b>{x.label}</b>{x.desc && <span>{x.desc}</span>}</div>
                     {x.extra}
                     {x.seg ? <div className="seg txt" onMouseLeave={() => setPeek(null)}>{x.seg.map(([v, l]) => <button key={v} className={cx(x.get?.() === v && 'on')} aria-pressed={x.get?.() === v}
                         onMouseEnter={x.preview ? () => setPeek({ row: x.label, v }) : undefined} onClick={() => x.set?.(v)}>{l}</button>)}</div>
                       : x.sw ? <Switch large on={x.sw()} onChange={() => x.toggle?.()} label={x.label} />
+                      : x.num ? <NumField ref={field} label={x.label} num={x.num} onFocus={() => { setRow(i); setCol('rows'); setTyping(true); }} onBlur={() => setTyping(false)} />
                       : x.btn ? <button className="btn sm" onClick={() => x.run?.()}>{x.btn}</button> : null}
                     {shown && x.preview?.(shown)}
                   </div>

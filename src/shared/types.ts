@@ -60,6 +60,8 @@ export interface ThreadMeta {
   perm?: string;
   pinned?: boolean;
   archived?: boolean;
+  /** When it last came back from Archived: auto-archive counts its idle days from here. */
+  restoredAt?: number;
   createdAt: number;
   updatedAt: number;
   status: ThreadStatus;
@@ -219,6 +221,9 @@ export interface Settings {
   vimrc: string;
   /** What a new start shows: the last session's workspaces and layouts, or one empty workspace. */
   launch?: 'restore' | 'empty';
+  /** Archive threads with no activity for `archiveDays` (absent: shared/autoArchive's ARCHIVE_DAYS). Off unless true. */
+  autoArchive?: boolean;
+  archiveDays?: number;
   termFont?: string;
   /** How much of an agent's steps a turn shows (absent: compact). */
   density?: Density;

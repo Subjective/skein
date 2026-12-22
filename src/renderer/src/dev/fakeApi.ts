@@ -201,7 +201,7 @@ export const fakeApi: SkeinBridge = {
     },
     update: async (id, patch) => {
       const t = threads.find(x => x.id === id)!, before = { ...t };
-      Object.assign(t, patch); emit({ type: 'thread', thread: t });
+      Object.assign(t, before.archived && patch.archived === false ? { restoredAt: Date.now() } : {}, patch); emit({ type: 'thread', thread: t });
       if (patch.model !== undefined || patch.effort !== undefined || patch.perm !== undefined) chat.settings.changed(before, t);
       return t;
     },

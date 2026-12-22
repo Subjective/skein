@@ -2,7 +2,8 @@
 import { useEffect } from 'react';
 import { api } from '../api';
 import type { ThreadMeta } from '@shared/types';
-import { currentTab, markRead, turnEnded } from '../state/actions';
+import { currentTab, discover, markRead, turnEnded } from '../state/actions';
+import { archiveIdle } from '../state/autoArchive';
 import { allTabs, leaves, type Workspace as Ws } from '../state/layout';
 import { listenDisk, vimrcDir } from '../views/tools/buffers';
 import { S, thread, toast, update, useApp } from '../state/store';
@@ -43,11 +44,11 @@ function rediscover(remote = false) {
   const now = Date.now();
   if (now - lastLocal > 15_000) {
     lastLocal = now;
-    void api.threads.discover('local').then(found => { if (found.length) update(s => { const known = new Set(s.threads.map(t => t.id)); s.threads = [...s.threads, ...found.filter(t => !known.has(t.id))]; }); }, () => {});
+    void discover('local').catch(() => {});
   }
   if (remote && now - lastRemote > 300_000) {
     lastRemote = now;
-    for (const m of S.machines) if (m.ssh && m.link === 'up') void api.threads.discover(m.id).catch(() => {});   // new ones arrive as thread events
+    for (const m of S.machines) if (m.ssh && m.link === 'up') void discover(m.id).catch(() => {});
   }
 }
 
@@ -106,6 +107,7 @@ export async function boot() {
   // remote machines when you come back (at most every 5 minutes: each look is an ssh round trip)
   setInterval(() => rediscover(), 60_000);
   addEventListener('focus', () => rediscover(true));
+  void archiveIdle(); setInterval(() => void archiveIdle(), 60_000);
   // ctrl-p opens at once: keep the focused folder's file index warm (a missing one is made, an old one renewed)
   setTimeout(prewarmFiles, 1500); setInterval(prewarmFiles, 5000);
   for (const m of machines) if (m.ssh) void api.machines.connect(m.id);
