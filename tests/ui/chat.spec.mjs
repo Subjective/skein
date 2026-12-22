@@ -2269,7 +2269,7 @@ await test('model picker: Codex persistent mode is the ∞ button after the effo
   assert.ok(await menu.locator('.eff.pon').count(), 'the track greys out');
   assert.equal(await menu.locator('.eff .et span.on').count(), 0, 'no level is lit');
   await chipReads(chip, 'GPT-6.3 Astra Persistent', 'the chip says so');
-  assert.equal(await chip.locator('.i-infinity').count(), 1, 'with the ∞ mark');
+  assert.equal(await chip.locator('.i-infinity').count(), 0, 'the ∞ is the picker\'s button only, not on the chip');
   await menu.locator('.eff .infb').click();
   assert.equal(await menu.locator('.eff .eh b').innerText(), 'High', 'off: back to the level it had');
   // keys: l past the last stop lands on ∞, h steps back onto the track
