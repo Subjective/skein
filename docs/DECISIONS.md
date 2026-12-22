@@ -60,6 +60,8 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   file is never reformatted. The cursor never rests on hidden text (h l w b cross into the next cell), `j` / `k` keep
   the column, typing `tab` / `enter` go to the next cell / row (adding one past the end), `o` / `O` add a row, and the
   editor's menu inserts and deletes rows and columns. The raw table is the Source view's.
+- Table columns don't get skinny (owner, 2026-12-21): titles and short cells keep one line, longer cells a minimum width,
+  and a table that doesn't fit scrolls sideways: in its own box in a reply, with the page in the Preview.
 - Existing sessions and their titles come from the harnesses: Claude Code's `listSessions()` (its /rename title, else
   its generated title, else a prompt) and Codex's `thread/list` (the thread's name, else its preview). On SSH machines
   Codex is asked the same way; Claude Code's transcripts are read there (head and tail), since the SDK can't reach them.

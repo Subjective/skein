@@ -57,9 +57,9 @@ function plain(s: string, key: number, links: boolean): ReactNode[] {
 }
 
 /** A table cell up to SHORT source characters is a label or a value, kept on one line (`.n`); one longer than PROSE
- *  is prose, which keeps a column wide enough to read (`.w`). */
+ *  is prose, which keeps a column wide enough to read (`.w`); one between keeps enough for about two lines (`.m`). */
 const SHORT = 24, PROSE = 40;
-const fit = (c: { from: number; to: number } | null) => !c ? undefined : c.to - c.from <= SHORT ? 'n' : c.to - c.from > PROSE ? 'w' : undefined;
+const fit = (c: { from: number; to: number } | null) => !c ? undefined : c.to - c.from <= SHORT ? 'n' : c.to - c.from > PROSE ? 'w' : 'm';
 
 const parser = base.configure([Table, TaskList, Strikethrough]);
 type SyntaxNode = ReturnType<typeof parser.parse>['topNode'];
