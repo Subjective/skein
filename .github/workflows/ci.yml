@@ -64,7 +64,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      # no --with-deps: the runner has Chromium's libraries, and the extra fonts' mirror can stall for minutes
+      - run: pnpm exec playwright install --only-shell chromium
       - name: UI tests
         run: pnpm test:ui --workers=2 --shard=${{ matrix.shard }}/4
       - name: Failure screenshots
