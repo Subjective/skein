@@ -194,12 +194,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     mode,
     key: (k, e) => {
       const v = view.current; if (!v) return false;
-      const cm = cmOf(v); if (!cm) return false;
+      const cm = cmOf(v);   // none with Vim keys off: the owner's keys (ctrl-s) still come first
       keepBridge();
       visualRef.current();
       const m = mode(), still = idle(cm) && !held.current;
       if (props.current.onKey?.(k, { mode: m, idle: still && m === 'NORMAL', held: held.current })) { held.current = ''; return true; }
-      if (!S.settings.vim) return v.hasFocus ? 'native' : false;
+      if (!S.settings.vim || !cm) return v.hasFocus ? 'native' : false;
       // p / P with the register empty put the system clipboard (input/register: forPut)
       if ((k === 'p' || k === 'P') && m !== 'INSERT' && still && !getReg().text) {
         void forPut().then(r => { if (r.text) feedPut(r.text, r.line, k); });
