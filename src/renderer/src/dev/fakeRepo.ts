@@ -56,6 +56,13 @@ export const fakeMedia: Record<string, string> = {
   'docs/scan.pdf': '/src/dev/media/scan.pdf',
   'resources/icon.png': '/src/dev/media/icon.png',
 };
+/** A spreadsheet to open: words, numbers, a quoted cell with commas, one with a line break, a short row, then enough rows to scroll. */
+const usage = 'Date,Harness,Model,Threads,Tokens,Cost,Notes\n'
+  + '2026-12-01,Claude Code,Opus,14,"1,204,500",$18.42,"Release week, mostly reviews"\n'
+  + '2026-12-01,Codex,GPT-6.3,6,412000,$5.10,\n'
+  + '2026-12-02,Claude Code,Sonnet,9,"688,120",$4.75,"First line\nSecond line"\n'
+  + '2026-12-02,Pi\n'
+  + Array.from({ length: 200 }, (_, i) => `2026-12-${String(3 + (i >> 3)).padStart(2, '0')},${['Claude Code', 'Codex', 'Antigravity', 'Pi'][i % 4]},${['Opus', 'GPT-6.3', 'Gemini', 'Sonnet'][i % 4]},${(i * 7) % 23},${(i * 7919) % 900000},$${((i * 37) % 900 / 100).toFixed(2)},${i % 9 ? '' : 'Checked'}\n`).join('');
 const c1 = T({
   'README.md': '# Skein\n\nThreads for Claude Code and Codex.\n\n## Build\n\n1. Install pnpm\n2. Run `pnpm dev`\n',
   'package.json': '{\n  "name": "skein",\n  "version": "0.1.0",\n  "private": true\n}\n',
@@ -67,6 +74,7 @@ const c1 = T({
   'docs/notes.txt': 'Notes\n',
   'docs/PLAN.md': '# Release plan\n\nShip the **CodeMirror editor** behind a draft PR, then make *Preview* editable. See [the guide](GUIDE.md) and `pnpm test`.\n\n## Checklist\n\n- [x] Rebase on main\n- [ ] Try it on Windows\n- [ ] Write the ~~old~~ new docs\n\n> Josh: keep the preview rendered while editing, where it makes sense.\n\n## Numbers\n\n| Suite | Tests |\n|-------|------:|\n| Unit  |   239 |\n| UI    |   263 |\n\n```ts\nexport const live = true;\n```\n\n```python\ndef restore(store, ids: list[str]) -> int:\n    \"\"\"Reopen saved threads; returns how many came back.\"\"\"\n    n = 0\n    for i in ids:  # oldest first\n        if store.load(i) is not None:\n            n += 1\n    return n\n```\n\n---\n\n1. Rendered headings, emphasis and links\n2. Tables drawn, code raw\n',
   'docs/TABLES.md': '# Harnesses\n\nWhat each one gives Skein:\n\n| Harness | Transport | Subagents | Notes |\n|:--------|:---------:|----------:|-------|\n| Claude Code | SDK | **yes** | sessions in `~/.claude` |\n| Codex | app-server | v2 | |\n| Antigravity | ACP | yes | *preview* |\n\nThe end.\n',
+  'docs/usage.csv': usage,
   'docs/FLOW.md': '# Flow\n\nHow a thread starts:\n\n```mermaid\nsequenceDiagram\n  participant Y as You\n  participant S as Skein\n  participant A as Agent\n  Y->>S: New thread\n  S->>A: Start session\n  A-->>S: Ready\n  S-->>Y: Composer\n```\n\nThe end.\n',
   'docs/SHOTS.md': '# Screenshots\n\nThe app, from this folder:\n\n![The app](screenshot.png)\n\nThe icon, from the project root: ![Icon](/resources/icon.png) and one that is gone: ![Old logo](old-logo.png)\n\nThe end.\n',
   'docs/report.html': "<!doctype html>\n<html>\n<head>\n  <meta charset=\"utf-8\">\n  <title>Release report</title>\n  <link rel=\"stylesheet\" href=\"report.css\">\n</head>\n<body>\n  <h1>Release report</h1>\n  <p class=\"lede\">Session restore, before and after the race fix.</p>\n  <img src=\"../resources/icon.png\" alt=\"Skein\" width=\"64\" height=\"64\">\n  <p id=\"out\">Scripts are off.</p>\n  <button id=\"count\" type=\"button\">Clicked 0 times</button>\n  <script>\n    document.getElementById('out').textContent = 'Scripts run in the preview.';\n    let n = 0;\n    document.getElementById('count').addEventListener('click', e => { e.target.textContent = `Clicked ${++n} times`; });\n  </script>\n</body>\n</html>\n",

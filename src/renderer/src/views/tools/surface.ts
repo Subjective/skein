@@ -11,11 +11,13 @@ export interface ReaderSpec {
   /** Whether a field in the view has the keys now. Without it, any field registered for the tab is taken to (so a
    *  field that handed the keys back but stays mounted, the file's editor, would keep them after a popup). */
   fieldOwns?: () => boolean;
+  /** For a surface with a field of its own (a spreadsheet's cell): an insert map (jk) fired in it. */
+  imap?: (first: string) => void;
 }
 
 export function useSurface(tabId: string, focused: boolean, spec: ReaderSpec) {
   const ref = useRef(spec); ref.current = spec;
-  const proxy = useRef<Surface>({ kind: spec.kind || 'reader', mode: () => ref.current.mode(), key: (k, e) => ref.current.key(k, e) }).current;
+  const proxy = useRef<Surface>({ kind: spec.kind || 'reader', mode: () => ref.current.mode(), key: (k, e) => ref.current.key(k, e), ...(spec.imap && { imap: (f: string) => ref.current.imap?.(f) }) }).current;
   const un = useRef<(() => void) | null>(null);
   const own = () => { un.current?.(); un.current = registerTab(tabId, proxy); update(s => { s.tick++; }); };
   useEffect(() => {

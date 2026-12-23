@@ -124,6 +124,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   theme, its UI uses Skein's tokens, and its dark-mode invert is set so the white page lands on `--bg`. Its fonts
   ship in the build (scripts/excalidraw-assets.mjs); its CDN fallback is dropped from each font face, since the CSP
   refuses it.
+- **CSV and TSV: a grid over the file's text** (views/tools/csv.ts, SheetView.tsx; Josh, 2026-12-23). No library: a cell
+  keeps where it is in the text, so an edit rewrites only that cell and the diff shows only that. Rows and columns off
+  screen are not drawn. The first row is held in view when it reads as a header. The delimiter is found from the first lines.
 - **Browser on an SSH machine**: localhost (and 127.0.0.1, ::1, 0.0.0.0) means that machine. Main forwards the
   port with `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:<free port>:localhost:<port>` on a connection of its
   own (a ControlMaster would keep the forward after we let go), waits until the local port accepts, and the page
