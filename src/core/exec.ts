@@ -50,7 +50,12 @@ export const LINK_FAILED = 255;
 
 /** Spawn a process on the machine. For SSH, `cmd` is joined into one POSIX command line run by the login shell. */
 export function spawnOn(m: Machine, cmd: string[], o: SpawnOptions & { cwd?: string; posixCwd?: string } = {}): ChildProcess {
-  if (!m.ssh) return spawn(cmd[0], cmd.slice(1), { ...o, windowsHide: true, shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd[0]) });
+  if (!m.ssh) {
+    // npm's Windows shims are batch files, which only cmd.exe runs, and Node hands it the words as they are
+    const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd[0]);
+    const [exe, ...args] = shell ? cmd.map(a => (/[\s&()^]/.test(a) ? `"${a}"` : a)) : cmd;
+    return spawn(exe, args, { ...o, windowsHide: true, shell });
+  }
   const line = (o.posixCwd ? `cd ${o.posixCwd} && ` : '') + 'exec ' + cmd.map(sq).join(' ');
   const { cwd: _cwd, posixCwd: _p, ...rest } = o;
   const p = spawn(sshBin(), [...sshBase(m), loginWrap(line)], { ...rest, env: { ...sshEnv(m), ...(rest.env || {}) }, windowsHide: true });

@@ -6,3 +6,6 @@ const IDLE = /^✳\s/;
 
 /** Whether a harness's terminal title says a turn is running. */
 export const titleRunning = (raw: string) => SPIN.test(raw) && !IDLE.test(raw);
+
+/** The name in Pi's title ("π - <session name> - <folder>"); '' for a session with none ("π - <folder>"). */
+export const piTitle = (raw: string) => /^π - (.+) - .+$/.exec(raw)?.[1].trim() ?? '';

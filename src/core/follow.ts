@@ -1,6 +1,6 @@
 // Live follow of a thread's transcript, for sessions written by something other than Skein's chat driver: a
-// `claude` or `codex` started in another terminal, or Skein's own terminal view while the chat view mirrors it.
-// The transcript is tailed (core/tail), and the whole thread re-read on each change (Claude: the parsed lines
+// `claude`, `codex` or `pi` started in another terminal, or Skein's own terminal view while the chat view mirrors it.
+// The transcript is tailed (core/tail), and the whole thread re-read on each change (Claude and Pi: the parsed lines
 // folded with the history parser; Codex: read back through its app-server, host.read); the events that are new or changed since the last fold are pushed as chat events, so
 // ids match history exactly and nothing is sent twice. What the turn is doing (running, or ended) is read from
 // the transcript too, and reported for writes nobody in Skein made, so the sidebar shows them (G13 blue dot).
@@ -11,6 +11,9 @@ import { join } from 'node:path';
 import type { Machine, ThreadEvent, ThreadMeta } from '../shared/types';
 import { jsonLines } from './harness/common';
 import { parseClaudeTranscript } from './harness/claude/history';
+import { foldEntries } from './harness/pi/fold';
+import { branch, piEndsTurn, piFile, piGlobs, piRoot, piSessionOf, piTurnLine, piTurnState } from './harness/pi/history';
+import type { PiEntry } from './harness/pi/rpc';
 import { run } from './exec';
 import { log } from './log';
 import { sq } from './shell';
@@ -72,8 +75,12 @@ export function codexTurnState(lines: Rec[]): TurnState {
   return 'idle';
 }
 
+/** Whether the last turn in a transcript Skein parses (Claude Code's, Pi's) is still going. */
+const turnStateOf = (harness: ThreadMeta['harness'], entries: Rec[]): TurnState => (harness === 'pi' ? piTurnState(entries as unknown as PiEntry[]) : claudeTurnState(entries));
+
 /** Did these new lines finish a turn? (A reply landed, so an unseen thread gets its blue dot.) */
 export function endsTurn(harness: ThreadMeta['harness'], lines: Rec[]): boolean {
+  if (harness === 'pi') return lines.some(l => piEndsTurn(l as unknown as PiEntry));
   return lines.some(l => harness === 'claude'
     ? (l.type === 'assistant' && !l.isSidechain && END_REASONS.has(String(((l.message ?? {}) as Rec).stop_reason))) || (l.type === 'system' && l.subtype === 'turn_duration')
     : l.type === 'event_msg' && /^(task_complete|turn_complete)$/.test(String(((l.payload ?? {}) as Rec).type)));
@@ -84,6 +91,7 @@ export function endsTurn(harness: ThreadMeta['harness'], lines: Rec[]): boolean 
  *  (Skein closing its own terminal, or its chat process), queue-operation, titles; Codex's session_meta and
  *  turn_context. Only conversation lines say that someone is using the thread. */
 export function turnLine(harness: ThreadMeta['harness'], l: Rec): boolean {
+  if (harness === 'pi') return piTurnLine(l as unknown as PiEntry);
   return harness === 'claude' ? l.type === 'user' || l.type === 'assistant' || l.type === 'system' : l.type === 'event_msg' || l.type === 'response_item';
 }
 
@@ -108,6 +116,7 @@ async function source(t: ThreadMeta, m: Machine): Promise<{ path: string; text?:
   if (m.ssh) {
     const glob = t.harness === 'claude'
       ? `"$HOME"/.claude/projects/*/${sq(t.sessionId + '.jsonl')}`
+      : t.harness === 'pi' ? piGlobs(t.sessionId, t.dir)
       : `"$HOME"/.codex/sessions/*/*/*/rollout-*${sq(t.sessionId + '.jsonl')}`;
     // the path, a newline, then the file: one round trip
     const r = await run(m, `for f in ${glob}; do [ -f "$f" ] && printf '%s\\n' "$f" && cat "$f" && exit 0; done; exit 3`, { timeout: 60_000 });
@@ -115,7 +124,7 @@ async function source(t: ThreadMeta, m: Machine): Promise<{ path: string; text?:
     const nl = r.stdout.indexOf('\n');
     return nl < 0 ? null : { path: r.stdout.slice(0, nl), text: r.stdout.slice(nl + 1) };
   }
-  const path = await localPath(t.harness, t.sessionId);
+  const path = t.harness === 'pi' ? await piFile(t.sessionId, t.dir) : await localPath(t.harness, t.sessionId);
   return path ? { path } : null;
 }
 
@@ -212,11 +221,14 @@ async function localPath(harness: ThreadMeta['harness'], id: string): Promise<st
   return walk(codexRoot(), 0);
 }
 
-/** The session id a transcript file belongs to, from its name (Claude: <id>.jsonl, Codex: rollout-<time>-<id>.jsonl). */
+/** The session id a transcript file belongs to, from its name (Claude: <id>.jsonl, Codex: rollout-<time>-<id>.jsonl,
+ *  Pi: <time>_<id>.jsonl). */
 export function sessionOfFile(name: string): { harness: ThreadMeta['harness']; id: string } | null {
   const base = name.replace(/^.*[\\/]/, '');
   const x = /^rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(base);
   if (x) return { harness: 'codex', id: x[1] };
+  const p = piSessionOf(base);
+  if (p) return { harness: 'pi', id: p };
   const c = /^([\w-]+)\.jsonl$/.exec(base);
   return c && !base.startsWith('rollout-') ? { harness: 'claude', id: c[1] } : null;
 }
@@ -304,7 +316,7 @@ export class Follower {
 
   private onLines(ls: string[]) {
     let n = 0;
-    const harness = this.rollout ? 'codex' : 'claude';
+    const harness = this.t?.harness ?? 'claude';
     for (const l of ls) {
       try {
         const o = JSON.parse(l);
@@ -368,7 +380,7 @@ export class Follower {
   /** The turn state from the transcript; a write long ago means whoever was writing has stopped. */
   state(): TurnState {
     const t = this.t; if (!t) return 'idle';
-    const s = t.harness === 'claude' ? claudeTurnState(this.entries) : this.rollout?.state ?? 'idle';
+    const s = t.harness === 'codex' ? this.rollout?.state ?? 'idle' : turnStateOf(t.harness, this.entries);
     return s === 'running' && this.lastWrite && this.now() - this.lastWrite > STALE_MS ? 'idle' : s;
   }
 
@@ -393,6 +405,11 @@ export class Follower {
       const last = this.state() === 'running' ? evs.findLast(e => e.t === 'interrupted') : undefined;
       const turn = last?.id.slice(2);
       return turn ? evs.filter(e => e.id !== 'i-' + turn && e.id !== 'w-' + turn) : evs;
+    }
+    if (t.harness === 'pi') {
+      // a turn nothing was added to for long isn't running: Pi was stopped in it
+      const running = this.state() === 'running' && this.lastEntryAge() < STALE_MS;
+      return foldEntries(branch(this.entries as unknown as PiEntry[]), t.dir, running).events;
     }
     const h = parseClaudeTranscript(this.entries);
     // a turn that is over has no running tools: the writer was interrupted or killed between a call and its result
@@ -427,6 +444,7 @@ export class Follows {
     if (o.watch !== false) {
       this.watchers.push(new TreeWatch(claudeRoot(), 1, f => this.changed(f)));
       this.watchers.push(new TreeWatch(codexRoot(), 3, f => this.changed(f)));
+      this.watchers.push(new TreeWatch(piRoot(), 1, f => this.changed(f)));
     }
   }
 
@@ -471,6 +489,9 @@ export class Follows {
     }
   }
 
+  /** Another writer is about to take over (the terminal): follow from what the chat has now, so it gets all that comes. */
+  async ready(id: string): Promise<void> { if (!this.remote(id)) await this.history(id).catch(() => null); }
+
   /** Whether the thread's last turn is still going, from its transcript. 'idle' when there is none. `fresh`: read
    *  the file now rather than trust a running tail (which can be a poll behind). */
   async turnState(id: string, o: { fresh?: boolean } = {}): Promise<TurnState> {
@@ -480,7 +501,7 @@ export class Follows {
     const t = this.host.thread(id); if (!t) return 'idle';
     const found = await baseline(t, this.host.machine(t.machine)).catch(() => null);
     if (!found) return 'idle';
-    return t.harness === 'claude' ? claudeTurnState(found.entries) : found.rollout?.state ?? 'idle';
+    return t.harness === 'codex' ? found.rollout?.state ?? 'idle' : turnStateOf(t.harness, found.entries);
   }
 
   /** Let go of a thread (it moved, or was removed): the next look starts from its record. */
@@ -533,7 +554,7 @@ export class TreeWatch {
   constructor(root: string, private depth: number, private onFile: (path: string) => void) {
     this.add(root, 0);
     // the folder may not exist yet (the harness was never run): look again now and then
-    if (!this.ws.size) { this.retry = setInterval(() => { this.add(root, 0); if (this.ws.size && this.retry) { clearInterval(this.retry); this.retry = null; } }, 60_000); this.retry.unref?.(); }
+    if (!this.ws.size) { this.retry = setInterval(() => { this.add(root, 0); if (this.ws.size && this.retry) { clearInterval(this.retry); this.retry = null; } }, 5_000); this.retry.unref?.(); }
   }
   get ok() { return this.ws.size > 0; }
   private add(dir: string, level: number) {

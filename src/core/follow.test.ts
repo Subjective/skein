@@ -103,6 +103,7 @@ describe('turn state', () => {
   it('names the session of a transcript file', () => {
     expect(sessionOfFile('/h/.claude/projects/-p/0b5e2a8c-1111-2222-3333-444455556666.jsonl')).toEqual({ harness: 'claude', id: '0b5e2a8c-1111-2222-3333-444455556666' });
     expect(sessionOfFile('C:\\h\\.codex\\sessions\\2026\\11\\20\\rollout-2026-11-20T10-00-00-0b5e2a8c-1111-2222-3333-444455556666.jsonl')).toEqual({ harness: 'codex', id: '0b5e2a8c-1111-2222-3333-444455556666' });
+    expect(sessionOfFile('/h/.pi/agent/sessions/--p--/2026-12-23T03-44-06-083Z_0b5e2a8c-1111-2222-3333-444455556666.jsonl')).toEqual({ harness: 'pi', id: '0b5e2a8c-1111-2222-3333-444455556666' });
     expect(sessionOfFile('notes.txt')).toBeNull();
   });
 });
@@ -110,7 +111,7 @@ describe('turn state', () => {
 // A follower over a real file in a throwaway CLAUDE_CONFIG_DIR / CODEX_HOME, with a host that records what it is told.
 describe('Follower', () => {
   let root: string; const env = { ...process.env };
-  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'skein-follow-')); process.env.CLAUDE_CONFIG_DIR = join(root, 'claude'); process.env.CODEX_HOME = join(root, 'codex'); });
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'skein-follow-')); process.env.CLAUDE_CONFIG_DIR = join(root, 'claude'); process.env.CODEX_HOME = join(root, 'codex'); process.env.PI_CODING_AGENT_DIR = join(root, 'pi'); });
   afterEach(() => { process.env = { ...env }; rmSync(root, { recursive: true, force: true }); });
 
   const local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
@@ -324,6 +325,29 @@ describe('Follower', () => {
     } finally { f.stop(); }
   });
 
+  it('follows a Pi session, and takes out what going back to an earlier message left behind', async () => {
+    const sid = '0b5e2a8c-1111-4222-8333-444455556666', dir = join(root, 'pi', 'sessions', '--p--');
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `2026-12-23T03-44-06-083Z_${sid}.jsonl`), now = Date.now();
+    const line = (id: string, parentId: string | null, at: number, message: object) => J({ type: 'message', id, parentId, timestamp: new Date(now + at).toISOString(), message: { timestamp: now + at, ...message } }) + '\n';
+    const says = (text: string) => ({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] });
+    writeFileSync(file, J({ type: 'session', version: 3, id: sid, cwd: '/p' }) + '\n' + line('u1', null, 1, { role: 'user', content: 'one' }) + line('a1', 'u1', 2, says('1')));
+    const t: ThreadMeta = { ...claudeThread(sid), harness: 'pi' }, h = host(t);
+    const f = new Follower(t.id, h.api, { throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    expect((await f.load())!.map(e => e.t)).toEqual(['user', 'text']);
+    f.start();
+    try {
+      appendFileSync(file, line('u2', 'a1', 3, { role: 'user', content: 'two' }));
+      await until(() => h.acts.at(-1)?.state === 'running');
+      appendFileSync(file, line('a2', 'u2', 4, says('2')));
+      await until(() => h.acts.at(-1)?.ended === true);
+      expect(h.pushed.filter(p => 'text' in p.e).map(p => (p.e as { text: string }).text)).toEqual(['two', '2']);
+      appendFileSync(file, line('u3', 'a1', 5, { role: 'user', content: 'two again' }));
+      await until(() => h.pushed.some(p => p.e.t === 'user' && p.e.text === 'two again'));
+      expect(h.dropped).toEqual([`u-${now + 3}`, `a-${now + 4}:0`]);
+    } finally { f.stop(); }
+  });
+
   it('wakes on a directory watch for a transcript written outside Skein', async () => {
     const sid = '31111111-2222-3333-4444-555555555555', pdir = join(root, 'claude', 'projects', '-p');
     mkdirSync(pdir, { recursive: true });
@@ -380,6 +404,22 @@ describe('Follows.turnState (the handoff asks whether the terminal is mid-turn)'
   let root: string; const env = { ...process.env };
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'skein-state-')); process.env.CLAUDE_CONFIG_DIR = join(root, 'claude'); });
   afterEach(() => { process.env = { ...env }; rmSync(root, { recursive: true, force: true }); });
+
+  it('follows from what the chat has once the terminal takes over, though nothing read the thread before', async () => {
+    const sid = '41111111-2222-3333-4444-555555555555', dir = join(root, 'claude', 'projects', '-p'), file = join(dir, `${sid}.jsonl`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, user('u1', null, 'from chat') + '\n' + asst('a1', 'u1', 'm1', { type: 'text', text: 'hello' }, 'end_turn') + '\n');
+    const t: ThreadMeta = { id: 't1', harness: 'claude', sessionId: sid, machine: 'local', dir: '/p', title: 'x', createdAt: 0, updatedAt: 0, status: 'idle' };
+    const pushed: string[] = [], local = { id: 'local', name: 'This computer', link: 'up' } as unknown as Machine;
+    const fs = new Follows({ machine: () => local, thread: () => t, bySession: () => t, owner: () => 'pty', event: (_t, e) => pushed.push(e.id), drop: () => {}, activity: () => {} },
+      { watch: false, throttle: 10, tail: (p, off, sink) => new LocalTail(p, off, sink, { poll: 20, watch: false }) });
+    try {
+      await fs.ready('t1');
+      appendFileSync(file, user('u2', 'a1', 'from the terminal') + '\n');
+      await until(() => pushed.length > 0);
+      expect(pushed).toEqual(['u2']);
+    } finally { fs.dispose(); }
+  });
 
   it('reads the transcript as it is now, without moving the live baseline', async () => {
     const sid = '31111111-2222-3333-4444-555555555555', dir = join(root, 'claude', 'projects', '-p'), file = join(dir, `${sid}.jsonl`);

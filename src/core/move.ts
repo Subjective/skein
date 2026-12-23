@@ -5,12 +5,15 @@
 //     same machine too. The original is left where it was: nothing of the user's is deleted.
 //   Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*-<id>.jsonl. Resumed by id with the new cwd, so the same
 //     machine needs no copy; another machine gets the rollout at the same relative path.
+//   Pi: ~/.pi/agent/sessions/--<folder>--/<time>_<id>.jsonl. Pi looks in its folder's own, and runs where the file says
+//     the session is, so a new folder needs a copy that says so.
 // Every touch of a machine goes through MoveIO, so tests run the whole plan against fakes.
 import { spawn } from 'node:child_process';
 import { cp, mkdir, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { Harness, Machine, ThreadMeta } from '../shared/types';
+import { oneWriter, type Harness, type Machine, type ThreadMeta } from '../shared/types';
+import { piSlug } from './harness/pi/history';
 import { runScript, spawnOn } from './exec';
 import * as files from './files';
 import { sq } from './shell';
@@ -30,8 +33,8 @@ export interface MoveIO {
   isDir(m: Machine, path: string): Promise<boolean>;
   /** Copy a file (or a folder's contents) within one machine, making parent folders. */
   copy(m: Machine, from: string, to: string, folder: boolean): Promise<void>;
-  /** Copy a file (or a folder's contents) from one machine to another. */
-  send(from: Machine, src: string, to: Machine, dst: string, folder: boolean): Promise<void>;
+  /** Copy a file (or a folder's contents) from one machine to another. `edit` changes a file's text on the way. */
+  send(from: Machine, src: string, to: Machine, dst: string, folder: boolean, edit?: (text: string) => string): Promise<void>;
   log?(...a: unknown[]): void;
 }
 
@@ -54,7 +57,7 @@ export async function moveSession(t: ThreadMeta, from: Machine, to: Machine, dir
   const out: MoveResult = { copied: [], patch: {} };
   if (!(await io.isDir(to, dir))) throw new Error(`${dir} doesn’t exist on ${to.name}.`);
   const same = from.id === to.id;
-  if (!t.sessionId || (same && t.harness !== 'claude')) return out;
+  if (!t.sessionId || (same && !oneWriter(t.harness))) return out;
   // agy keeps conversations in a store of its own: the same conversation goes on in the new folder on the same machine
   if (t.harness === 'agy') throw new Error('An Antigravity thread can only move to another folder on the same machine.');
   const src = await io.find(from, t.harness, t.sessionId);
@@ -74,6 +77,13 @@ export async function moveSession(t: ThreadMeta, from: Machine, to: Machine, dir
 async function place(h: Harness, sid: string, from: Machine, src: string, to: Machine, dir: string, io: MoveIO, out: MoveResult) {
   const same = from.id === to.id;
   const root = await io.root(to, h);
+  if (h === 'pi') {
+    const dst = pj(to, root, 'sessions', piSlug(dir), src.split(/[\\/]/).pop()!);
+    if (same && src === dst) return;
+    await io.send(from, src, to, dst, false, text => text.replace(/^.*/, head => JSON.stringify({ ...JSON.parse(head), cwd: dir })));
+    out.copied.push([src, dst]);
+    return;
+  }
   let dst: string;
   if (h === 'claude') dst = pj(to, root, 'projects', claudeSlug(dir), `${sid}.jsonl`);
   else {
@@ -97,7 +107,7 @@ async function place(h: Harness, sid: string, from: Machine, src: string, to: Ma
 // ---------- the real machines ----------
 
 /** Harnesses whose sessions are files Skein can copy (not Antigravity's store). */
-const ROOT_ENV: Partial<Record<Harness, [string, string]>> = { claude: ['CLAUDE_CONFIG_DIR', '.claude'], codex: ['CODEX_HOME', '.codex'] };
+const ROOT_ENV: Partial<Record<Harness, [string, string]>> = { claude: ['CLAUDE_CONFIG_DIR', '.claude'], codex: ['CODEX_HOME', '.codex'], pi: ['PI_CODING_AGENT_DIR', '.pi/agent'] };
 
 async function sh(m: Machine, script: string): Promise<string> {
   const r = await runScript(m, script, { timeout: 60_000 });
@@ -107,15 +117,17 @@ async function sh(m: Machine, script: string): Promise<string> {
 const exists = (p: string) => stat(p).then(s => s, () => null);
 
 /** Session file patterns under the config root. */
-const pattern = (h: Harness, id: string) => (h === 'claude' ? ['projects', '*', `${id}.jsonl`] : ['sessions', '*', '*', '*', `rollout-*${id}.jsonl`]);
+const pattern = (h: Harness, id: string) => (h === 'claude' ? ['projects', '*', `${id}.jsonl`] : h === 'pi' ? ['sessions', '*', `*_${id}.jsonl`] : ['sessions', '*', '*', '*', `rollout-*${id}.jsonl`]);
 
-async function findLocal(dir: string, parts: string[]): Promise<string | null> {
-  if (!parts.length) return (await exists(dir))?.isFile() ? dir : null;
+/** The newest file the pattern names: a session moved before has one in each folder it was in. */
+async function findLocal(dir: string, parts: string[]): Promise<{ path: string; at: number } | null> {
+  if (!parts.length) { const s = await exists(dir); return s?.isFile() ? { path: dir, at: s.mtimeMs } : null; }
   const [p, ...rest] = parts;
   if (!p.includes('*')) return findLocal(join(dir, p), rest);
   const re = new RegExp('^' + p.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-  for (const n of (await readdir(dir).catch(() => [] as string[])).filter(n => re.test(n)).sort().reverse()) { const f = await findLocal(join(dir, n), rest); if (f) return f; }
-  return null;
+  let best: { path: string; at: number } | null = null;
+  for (const n of (await readdir(dir).catch(() => [] as string[])).filter(n => re.test(n))) { const f = await findLocal(join(dir, n), rest); if (f && (!best || f.at > best.at)) best = f; }
+  return best;
 }
 
 function wait(p: ReturnType<typeof spawn>, what: string): Promise<void> {
@@ -138,10 +150,10 @@ export const machineIO: MoveIO = {
   async find(m, h, id) {
     if (!/^[\w-]+$/.test(id)) return null;
     const root = await this.root(m, h);
-    if (!m.ssh) return findLocal(root, pattern(h, id));
+    if (!m.ssh) return (await findLocal(root, pattern(h, id)))?.path ?? null;
     const glob = pattern(h, id).map(p => p.split('*').map(x => (x ? sq(x) : '')).join('*')).join('/');
-    const r = await runScript(m, `for f in ${sq(root)}/${glob}; do [ -f "$f" ] && printf %s "$f" && exit 0; done; exit 3\n`, { timeout: 60_000 });
-    return r.code === 0 ? r.stdout : null;
+    const r = await runScript(m, `ls -t ${sq(root)}/${glob} 2>/dev/null | head -n 1\n`, { timeout: 60_000 });
+    return r.stdout.trim() || null;
   },
   async isDir(m, p) {
     if (!m.ssh) return !!(await exists(files.expandLocal(p)))?.isDirectory();
@@ -152,9 +164,9 @@ export const machineIO: MoveIO = {
     if (!m.ssh) { await mkdir(folder ? to : dirname(to), { recursive: true }); await cp(from, to, { recursive: folder, force: true }); return; }
     await sh(m, folder ? `mkdir -p ${sq(to)} && cp -R ${sq(from)}/. ${sq(to)}/\n` : `mkdir -p "$(dirname ${sq(to)})" && cp ${sq(from)} ${sq(to)}\n`);
   },
-  async send(from, src, to, dst, folder) {
+  async send(from, src, to, dst, folder, edit) {
     // a transcript is text: core/files reads it on one machine and writes it on the other
-    if (!folder) { await files.write(to, dst, await files.readBytes(from, src)); return; }
+    if (!folder) { const b = await files.readBytes(from, src); await files.write(to, dst, edit ? edit(Buffer.from(b).toString('utf8')) : b); return; }
     // a folder goes as a tar stream from one machine's tar to the other's
     if (!to.ssh) await mkdir(dst, { recursive: true });
     const a = spawnOn(from, ['tar', '-C', src, '-cf', '-', '.'], { stdio: ['ignore', 'pipe', 'pipe'] });

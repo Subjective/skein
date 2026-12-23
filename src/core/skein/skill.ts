@@ -1,7 +1,7 @@
 // The skills Skein installs: skein-pages (how to build a page Skein shows live in a tab with the skein bridge,
 // shared/pageBridge, and a group dashboard to start from) and skein-coordinator (leading a group of threads). Skein
 // copies them into each harness's own user skills folder on every machine it reaches (Claude Code: ~/.claude/skills;
-// Codex and Antigravity: ~/.agents/skills, the shared Agent Skills folder), and rewrites them there whenever they
+// Codex, Antigravity and Pi: ~/.agents/skills, the shared Agent Skills folder), and rewrites them there whenever they
 // change, so a thread on any harness finds them the way it finds its other skills.
 import type { Harness, Machine } from '../../shared/types';
 
@@ -275,7 +275,7 @@ You coordinate a group of threads for the user. You are their main point of cont
 export const SKILLS: Record<string, Record<string, string>> = { [SKILL_NAME]: SKILL_FILES, 'skein-coordinator': { 'SKILL.md': COORDINATOR_MD } };
 
 /** Where each harness reads a user's skills. */
-const HOMES: [Harness[], string][] = [[['claude'], '~/.claude/skills'], [['codex', 'agy'], '~/.agents/skills']];
+const HOMES: [Harness[], string][] = [[['claude'], '~/.claude/skills'], [['codex', 'agy', 'pi'], '~/.agents/skills']];
 
 /** Copy the skills to the machine's harnesses that are installed there, rewriting a file only when it differs. Answers
  *  the files written. */

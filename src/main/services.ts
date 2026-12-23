@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import type { SkeinApi } from '../shared/api';
 import { bundledCommands } from '../shared/commands';
 import { bundledOptions, SettingsNotices } from '../shared/models';
-import type { Machine, Settings, ThreadMeta } from '../shared/types';
+import { oneWriter, type Machine, type Settings, type ThreadMeta } from '../shared/types';
 import { unimplemented, type ChatDriver, type Harnesses } from '../core/chat';
 import { emit } from '../core/events';
 import { Watcher } from '../core/watch';
@@ -30,6 +30,8 @@ import { Handoff } from '../core/handoff';
 import { claudeSessionOf, cwdOf, harnessOf, harnessUnder, listProcs, treeOf } from '../core/detect';
 import { Follows, locate } from '../core/follow';
 import { claudeContextUsed } from '../core/harness/claude/history';
+import { piContextUsed } from '../core/harness/pi/history';
+import { extensionArgs } from '../core/harness/pi/rpc';
 import type { Store } from '../core/store';
 import { carriedEvents, carriedPrompts, ownEvents } from '../core/side';
 import { Threads } from '../core/threads';
@@ -106,10 +108,10 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     return d;
   };
   /** The chat opened a thread with no context count: its driver asks the harness for one (ChatDriver.open). What a
-   *  resumed session writes meanwhile is the driver's, not another writer's. Claude Code: only while chat drives. */
+   *  resumed session writes meanwhile is the driver's, not another writer's. Claude Code and Pi: only while chat drives. */
   const opened = (id: string) => {
     const t = threads.get(id);
-    if (t.ctxTokens || !t.sessionId || t.external || (t.harness === 'claude' && (t.drive === 'term' || ptys.hasThread(id)))) return;
+    if (t.ctxTokens || !t.sessionId || t.external || (oneWriter(t.harness) && (t.drive === 'term' || ptys.hasThread(id)))) return;
     const d = driver(id); if (!d.open) return;
     ownUntil.set(id, Infinity);
     void d.open().catch(e => log('chat', 'open', (e as Error).message)).finally(() => { if (!['running', 'wait'].includes(threads.get(id).status)) ownUntil.set(id, Date.now() + 5000); });
@@ -197,9 +199,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
    *  it is for the old count. */
   const termContext = async (id: string) => {
     const t = threads.get(id), max = t.ctxTokens?.max;
-    if (t.harness !== 'claude' || !max) return;
+    if (!oneWriter(t.harness) || !max) return;
     const found = await locate(t, M(t.machine)); if (!found) return;
-    const used = claudeContextUsed(found.text);
+    const used = t.harness === 'pi' ? piContextUsed(found.text) : claudeContextUsed(found.text);
     if (used == null || used === t.ctxTokens!.used) return;
     const compactAt = t.ctxTokens!.compactAt;
     threads.update(id, { ctx: Math.min(100, Math.round((used / max) * 100)), ctxTokens: { used, max, ...(compactAt ? { compactAt } : {}) } });
@@ -211,7 +213,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   };
   // a thread's pull requests, for pages (core/prs)
   const prs = new Prs({ thread: id => threads.list().find(t => t.id === id), machine: id => M(id), history: historyOf, update: (id, p) => { threads.update(id, p); } });
-  // Claude Code: one writer per session between the chat driver and Skein's terminal (core/handoff)
+  // Claude Code and Pi: one writer per session between the chat driver and Skein's terminal (core/handoff)
   const handoff = new Handoff({
     hasTerm: id => ptys.hasThread(id),
     closeTerm: id => ptys.killThread(id, { handoff: true }),
@@ -407,7 +409,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         // one writer per session: another process has this one until you take over
         const t = threads.get(id);
         if (t.external) throw new Error('This thread is running in another terminal. Take over to send from here.');
-        if (t.harness === 'claude') {
+        if (oneWriter(t.harness)) {
           if (t.drive === 'term' && !msg.sub) throw new Error('The terminal is driving this thread. Take it back to send from chat.');
           // the terminal's TUI holds the conversation from before this message: close it, its view resumes later
           await handoff.beforeSend(id);
@@ -417,7 +419,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       info: async (id, cmd) => {
         const t = threads.get(id), d = driver(id);
         if (!d.info) throw new Error(`${cmd} isn't available here`);
-        if (t.harness === 'claude') {
+        if (oneWriter(t.harness)) {
           if (t.drive === 'term') throw new Error('The terminal is driving this thread. Take it back to ask from chat.');
           await handoff.beforeSend(id);
         }
@@ -426,7 +428,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       mcp: async (id, server, action) => {
         const t = threads.get(id), d = driver(id);
         if (!d.mcp) throw new Error("MCP servers can't be changed here");
-        if (t.harness === 'claude' && t.drive === 'term') throw new Error('The terminal is driving this thread. Take it back to change MCP servers from chat.');
+        if (oneWriter(t.harness) && t.drive === 'term') throw new Error('The terminal is driving this thread. Take it back to change MCP servers from chat.');
         return d.mcp(server, action);
       },
       interrupt: id => driver(id).interrupt(),
@@ -435,6 +437,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         if (view === 'term') {
           handoff.cancel(id);
           const d = drivers.get(id); if (d) { await d.release(); drivers.delete(id); }
+          await follows.ready(id);
+          ownUntil.delete(id);   // the chat's process has exited: what comes now is the terminal's
         } else if (!(await handoff.toChat(id))) return; // the terminal took it back while its turn ran
         threads.update(id, { drive: view });
         if (view === 'chat') void termContext(id).catch(e => log('chat', 'context', (e as Error).message));
@@ -463,6 +467,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         const url = t && spec.run.kind !== 'shell' ? await skeinUrl(t.id) : null;
         if (url && spec.run.kind === 'claude') spec = { ...spec, run: { ...spec.run, args: [...(spec.run.args || []), '--mcp-config', JSON.stringify({ mcpServers: { skein: { type: 'http', url } } }), '--allowedTools', 'mcp__skein'] } };
         if (url && spec.run.kind === 'codex') spec = { ...spec, run: { ...spec.run, args: ['-c', `mcp_servers.skein.url=${JSON.stringify(url)}`, ...(spec.run.args || [])] } };
+        if (t && spec.run.kind === 'pi') spec = { ...spec, run: { ...spec.run, args: [...(spec.run.args || []), ...await extensionArgs(M(spec.machine), url)] } };
         return ptys.spawn(spec);
       },
       write: (id, data) => ptys.write(id, data),

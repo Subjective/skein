@@ -3,7 +3,7 @@
 // until it answers or when it can't be asked. The backend takes ids or labels; we store ids.
 import { useEffect, useState } from 'react';
 import type { Density, Harness } from '@shared/types';
-import { AUTO_PERM, bundledOptions, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
+import { AUTO_PERM, bundledOptions, DEFAULT_PERM, EFFORTS, PERMS, effortId, findModel, modelId as sharedModelId, permId, type HarnessOptions, type ModelDef } from '@shared/models';
 import { bundledCommands, commandKind, CORE, type HarnessCommand, type HarnessCommands } from '@shared/commands';
 import { api } from '../../api';
 import { bump } from './state';
@@ -20,7 +20,7 @@ const asking = new Set<string>();
 /** The last answer from the harness on any machine: labels for threads whose machine hasn't answered yet. */
 const latest: Partial<Record<Harness, HarnessOptions>> = {};
 /** One object per harness, so a picker's memo sees the same lists until the answer comes. */
-const BUNDLED: Record<Harness, HarnessOptions> = { claude: bundledOptions('claude'), codex: bundledOptions('codex'), agy: bundledOptions('agy') };
+const BUNDLED: Record<Harness, HarnessOptions> = { claude: bundledOptions('claude'), codex: bundledOptions('codex'), agy: bundledOptions('agy'), pi: bundledOptions('pi') };
 
 /** What the harness offers on the machine. Asks it the first time (and again after a while); the change
  *  arrives as a chat bump (useChat re-renders). */
@@ -60,11 +60,9 @@ export const modelLabel = (h: Harness, v?: string, machine?: string) => {
   return known(h, machine).models.find(m => !m.isDefault && (m.resolved ?? m.id) === d.resolved)?.label ?? d.label;
 };
 export const effortLabel = (v?: string) => { const id = effortId(v); return EFFORTS.find(e => e.id === id)?.label ?? (id ? id[0].toUpperCase() + id.slice(1) : 'Medium'); };
-/** The mode a thread with none set runs in: Claude Code's default mode; Codex's Default preset; Antigravity's Default. */
-const unsetPerm = (h: Harness) => (h === 'codex' ? 'auto' : 'default');
-export const permLabel = (h: Harness, v?: string) => PERMS[h].find(p => p.id === (permId(h, v) ?? unsetPerm(h)))?.label ?? v ?? '';
+export const permLabel = (h: Harness, v?: string) => PERMS[h].find(p => p.id === (permId(h, v) ?? DEFAULT_PERM[h]))?.label ?? v ?? '';
 /** The current permission id (the harness's default when the thread sets none). */
-export const permOf = (h: Harness, v?: string) => permId(h, v) ?? unsetPerm(h);
+export const permOf = (h: Harness, v?: string) => permId(h, v) ?? DEFAULT_PERM[h];
 export { effortId, permId };
 /** The mode a new thread starts in: the harness's auto mode where it offers one on the machine (Claude Code's Auto
  *  mode needs a model that supports it; Codex's Approve for me needs policy to allow it), else none set. A new
@@ -117,7 +115,7 @@ const slashOf = (h: Harness, c: HarnessCommands): SlashLists => {
   }
   return r;
 };
-const BUNDLED_CMDS: Record<Harness, HarnessCommands> = { claude: bundledCommands('claude'), codex: bundledCommands('codex'), agy: bundledCommands('agy') };
+const BUNDLED_CMDS: Record<Harness, HarnessCommands> = { claude: bundledCommands('claude'), codex: bundledCommands('codex'), agy: bundledCommands('agy'), pi: bundledCommands('pi') };
 const keptCmds = new Map<string, { at: number; c: HarnessCommands }>();
 const askingCmds = new Map<string, Promise<void>>();
 
@@ -172,7 +170,8 @@ export function isOurs(cmd: string, h: Harness, o: SlashWhere): boolean {
   if (o.bare) return false;
   // an info command opens its popup (Composer openInfo); a launcher has no thread to ask about yet
   if (commandKind(h, cmd) === 'info') return !o.fresh;
-  if (cmd === '/plan') return h !== 'codex';   // Claude Code's and Antigravity's Plan mode
+  if (cmd === '/plan') return PERMS[h].some(p => p.id === 'plan');   // Claude Code's and Antigravity's Plan mode
+  if (cmd === '/permissions' || cmd === '/approvals') return PERMS[h].length > 0;   // Pi has no modes
   if (PICKERS.includes(cmd)) return true;
   if (!VIEWS.includes(cmd) || o.fresh) return false;
   return !(o.side && THREAD_SLASH.some(x => x.cmd === cmd));
@@ -185,4 +184,5 @@ export const INSTALL: Record<Harness, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code', codex: 'npm install -g @openai/codex',
   // Google's installer (Windows: irm https://antigravity.google/cli/install.ps1 | iex)
   agy: navigator.userAgent.includes('Windows') ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+  pi: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
 };

@@ -1,7 +1,7 @@
 // When a thread can move (DECISIONS "Moving a thread"). Shared so the confirm dialog says why before main refuses.
 import type { Harness, Machine, ThreadMeta } from './types';
 
-const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', pi: 'Pi' };
 
 /** The side chats that go with a thread when it moves: they run where it runs. */
 export const sidesOf = (all: ThreadMeta[], id: string) => all.filter(x => x.side && x.parent?.id === id);

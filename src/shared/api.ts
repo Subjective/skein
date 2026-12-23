@@ -30,7 +30,8 @@ export interface PtySpec {
     | { kind: 'claude'; session?: string; args?: string[] }
     | { kind: 'codex'; resume?: string; remote?: string; args?: string[] }
     /** Antigravity's TUI, on the conversation `conversation` when set. */
-    | { kind: 'agy'; conversation?: string; args?: string[] };
+    | { kind: 'agy'; conversation?: string; args?: string[] }
+    | { kind: 'pi'; session?: string; args?: string[] };
   cols: number;
   rows: number;
   /** Ties the pty to a thread, for handoff and detection. */

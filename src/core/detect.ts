@@ -1,6 +1,6 @@
 // Shell detection (mockup scene "detect"): a harness TUI started by hand in a plain shell tab becomes a thread.
 // The pty's process tree says what runs in it: we list this computer's processes and look under the shell for
-// `claude` or `codex` (the native binaries, or the npm builds run by node). Only this computer's processes can
+// `claude`, `codex` or `pi` (the native binaries, or the npm builds run by node). Only this computer's processes can
 // be seen; an SSH shell's program runs on the other machine (the renderer falls back to Claude Code's title).
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import type { Harness } from '../shared/types';
 
 export interface Proc { pid: number; ppid: number; cmd: string }
 
+const PI = /pi-coding-agent[\\/]|[\\/]pi(\.js)?$/i;
 /** What a command line runs, if it is a harness TUI (not `--help`, `--version`, print mode or `codex exec`). */
 export function harnessOf(cmd: string): Harness | null {
   const argv = cmd.trim().split(/\s+/);
@@ -18,13 +19,16 @@ export function harnessOf(cmd: string): Harness | null {
   let h: Harness | null = null, rest = argv.slice(1);
   if (exe === 'claude') h = 'claude';
   else if (exe === 'codex' || /^codex-(x86_64|aarch64)/.test(exe)) h = 'codex';
+  else if (exe === 'pi') h = 'pi';
   else if (/^node$|^bun$/.test(exe)) {
-    // the npm builds: node .../@anthropic-ai/claude-code/cli.js, node .../@openai/codex/bin/codex.js
-    const i = argv.findIndex(a => /@anthropic-ai[\\/]claude-code|[\\/]claude(\.js)?$/i.test(a) || /@openai[\\/]codex|[\\/]codex(\.js)?$/i.test(a));
-    if (i > 0) { h = /claude/i.test(argv[i]) ? 'claude' : 'codex'; rest = argv.slice(i + 1); }
+    // the npm builds: node .../@anthropic-ai/claude-code/cli.js, node .../@openai/codex/bin/codex.js,
+    // node .../@earendil-works/pi-coding-agent/dist/bundle/cli.js
+    const i = argv.findIndex(a => /@anthropic-ai[\\/]claude-code|[\\/]claude(\.js)?$/i.test(a) || /@openai[\\/]codex|[\\/]codex(\.js)?$/i.test(a) || PI.test(a));
+    if (i > 0) { h = PI.test(argv[i]) ? 'pi' : /claude/i.test(argv[i]) ? 'claude' : 'codex'; rest = argv.slice(i + 1); }
   }
   if (!h) return null;
   if (rest.some(a => /^(-p|--print|-h|--help|-v|--version)$/.test(a))) return null;
+  if (h === 'pi' && (rest.includes('--mode') || /^(install|remove|update|list|config|auth|mcp)$/.test(rest[0] || ''))) return null;
   if (h === 'codex' && /^(exec|e|login|logout|mcp|apply|completion|app-server|mcp-server|proto|debug)$/.test(rest.find(a => !a.startsWith('-')) || '')) return null;
   if (h === 'claude' && /^(mcp|config|doctor|update|install|setup-token|migrate-installer)$/.test(rest.find(a => !a.startsWith('-')) || '')) return null;
   return h;

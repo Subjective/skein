@@ -1,7 +1,11 @@
 // Types shared by the main process (src/main, src/core) and the renderer.
 // Keep this file free of imports from Node or the DOM.
 
-export type Harness = 'claude' | 'codex' | 'agy';
+export type Harness = 'claude' | 'codex' | 'agy' | 'pi';
+
+/** Harnesses with no server of their own for a session: the chat's process and the terminal's TUI each keep the
+ *  conversation in memory, so only one of them may write it at a time (core/handoff, ThreadMeta.drive). */
+export const oneWriter = (h: Harness) => h === 'claude' || h === 'pi';
 export type Platform = 'mac' | 'win' | 'linux';
 
 /** Link state of a machine. Local machines are always 'up'. See docs/DECISIONS.md "SSH" (G5). */
@@ -44,7 +48,7 @@ export interface AuthPrompt {
 export type ThreadStatus = 'idle' | 'running' | 'wait' | 'unread' | 'error';
 export type ViewKind = 'chat' | 'term';
 
-/** Skein's own record of a thread. The conversation itself lives in ~/.claude or ~/.codex. */
+/** Skein's own record of a thread. The conversation itself lives in the harness's own files. */
 export interface ThreadMeta {
   id: string;                 // Skein id
   harness: Harness;
@@ -65,7 +69,7 @@ export interface ThreadMeta {
   createdAt: number;
   updatedAt: number;
   status: ThreadStatus;
-  /** Claude Code only: which view drives the thread (G4). */
+  /** Claude Code and Pi (oneWriter): which view drives the thread (G4). */
   drive?: ViewKind;
   /** Forks and side chats: the thread they branched from and the event they branched at. `carried`: how many of
    *  your messages the fork took along; a side chat's history leaves those turns out (src/core/side.ts), a fork marks
@@ -88,7 +92,7 @@ export interface ThreadMeta {
    *  transcript and doesn't send to it until you take over (one writer per session). 0 or absent: Skein may drive. */
   external?: number;
   /** Messages sent while a turn ran, waiting for it to end; each starts a turn of its own, in order. Codex keeps
-   *  them itself (thread/queue/*); Claude Code's are Skein's. */
+   *  them itself (thread/queue/*); the other harnesses' are Skein's. */
   queue?: Queued[];
   /** Messages sent into the running turn that the agent hasn't read yet, oldest first. Each joins the transcript where
    *  it is read: at the turn's next step, or as the next turn when this one was already on its last reply. Live only. */

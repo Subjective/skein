@@ -4,7 +4,7 @@
 // terminal shows a read-only mirror with Show terminal and Take back instead of the composer (G4).
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import type { Density, QuestionAnswer, ThreadEvent, ThreadMeta } from '@shared/types';
+import { oneWriter, type Density, type QuestionAnswer, type ThreadEvent, type ThreadMeta } from '@shared/types';
 import type { Surface } from '../../input/dispatcher';
 import type { KeyLike } from '../../input/keys';
 import { modeChanged, registerTab, tabSurface } from '../../input/surfaces';
@@ -116,8 +116,8 @@ function ChatBody({ t, th, focused, pane, lg, sub, running, since }: ChatProps &
   const scroller = useRef<HTMLDivElement>(null);
   const read = useRef<HTMLDivElement>(null);
   // read-only: Skein's own terminal drives it (G4), or the harness runs it in a terminal outside Skein (one writer per session)
-  const outside = t.kind !== 'sub' && !!th.external && !(th.harness === 'claude' && th.drive === 'term');
-  const mirror = t.kind !== 'sub' && ((th.harness === 'claude' && th.drive === 'term') || outside);
+  const outside = t.kind !== 'sub' && !!th.external && !(oneWriter(th.harness) && th.drive === 'term');
+  const mirror = t.kind !== 'sub' && ((oneWriter(th.harness) && th.drive === 'term') || outside);
   const [taking, setTaking] = useState(false);
   // density: the setting, or this view's own after zr / zm (until the tab closes)
   const [dens, setDens] = useState<Density | null>(null);

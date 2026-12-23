@@ -2,6 +2,7 @@
 // enter starts the thread with the prompt; an empty enter just opens the harness.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Harness, ThreadMeta } from '@shared/types';
+import { splitPick } from '@shared/models';
 import { api } from '../api';
 import { loadTerminal } from '../views/terminal/TerminalView';
 import * as A from '../state/actions';
@@ -10,7 +11,7 @@ import { allTabs, mkTab, type Tab } from '../state/layout';
 import { machine, S, toast, update, useApp, ws } from '../state/store';
 import { addHostMenu, knownDirs, linkDot, openFolderPicker, openMenu, sshAddr } from './overlays';
 import { showAuth } from './AuthDialog';
-import { harnessName, tildify } from './meta';
+import { HARNESSES, harnessName, tildify } from './meta';
 import { Chip, Dot, Icon } from '../ui/primitives';
 import { kb } from '../input/platform';
 import { branchOf, useRepoLook } from '../views/tools/repo';
@@ -24,10 +25,10 @@ import { defaultModel, newPerm } from '../views/chat/options';
 
 /** The tab's 'harness:model': what was picked in it, else what was last picked in any composer (settings.lastModel). */
 const pickOf = (t: Tab) => t.model || S.settings.lastModel || '';
-export const harnessOf = (t: Tab): Harness => { const x = pickOf(t); return x.startsWith('codex') ? 'codex' : x.startsWith('agy') ? 'agy' : 'claude'; };
+export const harnessOf = (t: Tab): Harness => { const h = splitPick(pickOf(t))[0]; return HARNESSES.find(x => x === h) ?? 'claude'; };
 /** The tab's model id: the pick (any model the harness lists; live lists are longer than the bundled one), else the
  *  harness's default. */
-const modelOf = (t: Tab) => pickOf(t).split(':')[1] || defaultModel(harnessOf(t), t.machine).id;
+const modelOf = (t: Tab) => splitPick(pickOf(t))[1] || defaultModel(harnessOf(t), t.machine).id;
 const effortOf = (t: Tab) => t.effort ?? (t.model ? undefined : S.settings.lastEffort);
 
 /** Where a new tab would start its thread: the tab's machine, else the first; the tab's folder, else the workspace's
@@ -96,7 +97,7 @@ export function Launcher({ t, focused }: { t: Tab; focused: boolean }) {
     const prompt = outgoing(draft), images = draft.images;
     rememberQuotes(draft);
     const view = s.settings.defaultView;
-    const model = pickOf(t).split(':')[1] || undefined, effort = effortOf(t);
+    const model = splitPick(pickOf(t))[1] || undefined, effort = effortOf(t);
     const ultra = ultraOf(t.id), speed = speedOf(t.id);
     if (!t.dir) t.dir = dir;
     if (!t.model && S.settings.lastModel) { t.model = S.settings.lastModel; t.effort ??= effort; }   // the thread keeps what it started on

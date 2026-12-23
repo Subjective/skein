@@ -2348,7 +2348,7 @@ await test('model picker on a machine without the harness: dimmed rows and Insta
   const claudeRows = await menu.locator('.mi:has(.i-claude)').count();
   assert.ok(claudeRows >= 5, 'the Claude models are listed');
   assert.equal(await menu.locator('.mi.off:has(.i-claude)', { hasText: 'not on build-07' }).count(), claudeRows);
-  assert.equal(await menu.locator('.mx .mgap').count(), 2, 'a gap between the harnesses');
+  assert.equal(await menu.locator('.mx .mgap').count(), 3, 'a gap between the harnesses');
   await menu.locator('.mi', { hasText: 'Install Claude Code on build-07' }).click();
   await p.locator('.toast', { hasText: 'Copied' }).waitFor();
 });

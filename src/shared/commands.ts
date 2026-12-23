@@ -35,6 +35,13 @@ export const CODEX_COMMANDS: HarnessCommand[] = [
   c('/mention', 'Attach a file'), c('/init', 'Create AGENTS.md'), c('/mcp', 'Manage MCP servers'), c('/status', 'Thread and account status'),
 ];
 
+/** The commands Skein runs for Pi itself: Pi's RPC lists extensions' commands, prompt templates and skills, and leaves
+ *  out its TUI's own. */
+export const PI_COMMANDS: HarnessCommand[] = [
+  c('/clear', 'Start a new conversation'), c('/compact', 'Summarise to free up context'), c('/model', 'Switch model and effort'),
+  c('/context', 'Show context usage'), c('/status', 'Thread status'),
+];
+
 /** The commands the / menu lists first, in this order, with short hints of ours (as Codex's list above): the ones the
  *  harness lists, wherever it puts them (Claude Code counts /init and /code-review as skills). The harness's other
  *  built-ins follow under More. */
@@ -51,6 +58,7 @@ export const CORE: Record<Harness, { name: string; hint: string }[]> = {
     { name: 'plan', hint: 'Plan before editing' }, { name: 'compact', hint: 'Summarise to free up context' },
     { name: 'goal', hint: 'Run until a goal is done' }, { name: 'browser', hint: 'Do a web task in a browser' },
   ],
+  pi: PI_COMMANDS.map(x => ({ name: x.name, hint: x.hint ?? '' })),
 };
 
 /** The fallback lists, for when the harness can't be asked. */
@@ -73,6 +81,7 @@ export const COMMANDS: Record<Harness, { commands: HarnessCommand[]; skills: Har
     ],
     skills: [],
   },
+  pi: { commands: PI_COMMANDS, skills: [] },
 };
 
 /** What a command's answer is, where Skein runs it in the chat (DECISIONS "Command answers"):
@@ -83,6 +92,7 @@ export const COMMAND_KIND: Record<Harness, Record<string, 'info' | 'notice'>> = 
   claude: { status: 'info', mcp: 'info', context: 'info', usage: 'info', cost: 'info', compact: 'notice', recap: 'notice' },
   codex: { status: 'info', mcp: 'info', compact: 'notice' },
   agy: {},
+  pi: { status: 'info', context: 'info', compact: 'notice' },
 };
 /** The kind of a typed command ('/status', '/compact now'), when it is one of those. */
 export const commandKind = (h: Harness, text: string): 'info' | 'notice' | undefined => {

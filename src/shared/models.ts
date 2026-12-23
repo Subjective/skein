@@ -1,6 +1,6 @@
 // What each harness can run: models, effort levels and permission modes, with the labels the UI shows.
 // The live lists come from the harness itself (core/harness/options.ts: Claude's initialize response,
-// Codex's model/list, Antigravity's session answers); the lists here are the fallback when that query fails, and the
+// Codex's model/list, Antigravity's session answers, Pi's get_available_models); the lists here are the fallback when that query fails, and the
 // source of the permission modes (Claude: the Agent SDK's PermissionMode; Codex: its built-in approval presets;
 // Antigravity: its modes).
 // The chat backend accepts either a label ('Opus 5.5', 'Accept edits') or an id ('opus', 'acceptEdits'),
@@ -84,6 +84,9 @@ export const MODELS: Record<Harness, ModelDef[]> = {
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', efforts: E('low', 'medium', 'high'), effort: 'high' },
     { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)', efforts: [] },
   ],
+  // Pi's models are those of the providers you signed in to, so only Pi can say
+  // Pi's models are those of the providers you signed in to; until it lists them, whatever it is set to
+  pi: [{ id: '', label: 'Default model', efforts: [], isDefault: true }],
 };
 
 /** Every effort level either harness names, lowest first (Codex ReasoningEffort, Claude EffortLevel). A track
@@ -137,11 +140,13 @@ export const PERMS: Record<Harness, Choice[]> = {
     { id: 'auto', label: 'Auto', hint: 'Approve edits and safe commands; ask before irreversible actions.', icon: 'shieldRun' },
     { id: 'plan', label: 'Plan', hint: 'Plan carefully before executing a task.', icon: 'plan' },
   ],
+  // Pi has no permission modes: its tools run without asking
+  pi: [],
 };
 
 /** Each harness's auto mode, where a safety check approves or blocks each action instead of asking you: what a new
  *  thread starts in when the harness offers it on the machine (renderer views/chat/options.ts newPerm). */
-export const AUTO_PERM: Record<Harness, string> = { claude: 'auto', codex: 'auto-review', agy: 'auto' };
+export const AUTO_PERM: Record<Harness, string> = { claude: 'auto', codex: 'auto-review', agy: 'auto', pi: '' };
 
 /** How much a mode lets a thread do without asking, to compare modes across harnesses: 0 read only or plan, 1 asks
  *  first, 2 edits without asking, 3 a safety check approves (auto), 4 anything. start_thread never gives a child more. */
@@ -149,6 +154,7 @@ export const PERM_RANK: Record<Harness, Record<string, number>> = {
   claude: { plan: 0, default: 1, dontAsk: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 },
   codex: { 'read-only': 0, auto: 1, 'auto-review': 3, 'full-access': 4 },
   agy: { plan: 0, default: 1, 'accept-edits': 2, auto: 3 },
+  pi: { '': 4 },
 };
 
 /** The fallback options for a harness (also what the renderer shows until the harness answers). */
@@ -174,12 +180,14 @@ export const findModel = (h: Harness, v?: string, list: ModelDef[] = MODELS[h]) 
   const id = modelId(h, v, list);
   return list.find(m => m.id === id) ?? list.find(m => m.resolved === id && m.id !== 'default');
 };
+/** A picked model as tabs and settings keep it, 'harness:model'. A model's own id may hold colons too. */
+export const splitPick = (v: string): [string, string] => { const i = v.indexOf(':'); return i < 0 ? [v, ''] : [v.slice(0, i), v.slice(i + 1)]; };
 export const modelLabel = (h: Harness, id?: string, list: ModelDef[] = MODELS[h]) =>
   findModel(h, id, list)?.label ?? findModel(h, id)?.label ?? id;
 
 type Settings = Pick<ThreadMeta, 'model' | 'effort' | 'perm'>;
 /** The mode a thread with none set runs in. */
-export const DEFAULT_PERM: Record<Harness, string> = { claude: 'default', codex: 'auto', agy: 'default' };
+export const DEFAULT_PERM: Record<Harness, string> = { claude: 'default', codex: 'auto', agy: 'default', pi: '' };
 /** The one line a settings change leaves in the thread (/model, /effort, /permissions, /plan, or their chips):
  *  "Model: Sonnet 5.5 · Effort: High". Undefined when nothing the harness runs changed. */
 export function settingsNotice(h: Harness, was: Settings, now: Settings): string | undefined {

@@ -7,6 +7,7 @@
 //   Codex: the machine's app-server (`model/list`, every page; `configRequirements/read` narrows the
 //     approval presets to what managed policy allows).
 //   Antigravity: what its sessions say they offer (agy/options.ts).
+//   Pi: its RPC mode, in a process that keeps no session (pi/options.ts).
 // Answers are cached per machine and harness; a failed query falls back to shared/models.ts and is retried
 // sooner.
 import { homedir } from 'node:os';
@@ -20,6 +21,8 @@ import type { CodexServers } from './codex/driver';
 import type { AgyServers } from './agy/acp';
 import { agyOptions } from './agy/options';
 import type { Rpc } from './codex/rpc';
+import { askPi } from './pi/options';
+import type { PiLaunch } from './pi/rpc';
 
 // Every PermissionMode the installed SDK defines must have a row in PERMS.claude (and nothing else may):
 // a new SDK mode breaks the typecheck here until it is added there.
@@ -225,9 +228,10 @@ export class OptionsCache {
 }
 
 /** The options source createHarnesses uses: Claude through the SDK, Codex through the machine's app-server,
- *  Antigravity from the newest session its agy opened (agy/options.ts). */
-export function harnessOptions(query: () => Promise<QueryFn>, servers: CodexServers, agy?: AgyServers) {
+ *  Antigravity from the newest session its agy opened (agy/options.ts), Pi through its RPC mode. */
+export function harnessOptions(query: () => Promise<QueryFn>, servers: CodexServers, agy?: AgyServers, pi?: PiLaunch) {
   return new OptionsCache(async (m, h) => {
+    if (h === 'pi') return askPi(pi!, m);
     if (h === 'claude') return askClaude(m, await query());
     if (h === 'agy') {
       const opened = agy?.offered.get(m.id)?.opened;
