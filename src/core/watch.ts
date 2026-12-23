@@ -40,6 +40,7 @@ export class Watcher {
 
   /** Watch exactly these files on a machine (the earlier list is replaced). [] stops watching there. */
   set(machineId: string, paths: string[]) {
+    if (!paths.length && machineId !== 'local') { this.stopRemote(machineId); return; }   // the machine may be removed already
     const m = this.machine(machineId);
     if (!m.ssh) this.setLocal(machineId, [...new Set(paths)]);
     else this.setRemote(m, [...new Set(paths)].sort());

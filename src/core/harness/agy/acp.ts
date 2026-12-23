@@ -128,5 +128,12 @@ export class AgyServers {
     return entry.ready;
   }
 
+  /** End a machine's server (it is being removed), without telling the sessions on other machines. */
+  drop(machineId: string) {
+    const s = this.servers.get(machineId); if (!s) return;
+    this.servers.delete(machineId);
+    void s.ready.then(rpc => { rpc.onExit = () => {}; rpc.kill(); }, () => {});
+  }
+
   dispose() { for (const s of this.servers.values()) s.rpc?.kill(); this.servers.clear(); }
 }

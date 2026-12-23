@@ -135,7 +135,7 @@ const termOf = new Map<string, string>();
 //   auth: connecting build-07 asks for a key passphrase   code: a verification code   hostkey: a new host key
 //   drop: linux drops its link after a second and reconnects   (no flag: build-07 stays down)
 const sshScene = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('ssh') : null;
-const setM = (m: Machine, p: Partial<Machine>) => { Object.assign(m, p); emit({ type: 'machine', machine: { ...m } }); };
+const setM = (m: Machine, p: Partial<Machine>) => { if (!machines.some(x => x.id === m.id)) return; Object.assign(m, p); emit({ type: 'machine', machine: { ...m } }); };
 const waiting = new Map<string, Machine>();
 async function fakeConnect(id: string): Promise<Machine> {
   const m = machines.find(x => x.id === id)!;
@@ -180,8 +180,8 @@ export const fakeApi: SkeinBridge = {
     unsaved: n => { (window as unknown as { __unsaved?: number }).__unsaved = n; }, leave: async () => { (window as unknown as { __left?: number }).__left = ((window as unknown as { __left?: number }).__left || 0) + 1; },
   },
   machines: {
-    list: async () => machines, add: async (name, ssh) => { const m: Machine = { id: name, name, ssh, link: 'down', has: [] }; machines.push(m); return m; },
-    remove: async () => {}, connect: async id => fakeConnect(id), answer: async (id, v) => fakeAnswer(id, v), sshHosts: async () => ['devbox', 'gpu-01'],
+    list: async () => machines, add: async (name, ssh) => { const m: Machine = { id: name, name, ssh, link: 'down', has: [] }; machines.push(m); emit({ type: 'machine', machine: { ...m } }); for (const t of threads) if (t.machine === m.id) emit({ type: 'thread', thread: t }); return m; },
+    remove: async id => { machines.splice(machines.findIndex(m => m.id === id), 1); }, connect: async id => fakeConnect(id), answer: async (id, v) => fakeAnswer(id, v), sshHosts: async () => ['devbox', 'gpu-01'],
   },
   fs: {
     list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : /\.config\/skein\/?$/.test(dir) ? [{ name: 'vimrc', dir: false, hidden: false }] : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),

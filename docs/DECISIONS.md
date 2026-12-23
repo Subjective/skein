@@ -378,6 +378,9 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   machine's projects (UI state `pinnedDirs`; its pin shows where the compose button does). Archive chats keeps the
   project, empty; Remove project archives its threads too (Skein only) and drops it; one Undo each. A thread you
   mark unread while it is on screen stays unread until you leave it or open it again.
+- **Removing a machine** (owner, 2026-12-22): Remove in Settings > Machines (`d` on the row) asks first. Its tabs close
+  and its threads leave every list; their records stay in the store, so adding the machine again brings them back.
+  Refused while a thread there is working. Nothing on the machine is touched.
 - **Auto-archive** (owner, 2026-12-22; `shared/autoArchive`, `state/autoArchive`): Settings > General, off until turned
   on, then after 7 days without activity, or any number of days. Skein only, as archiving is. Pinned, unread, working and
   waiting threads stay, as do ones open in a tab of any workspace; a side chat in use keeps its thread. It looks every

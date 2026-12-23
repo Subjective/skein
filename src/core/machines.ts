@@ -79,6 +79,7 @@ export class Machines {
   }
 
   all() { return this.list; }
+  has(id: string) { return this.list.some(m => m.id === id); }
   get(id: string): Machine {
     const m = this.list.find(x => x.id === id);
     if (!m) throw new Error(`Unknown machine ${id}`);
@@ -104,10 +105,13 @@ export class Machines {
     emit({ type: 'machine', machine: { ...m } });
     return m;
   }
-  remove(id: string) {
+  /** `ended`: what still closes there (a remote terminal, say). It may sign in to do so, so the machine's remembered
+   *  secrets go once it is done. */
+  remove(id: string, ended: Promise<unknown> = Promise.resolve()) {
     if (id === 'local') return;
-    this.drop(id);
+    this.watch.stop(id); this.stopRetry(id); this.askpass.cancelAll(id);
     this.list = this.list.filter(x => x.id !== id); this.store.del('machines', id);
+    void ended.finally(() => { if (!this.has(id)) this.askpass.forget(id); });
   }
   /** Stop everything for a machine: watcher, retries, prompts, remembered secrets. */
   private drop(id: string) {
@@ -152,10 +156,11 @@ export class Machines {
 
   private async attempt(m: Machine, auto: boolean): Promise<Machine> {
     await this.ready;
+    if (!this.list.includes(m)) return m; // removed meanwhile, here and after each step
     const wasUp = m.link === 'up';
     if (!auto) this.set(m, { link: wasUp ? 'reconnecting' : 'connecting', note: undefined });
     const r = await runScript(m, PROBE);
-    if (!this.list.includes(m)) return m; // removed meanwhile
+    if (!this.list.includes(m)) return m;
     if (r.code !== 0) {
       const cancelled = this.askpass.wasCancelled(m.id);
       const note = cancelled ? 'Sign-in cancelled' : sshFailure(r.stderr, m.ssh!.host);
@@ -170,6 +175,7 @@ export class Machines {
     }
     const p = parseProbe(r.stdout);
     if (p.persist) await runScript(m, writeConfScript(p.tmux || 0)).catch(() => undefined);
+    if (!this.list.includes(m)) return m;
     this.stopRetry(m.id);
     this.set(m, { link: 'up', note: undefined, os: p.os ?? m.os, home: p.home || m.home, has: p.has, persist: p.persist });
     this.watch.watch(m);

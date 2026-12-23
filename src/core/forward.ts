@@ -66,6 +66,9 @@ export class Forwards {
     return f.ready;
   }
 
+  /** End a machine's forwards (it is being removed). */
+  stop(id: string) { for (const [k, f] of this.live) if (k.slice(0, k.lastIndexOf(':')) === id) { f.proc?.kill(); this.live.delete(k); } }
+
   dispose() { for (const f of this.live.values()) f.proc?.kill(); this.live.clear(); }
 }
 
@@ -114,6 +117,9 @@ export class Reverses {
     f.ready.catch(drop);
     return f.ready;
   }
+
+  /** End a machine's forward (it is being removed). */
+  stop(id: string) { this.live.get(id)?.proc?.kill(); this.live.delete(id); }
 
   dispose() { for (const f of this.live.values()) f.proc?.kill(); this.live.clear(); }
 }

@@ -12,6 +12,7 @@ vi.mock('./ssh/link', async orig => ({
 
 const { Machines, isFatal } = await import('./machines');
 const { sshHooks } = await import('./exec');
+const { setSink } = await import('./events');
 import type { Askpass } from './ssh/askpass';
 import type { Store } from './store';
 
@@ -32,6 +33,16 @@ beforeEach(() => { vi.useFakeTimers(); runScript.mockReset(); });
 afterEach(() => vi.useRealTimers());
 
 describe('machine link', () => {
+  it('a machine removed while it connects does not come back', async () => {
+    const { ms } = setup(), seen: string[] = [];
+    setSink(e => { if (e.type === 'machine') seen.push(e.machine.link); });
+    // the first round trip answers, and it goes during the second (tmux settings)
+    runScript.mockResolvedValueOnce({ ...ok, stdout: ok.stdout + 'skein:tmux:tmux 3.4\n' }).mockImplementation(async () => { ms.remove('dev'); return ok; });
+    await ms.connect('dev');
+    expect(runScript).toHaveBeenCalledTimes(2);
+    expect(ms.has('dev')).toBe(false);
+    expect(seen).toEqual(['connecting']);
+  });
   it('keeps trying after a connect fails because the connection closed', async () => {
     const { ms, dev } = setup();
     runScript.mockResolvedValueOnce(closed).mockResolvedValue(ok);

@@ -23,6 +23,7 @@ import { WsMini, wsRow, wsWaiting } from './switcher';
 import { ThreadStatus } from './Sidebar';
 import { captureKeys } from './keyboard';
 import { guardClose } from './unsaved';
+import { askRemoveMachine } from './removeMachine';
 import { log } from '../views/chat/state';
 import { openSide, openSub } from '../views/chat/threads';
 import { openFile, openTool } from '../views/tools/open';
@@ -539,7 +540,7 @@ const NumField = forwardRef<HTMLInputElement, { label: string; num: NonNullable<
       <span>{n === 1 ? num.unit : num.unit + 's'}</span>
     </label>);
 });
-interface Row { label: string; desc?: string; seg?: [string, string][]; get?: () => string; set?: (v: string) => void; sw?: () => boolean; toggle?: () => void; btn?: string; run?: () => void; num?: { get: () => number; set: (n: number) => void; max: number; unit: string }; extra?: React.ReactNode; preview?: (v: string) => React.ReactNode }
+interface Row { label: string; desc?: string; seg?: [string, string][]; get?: () => string; set?: (v: string) => void; sw?: () => boolean; toggle?: () => void; btn?: string; run?: () => void; remove?: () => void; num?: { get: () => number; set: (n: number) => void; max: number; unit: string }; extra?: React.ReactNode; preview?: (v: string) => React.ReactNode }
 /** A titled card of rows; the first group of a section usually has no title. */
 interface Group { title?: string; rows: Row[] }
 
@@ -564,7 +565,7 @@ function DensityPreview({ d }: { d: string }) {
 
 // Keys (VIM-MODEL section 4, Settings): two lists side by side. The section list has the keys first: j / k move
 // over sections (the page follows), l / enter / tab go into the section's rows. In the rows, j / k move,
-// h / l lower and raise a row's value (a choice, a switch), enter presses it, and esc, shift-tab, or h on a row
+// h / l lower and raise a row's value (a choice, a switch), enter presses it, d removes a machine, and esc, shift-tab, or h on a row
 // with no value go back to the section list. esc there closes. H / L (tabs elsewhere) do nothing in this dialog.
 // The key cursor (a ring on the section, a filled row) shows only while the keys are in use (ui/modality).
 function Settings({ close, section, row: row0 }: { close: () => void; section?: string; row?: number }) {
@@ -607,6 +608,7 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
         label: m.name, desc: m.ssh ? `${sshAddr(m)}${m.note && m.link !== 'up' ? ' · ' + m.note : ''}` : m.os,
         extra: <span className="s-meta">{marks(m)}{linkDot(m) || <span className="dot" style={{ visibility: 'hidden' }} />}</span>,
         btn: m.ssh && m.link !== 'up' ? 'Connect' : undefined, run: () => void api.machines.connect(m.id),
+        remove: m.ssh ? () => askRemoveMachine(m) : undefined,
       })),
       { label: 'Add SSH host', desc: 'From ~/.ssh/config or user@host', btn: 'Add', run: () => addHostMenu() },
     ] }]],
@@ -640,6 +642,7 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
       if (k === 'l' || k === 'right') { if (r?.seg || r?.num) step(r, 1); else if (r?.sw && !r.sw()) r.toggle?.(); return true; }
       if (k === 'h' || k === 'left') { if (r?.seg || r?.num) step(r, -1); else if (r?.sw?.()) r.toggle?.(); else setCol('nav'); return true; }
       if (k === 'enter' || k === 'space') { if (r) press(r); return true; }
+      if (k === 'd') { r?.remove?.(); return true; }
       return k.length === 1 || k === 'tab';
     },
   }, [sec, row, col, rows.length, s.settings, typing]);
@@ -667,6 +670,7 @@ function Settings({ close, section, row: row0 }: { close: () => void; section?: 
                       : x.sw ? <Switch large on={x.sw()} onChange={() => x.toggle?.()} label={x.label} />
                       : x.num ? <NumField ref={field} label={x.label} num={x.num} onFocus={() => { setRow(i); setCol('rows'); setTyping(true); }} onBlur={() => setTyping(false)} />
                       : x.btn ? <button className="btn sm" onClick={() => x.run?.()}>{x.btn}</button> : null}
+                    {x.remove && <button className="btn sm" title="d" aria-label={`Remove ${x.label}`} onClick={x.remove}>Remove</button>}
                     {shown && x.preview?.(shown)}
                   </div>
                 );

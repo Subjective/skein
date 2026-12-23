@@ -6,7 +6,7 @@ import { currentTab, discover, markRead, turnEnded } from '../state/actions';
 import { archiveIdle } from '../state/autoArchive';
 import { allTabs, leaves, type Workspace as Ws } from '../state/layout';
 import { listenDisk, vimrcDir } from '../views/tools/buffers';
-import { S, thread, toast, update, useApp } from '../state/store';
+import { machine, S, thread, toast, update, useApp } from '../state/store';
 import { loadDirs, prewarmFiles } from './overlays';
 import { cx } from '../ui/primitives';
 import { retheme } from '../views/terminal/TerminalView';
@@ -86,6 +86,7 @@ export async function boot() {
       update(s => { const i = s.machines.findIndex(x => x.id === m.id); if (i >= 0) s.machines[i] = m; else s.machines = [...s.machines, m]; });
     }
     if (e.type === 'thread') {
+      if (!machine(e.thread.machine)) return;   // still closing on a machine that was removed
       const before = S.threads.find(t => t.id === e.thread.id);
       update(s => { const i = s.threads.findIndex(t => t.id === e.thread.id); if (i >= 0) s.threads[i] = e.thread; else s.threads = [e.thread, ...s.threads]; });
       const was = seenStatus.get(e.thread.id) ?? before?.status; seenStatus.set(e.thread.id, e.thread.status);

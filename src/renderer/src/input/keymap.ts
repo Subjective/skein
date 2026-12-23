@@ -112,7 +112,7 @@ export const DEFAULTS: Binding[] = [
   // the sidebar key of Codex and Cursor; Mac only, since ctrl-b is Vim's page up (and tmux's prefix) elsewhere
   { layer: 'global', keys: 'mod-b', command: 'sidebar', term: true, os: ['mac'] },
   { layer: 'global', keys: 'mod-n', command: 'newthread', term: true, os: ['mac'] },
-  { layer: 'global', keys: 'mod-,', command: 'settings', term: true, os: ['mac'] },
+  { layer: 'global', keys: 'mod-,', command: 'settings', term: true },
   { layer: 'global', keys: 'alt-h', command: 'focus h', term: true },
   { layer: 'global', keys: 'alt-j', command: 'focus j', term: true },
   { layer: 'global', keys: 'alt-k', command: 'focus k', term: true },
