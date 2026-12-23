@@ -6,6 +6,7 @@ import { currentTab, discover, markRead, turnEnded } from '../state/actions';
 import { archiveIdle } from '../state/autoArchive';
 import { allTabs, leaves, type Workspace as Ws } from '../state/layout';
 import { listenDisk, vimrcDir } from '../views/tools/buffers';
+import { machineUp } from '../views/chat/state';
 import { machine, S, thread, toast, update, useApp } from '../state/store';
 import { loadDirs, prewarmFiles } from './overlays';
 import { cx } from '../ui/primitives';
@@ -84,6 +85,7 @@ export async function boot() {
       else if (m.link === 'up' && signing.delete(m.id)) toast(<span>Connected to <b>{m.name}</b></span>, { icon: 'host' });
       else if (m.link === 'down') signing.delete(m.id);
       update(s => { const i = s.machines.findIndex(x => x.id === m.id); if (i >= 0) s.machines[i] = m; else s.machines = [...s.machines, m]; });
+      if (m.link === 'up') machineUp(m.id);
     }
     if (e.type === 'thread') {
       if (!machine(e.thread.machine)) return;   // still closing on a machine that was removed

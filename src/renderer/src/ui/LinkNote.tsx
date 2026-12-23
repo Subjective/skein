@@ -1,5 +1,5 @@
 // The SSH link note (G5). Shows nothing while the link is up. The terminal, which really waits for the link, gets a
-// card over its bottom; everywhere else the status bar's link chip (LinkChip) says it, so a chat isn't crowded by a
+// card over its bottom, and a thread that could not be read says so in place of its turns; everywhere else the status bar's link chip (LinkChip) says it, so a chat isn't crowded by a
 // line above its composer while its machine reconnects.
 import type { Machine } from '@shared/types';
 import { api } from '../api';
@@ -25,15 +25,18 @@ export function linkChip(m: Machine | undefined): { dot: 'amber' | 'red'; pulse:
   return { dot: t.dot, pulse: t.pulse, title: t.text.replace('{}', m.name) + act };
 }
 
-export function LinkNote({ machine }: { machine: Machine | undefined }) {
+function Link({ machine, className }: { machine: Machine | undefined; className: string }) {
   const t = linkText(machine);
   if (!t || !machine) return null;
   const [a, b] = t.text.split('{}');
   return (
-    <div className="t-over link" role="status">
+    <div className={className} role="status">
       <Dot color={t.dot} pulse={t.pulse} />
       <span>{a}<b>{t.name}</b>{b}</span>
       {t.connect && <Button small variant="ghost" onClick={() => void api.machines.connect(machine.id)}>Connect</Button>}
     </div>
   );
 }
+export const LinkNote = ({ machine }: { machine: Machine | undefined }) => <Link machine={machine} className="t-over link" />;
+/** In place of a thread's turns, while its machine can't be reached to read them. */
+export const LinkWait = ({ machine }: { machine: Machine | undefined }) => <Link machine={machine} className="link-wait" />;

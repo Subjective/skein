@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import type { DirEntry, Machine } from '../shared/types';
 import { execFile } from 'node:child_process';
 import { run } from './exec';
-import { sqPath } from './shell';
+import { sq, sqPath } from './shell';
 
 export const expandLocal = (p: string) => (p === '~' ? homedir() : /^~[\\/]/.test(p) ? join(homedir(), p.slice(2)) : p);
 
@@ -72,11 +72,21 @@ export async function read(m: Machine, path: string): Promise<string> {
   return text;
 }
 
+/** The sh script that writes stdin to a file. The text lands in a temporary file first, and only a whole one is copied
+ *  over: a connection lost on the way ends stdin early, which would leave the file cut short. Copied, not moved, so the
+ *  file keeps its mode, its owner and the link it may be. */
+const writeScript = (path: string, bytes: number) => `trap '' HUP
+f=${sqPath(path)}; mkdir -p "$(dirname "$f")" && t=$(mktemp "\${TMPDIR:-/tmp}/skein.XXXXXX") || exit 1
+cat > "$t"; n=$(wc -c < "$t")
+if [ "$n" -eq ${bytes} ]; then cat "$t" > "$f"; r=$?; else r=75; fi
+rm -f "$t"; [ $r -eq 75 ] && echo "The connection closed" >&2
+exit $r`;
+
 export async function write(m: Machine, path: string, text: string | Uint8Array, sent?: (pct: number) => void): Promise<void> {
   const enc = typeof text === 'string' ? encodings.get(m.id + '\0' + path) : undefined;
   if (enc) text = encodeText(text as string, enc);
   if (!m.ssh) { const p = expandLocal(path); await mkdir(dirname(p), { recursive: true }); await writeFile(p, text); return; }
-  const r = await run(m, `mkdir -p "$(dirname ${sqPath(path)})" && cat > ${sqPath(path)}`, { input: text, sent });
+  const r = await run(m, `sh -c ${sq(writeScript(path, Buffer.byteLength(text)))}`, { input: text, sent });
   if (r.code !== 0) throw new Error(r.stderr.trim());
 }
 

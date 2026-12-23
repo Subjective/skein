@@ -67,7 +67,15 @@ export const setConflictAsk = (f: typeof askConflict) => { askConflict = f; };
 /** Write a file's unsaved text. false (and a toast saying why) when it could not, or when it changed on disk and
  *  the answer was not to write over it. `compare`: show the two side by side (the file view offers it). `force`:
  *  write over a change on disk without asking (Overwrite, already chosen). */
-export async function saveKey(key: string, o: { quiet?: boolean; compare?: () => void; force?: boolean } = {}): Promise<boolean> {
+export function saveKey(key: string, o: SaveOpts = {}): Promise<boolean> {
+  const p = (saving.get(key) ?? Promise.resolve()).then(() => write(key, o)).finally(() => { if (saving.get(key) === p) saving.delete(key); });
+  saving.set(key, p);
+  return p;
+}
+interface SaveOpts { quiet?: boolean; compare?: () => void; force?: boolean }
+/** Saves under way, by file: one at a time, so a second never takes the first's write for someone else's. */
+const saving = new Map<string, Promise<boolean>>();
+async function write(key: string, o: SaveOpts): Promise<boolean> {
   const now = bufs.get(key);
   if (now == null || !isDirty(key)) { dropBuf(key); return true; }
   const { machine, dir, path } = parts(key);
@@ -87,7 +95,8 @@ export async function saveKey(key: string, o: { quiet?: boolean; compare?: () =>
     }
     if (rc) await writeVimrc(now); else await api.fs.write(machine, join(dir, path), toDisk(now, d));
     if (d) { d.disk = now; d.newer = undefined; }
-    dropBuf(key);
+    // what was typed while the write ran stays, unsaved
+    if (bufs.get(key) === now) dropBuf(key); else tell();
     const errs = rc ? parseVimrc(now).errors : [];
     if (errs.length) toast(`Saved ${baseName(path)}. Ignored ${errs[0]}${errs.length > 1 ? ` and ${errs.length - 1} more` : ''}`, { icon: 'alert' });
     else if (!o.quiet) toast(`Saved ${baseName(path)}`, { icon: 'check' });
@@ -126,6 +135,7 @@ const reading = new Map<string, Promise<void>>();
 export function recheck(key: string): Promise<void> {
   const d = docs.get(key);
   if (!d || d.disk == null || d.loading) return Promise.resolve();
+  const ours = saving.get(key); if (ours) return ours.then(() => recheck(key));   // our own write is not someone else's change
   const busy = reading.get(key); if (busy) return busy;
   const { machine, dir, path } = parts(key);
   const p = api.fs.read(machine, join(dir, path)).then(raw => {

@@ -137,6 +137,8 @@ const termOf = new Map<string, string>();
 const sshScene = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('ssh') : null;
 const setM = (m: Machine, p: Partial<Machine>) => { if (!machines.some(x => x.id === m.id)) return; Object.assign(m, p); emit({ type: 'machine', machine: { ...m } }); };
 const waiting = new Map<string, Machine>();
+// __fakeLink(id, link) is a machine's connection changing on its own
+if (typeof window !== 'undefined') (window as unknown as { __fakeLink: (id: string, link: Machine['link']) => void }).__fakeLink = (id, link) => setM(machines.find(m => m.id === id)!, { link });
 async function fakeConnect(id: string): Promise<Machine> {
   const m = machines.find(x => x.id === id)!;
   if (!m.ssh) return m;
