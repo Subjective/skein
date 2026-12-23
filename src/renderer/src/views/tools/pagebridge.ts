@@ -8,7 +8,7 @@ import { absPath } from '../../../../shared/skein';
 import type { PrInfo, ThreadMeta } from '../../../../shared/types';
 import { api } from '../../api';
 import * as A from '../../state/actions';
-import { S, subscribe } from '../../state/store';
+import { S, subscribe, toast } from '../../state/store';
 import { FILL, STROKE } from '../../ui/icons';
 import type { Frame } from './pageframe';
 
@@ -83,7 +83,7 @@ export function serveBridge(fr: () => Frame | undefined, onTitle?: (t: string) =
         prTimer ??= setInterval(() => { for (const g of prs.keys()) void fetchPrs(g); }, 60_000);
       } else if ('file' in r && r.file && typeof r.file.path === 'string' && typeof r.file.machine === 'string') {
         const want = r.file.machine, m = S.machines.find(x => x.id === want) ?? S.machines.find(x => x.name.toLowerCase() === want.toLowerCase());
-        if (!m) return;
+        if (!m) { toast(`No machine ${want}`); return; }
         const p = absPath(r.file.path), cut = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
         A.openFile(m.id, p.slice(0, cut) || '/', p.slice(cut + 1));
       }
