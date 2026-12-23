@@ -27,6 +27,11 @@ const CLAUDE: ModelDef[] = [
   c('claude-sonnet-4-6', 'Sonnet 4.6', 'Efficient for routine tasks'),
 ];
 
+const PI: ModelDef[] = [
+  { id: 'anthropic/claude-sonnet-5-5', label: 'Claude Sonnet 5.5', hint: 'anthropic', efforts: ['none', 'minimal', 'low', 'medium', 'high'], effort: 'medium', isDefault: true },
+  { id: 'ollama/qwen3-coder:30b', label: 'qwen3-coder:30b', hint: 'ollama', efforts: [] },
+];
+
 const FAST = { speeds: [{ id: 'priority', label: 'Fast', hint: '2x speed, increased usage' }] };
 const CODEX: ModelDef[] = [
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', hint: 'Frontier agentic coding model', efforts: ['low', 'medium', 'high', 'xhigh'], effort: 'medium', isDefault: true, ...FAST },
@@ -36,7 +41,7 @@ const CODEX: ModelDef[] = [
 ];
 
 export const fakeOptions = (h: Harness): HarnessOptions =>
-  ({ models: h === 'claude' ? CLAUDE : h === 'agy' ? MODELS.agy : CODEX, perms: PERMS[h], efforts: EFFORTS, source: 'harness' });
+  ({ models: h === 'claude' ? CLAUDE : h === 'agy' ? MODELS.agy : h === 'pi' ? PI : CODEX, perms: PERMS[h], efforts: EFFORTS, source: 'harness' });
 
 // The / menu. Claude: Claude Code 2.1.330's list, split as core/harness/commands.ts splits it (its skills, by
 // reloadSkills, under Skills), and custom skills (a project skill in skein). Codex: its built-in commands and
@@ -96,6 +101,6 @@ const CLAUDE_SKILLS: HarnessCommand[] = [
 ];
 const custom = (name: string, hint: string): HarnessCommand => ({ cmd: '/' + name, name, hint, source: 'custom' });
 
-export const fakeCommands = (h: Harness, dir: string): HarnessCommands => h === 'agy' ? bundledCommands('agy') : h === 'claude'
+export const fakeCommands = (h: Harness, dir: string): HarnessCommands => h === 'agy' || h === 'pi' ? bundledCommands(h) : h === 'claude'
   ? { commands: CLAUDE_CMDS, skills: [...CLAUDE_SKILLS, custom('changelog', 'Write the changelog entry for this branch'), ...(/skein/.test(dir) ? [custom('mockup-parity', 'Check a change against the mockup')] : [])], source: 'harness' }
   : { commands: CODEX_COMMANDS, skills: [{ cmd: '$pdf', name: 'pdf', hint: 'Read and make PDF files', source: 'system' }, { cmd: '$release-notes', name: 'release-notes', hint: 'Draft release notes from merged PRs', source: 'repo' }], source: 'harness' };

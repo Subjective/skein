@@ -19,6 +19,7 @@ import { contextLine, deferred, errorKind, replaceDiff, Shown, statusRows, Steer
 import { COMMAND_KIND, commandKind, type CommandInfo, type McpAction, type McpDone, type McpServer, type McpState } from '../../../shared/commands';
 import { ClaudeFold, forkId, toolArg, toolName } from './fold';
 import { parseClaudeTranscript, readClaudeTranscript } from './history';
+import { QueuedDriver } from '../queue';
 import { exitOf, TaskList } from '../tasks';
 
 export type QueryFn = (p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
@@ -156,13 +157,12 @@ export function mcpServer(x: McpServerStatus): McpServer {
   };
 }
 
-export class ClaudeDriver implements ChatDriver {
+export class ClaudeDriver extends QueuedDriver implements ChatDriver {
   private q: Query | null = null;
   private inbox: Inbox<SDKUserMessage> | null = null;
   private fold!: ClaudeFold;
   private pump: Promise<void> | null = null;
   private closing = false;
-  private running = false;
   private turnDone = deferred();
   private turnId = '';
   private approvals = new Map<string, Pending>();
@@ -194,11 +194,11 @@ export class ClaudeDriver implements ChatDriver {
   /** Every task Claude Code registered, background or not yet: a foreground one joins the tray when it's sent there. */
   private known = new Map<string, Omit<BgTask, 'status'>>();
 
-  constructor(private id: string, private host: ChatHost, private query: () => Promise<QueryFn>) {
+  constructor(id: string, host: ChatHost, private query: () => Promise<QueryFn>) {
+    super(id, host);
     this.turnDone.resolve();
   }
 
-  private get t(): ThreadMeta { return this.host.thread(this.id); }
   private ev = (e: ThreadEvent, replace = false) => { this.shown.add(e.id); this.host.event(this.id, e, replace); };
   /** What this driver showed in the chat, so a rewind can take it out again. */
   private shown = new Shown();
@@ -330,32 +330,6 @@ export class ClaudeDriver implements ChatDriver {
     } else throw new Error('Sign in from the terminal view with /mcp: Claude Code has no other way to sign in yet');
     return {};
   }
-
-  // ---- the queue (ThreadMeta.queue) ----
-  private get queue(): Queued[] { return this.t.queue ?? []; }
-  private setQueue(queue: Queued[], paused = this.t.queuePaused) { this.host.update(this.id, { queue, queuePaused: queue.length > 0 && !!paused }); }
-  /** The turn ended: the next one starts, unless a stop or an error paused the queue. */
-  /** The queued message being edited: it waits, and so does the queue once it is the head. */
-  private held: string | null = null;
-  private nextQueued() {
-    const [head, ...rest] = this.queue;
-    if (!head || this.t.queuePaused || this.running || head.id === this.held) return;
-    this.setQueue(rest);
-    void this.send({ text: head.text, images: head.images });
-  }
-  async steerQueued(id: string): Promise<void> {
-    const m = this.queue.find(x => x.id === id); if (!m) return;
-    this.setQueue(this.queue.filter(x => x !== m), this.running && this.t.queuePaused);
-    await this.send({ text: m.text, images: m.images });
-  }
-  async dropQueued(id: string): Promise<void> { this.setQueue(this.queue.filter(x => x.id !== id)); }
-  async editQueued(id: string, text: string, images?: string[]): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text, images: images ?? x.images } : x))); }
-  async orderQueue(ids: string[]): Promise<void> {
-    const q = this.queue, by = new Map(q.map(x => [x.id, x]));
-    this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);
-  }
-  async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
-  async holdQueued(id: string | null): Promise<void> { this.held = id; if (!id) this.nextQueued(); }
 
   // ---- background processes (ThreadMeta.tasks) ----
   async stopTask(id: string): Promise<void> {

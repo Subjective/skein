@@ -1,7 +1,7 @@
 // Skein's thread records. Discovery merges sessions found on disk; ids are stable per harness session.
 import { randomUUID } from 'node:crypto';
 import type { NewThread } from '../shared/api';
-import type { ThreadMeta } from '../shared/types';
+import { oneWriter, type ThreadMeta } from '../shared/types';
 import type { Found } from './discover';
 import { emit } from './events';
 import type { Store } from './store';
@@ -49,9 +49,10 @@ export class Threads {
     const t: ThreadMeta = {
       id: 't-' + randomUUID().slice(0, 8), harness: spec.harness, machine: spec.machine, dir: spec.dir, title: 'New thread',
       model: spec.model, effort: spec.effort, perm: spec.perm, createdAt: now, updatedAt: now, status: 'idle',
-      // Claude Code accepts a session id up front (--session-id), so the thread knows it before the first turn.
-      sessionId: spec.harness === 'claude' ? randomUUID() : undefined,
-      drive: spec.harness === 'claude' ? spec.view : undefined,
+      // Claude Code and Pi accept a session id up front (--session-id), so the thread knows it before the first turn.
+      // A Pi fork gets its own once Pi has made it (harness/pi/driver.ts).
+      sessionId: spec.harness === 'claude' || (spec.harness === 'pi' && !spec.parent) ? randomUUID() : undefined,
+      drive: oneWriter(spec.harness) ? spec.view : undefined,
       parent: spec.parent, side: !!spec.side, ...(spec.group ? { group: spec.group } : {}),
     };
     this.record(t); this.store.put('threads', t.id, t); emit({ type: 'thread', thread: t });
@@ -72,7 +73,7 @@ export class Threads {
         if (Object.keys(patch).length) this.update(known.id, patch);
         continue;
       }
-      const t: ThreadMeta = { id: discoveredId(f.sessionId, id => this.map.has(id)), harness: f.harness, sessionId: f.sessionId, machine, dir: f.dir, title: f.title || 'Untitled', branch: f.branch, createdAt: f.createdAt, updatedAt: f.updatedAt, status: 'idle', discovered: true, drive: f.harness === 'claude' ? 'chat' : undefined };
+      const t: ThreadMeta = { id: discoveredId(f.sessionId, id => this.map.has(id)), harness: f.harness, sessionId: f.sessionId, machine, dir: f.dir, title: f.title || 'Untitled', branch: f.branch, createdAt: f.createdAt, updatedAt: f.updatedAt, status: 'idle', discovered: true, drive: oneWriter(f.harness) ? 'chat' : undefined };
       this.record(t); this.store.put('threads', t.id, t); added.push(t);
       if (remote) emit({ type: 'thread', thread: t });
     }

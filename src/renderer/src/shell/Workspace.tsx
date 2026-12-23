@@ -13,6 +13,7 @@ import { TerminalView } from '../views/terminal/TerminalView';
 import { ThreadTerminal } from '../views/terminal/ThreadTerminal';
 import { ToolView } from '../views/tools/ToolView';
 import { Launcher } from './Launcher';
+import { oneWriter } from '@shared/types';
 import { tabMeta } from './meta';
 import { ThreadStatus } from './Sidebar';
 import { run } from './commands';
@@ -33,8 +34,8 @@ export function TabBody({ t, focused }: { t: Tab; focused: boolean }) {
 function ViewSeg({ t }: { t: Tab }) {
   const th = thread(t.thread);
   if (!th) return null;
-  // Claude Code: a mark shows which view drives the thread (G4); the other one is read-only until it takes over
-  const drv = th.harness === 'claude' ? (th.drive === 'term' ? 'term' : 'chat') : null;
+  // Claude Code and Pi: a mark shows which view drives the thread (G4); the other one is read-only until it takes over
+  const drv = oneWriter(th.harness) ? (th.drive === 'term' ? 'term' : 'chat') : null;
   const name = (v: 'chat' | 'term', n: string) => n + (drv === v ? ' · driving' : drv ? ' · read-only while the other view drives' : '');
   return <Seg label="Chat or terminal · ldr t" value={t.view || 'term'} mark={drv} onChange={v => A.setView(t, v)}
     options={[{ v: 'chat', icon: 'chat', label: name('chat', 'Chat') }, { v: 'term', icon: 'terminal', label: name('term', 'Terminal') }]} />;

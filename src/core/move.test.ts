@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Harness, Machine, ThreadMeta } from '../shared/types';
+import { piSlug } from './harness/pi/history';
 import { claudeSlug, machineIO, moveBlocked, moveSession, type MoveIO } from './move';
 
 const local: Machine = { id: 'local', name: 'This PC', link: 'up', has: ['claude', 'codex'] };
@@ -175,5 +176,19 @@ describe('machineIO on this computer', () => {
     expect(readFileSync(join(dst, 'abc-123', 'subagents', 's.jsonl'), 'utf8')).toBe('sub\n');
     expect(existsSync(join(proj, 'abc-123.jsonl'))).toBe(true);
     expect(r.copied).toHaveLength(2);
+  });
+  it('gives a Pi session a copy in the new folder that says it runs there, from where it last was', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'skein-move-')), id = 'abc-123', name = `2026-12-23T03-44-06-083Z_${id}.jsonl`;
+    process.env.PI_CODING_AGENT_DIR = join(d, 'pi');
+    const [a, b, c] = ['a', 'b', 'c'].map(x => { const p = join(d, 'w', x); mkdirSync(p, { recursive: true }); return p; });
+    const at = (dir: string) => join(d, 'pi', 'sessions', piSlug(dir), name);
+    mkdirSync(join(d, 'pi', 'sessions', piSlug(c)), { recursive: true });
+    writeFileSync(at(c), JSON.stringify({ type: 'session', id, cwd: c }) + '\n{"n":1}\n');
+    utimesSync(at(c), 1, 1);
+    await moveSession(thread('pi', { dir: c }), local, local, a, machineIO);
+    expect(readFileSync(at(a), 'utf8')).toBe(JSON.stringify({ type: 'session', id, cwd: a }) + '\n{"n":1}\n');
+    writeFileSync(at(a), readFileSync(at(a), 'utf8') + '{"n":2}\n');
+    await moveSession(thread('pi', { dir: a }), local, local, b, machineIO);
+    expect(readFileSync(at(b), 'utf8')).toContain('{"n":2}');
   });
 });

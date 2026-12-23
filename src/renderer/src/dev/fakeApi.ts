@@ -1,7 +1,7 @@
 // A stand-in for the main process, for looking at and testing the UI in a plain browser (`pnpm dev:web`).
 // Data is a small sample; terminals echo what you type.
 import type { SkeinBridge, SkeinEvent } from '@shared/api';
-import type { Group, Harness, Machine, PrInfo, Settings, ThreadMeta } from '@shared/types';
+import { oneWriter, type Group, type Harness, type Machine, type PrInfo, type Settings, type ThreadMeta } from '@shared/types';
 import { moveBlocked, sidesOf } from '@shared/move';
 import { fakeEdit, fakeFs, fakeGit, ROOT } from './fakeRepo';
 import { extraThreads, fakeChat } from './fakeChat';
@@ -24,12 +24,12 @@ const now = Date.now(), min = 60_000;
 /** Files outside the fake project that exist, so a reply's paths to them link (a Windows one among them). */
 const ELSEWHERE = new Set(['C:/Users/you/Pictures/fun.png', '/etc/hosts']);
 const machines: Machine[] = [
-  { id: 'local', name: 'This PC', os: 'Windows', link: 'up', has: ['claude', 'codex', 'agy'], home: 'C:\\Users\\you' },
+  { id: 'local', name: 'This PC', os: 'Windows', link: 'up', has: ['claude', 'codex', 'agy', 'pi'], home: 'C:\\Users\\you' },
   { id: 'linux', name: 'linux', os: 'Linux', link: 'up', has: ['claude', 'codex'], ssh: { host: 'linux-dev' }, home: '/home/you' },
   { id: 'build', name: 'build-07', os: 'Linux', link: 'down', has: ['codex'], ssh: { host: 'build-07' }, note: 'Connection timed out' },
 ];
 const T = (id: string, harness: Harness, machine: string, dir: string, title: string, ageMin: number, x: Partial<ThreadMeta> = {}): ThreadMeta =>
-  ({ id, harness, machine, dir, title, sessionId: id + '-session', createdAt: now - ageMin * min - 3600_000, updatedAt: now - ageMin * min, status: 'idle', drive: harness === 'claude' ? 'chat' : undefined, ...x });
+  ({ id, harness, machine, dir, title, sessionId: id + '-session', createdAt: now - ageMin * min - 3600_000, updatedAt: now - ageMin * min, status: 'idle', drive: oneWriter(harness) ? 'chat' : undefined, ...x });
 const threads: ThreadMeta[] = [
   T('t1', 'claude', 'local', '~/projects/skein', 'Fix session-restore race', 0, { status: 'running' }),
   T('t2', 'claude', 'local', '~/projects/skein', 'Plan image paste over SSH', 5, { status: 'wait', pinned: true }),
@@ -224,7 +224,7 @@ export const fakeApi: SkeinBridge = {
   chat: {
     send: async (id, msg) => {
       const t = threads.find(x => x.id === id);
-      if (t?.harness === 'claude') for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
+      if (t && oneWriter(t.harness)) for (const [pid, th] of termOf) if (th === id) { termOf.delete(pid); emit({ type: 'pty.exit', id: pid, code: null, handoff: true }); }
       return chat.send(id, msg);
     },
     interrupt: chat.interrupt, answer: chat.answer, drive: async (id, view) => { await fakeApi.threads.update(id, { drive: view }); }, follow: () => {}, steerQueued: chat.queue.steer, dropQueued: chat.queue.remove, editQueued: chat.queue.edit, orderQueue: chat.queue.order, resumeQueue: chat.queue.resume, holdQueued: chat.queue.hold, splitQueued: (id, q) => splitQueued({ send: (t, m) => fakeApi.chat.send(t, m), editQueued: chat.queue.edit, dropQueued: chat.queue.remove, orderQueue: chat.queue.order }, x => threads.find(t => t.id === x)!, id, q), info: chat.info, mcp: chat.mcp,

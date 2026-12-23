@@ -4,9 +4,9 @@ import { allTabs, type Tab } from '../state/layout';
 import { machine, S, thread, ws } from '../state/store';
 import { hostOf } from '../views/tools/address';
 
-export const harnessName = (h: Harness) => ({ claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' } as const)[h];
+export const harnessName = (h: Harness) => ({ claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', pi: 'Pi' } as const)[h];
 /** The harnesses, in the order pickers list them. */
-export const HARNESSES: Harness[] = ['claude', 'codex', 'agy'];
+export const HARNESSES: Harness[] = ['claude', 'codex', 'agy', 'pi'];
 /** The harness can fork a thread at a reply (side chats, Fork) and rewind it (editing an earlier message). Antigravity
  *  has neither. */
 export const canBranch = (h: Harness) => h !== 'agy';

@@ -243,7 +243,7 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   has no built-in group page: the skein-pages skill (core/skein/skill.ts: SKILL.md + dashboard.html) gives a thread
   the bridge's doc and a group dashboard to save, change and open with set_layout. Skein copies it (and
   skein-coordinator) into
-  ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity) on each machine whose harnesses need it, at
+  ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Antigravity, Pi) on each machine whose harnesses need it, at
   start for this computer and when an SSH machine comes up, rewriting a file only when it differs (a skill only, no
   tool and no other path, per the owner).
 - **Group dashboard: PRs, files, asks** (owner, 2026-12-21; mock `skein-pages-mock/v2`, v3): a thread's PRs are the PR
@@ -311,6 +311,13 @@ and run them through `shell/commands.ts`, so the keyboard sheet, the vimrc and t
   agy resets a resumed session's model, so the driver sets the thread's own again before the next prompt. agy can't
   steer, fork or rewind: a message sent mid-turn waits in Skein's queue, and side chats, Fork and editing an earlier
   message aren't offered. A thread moves between folders on its machine only.
+- **Pi** (`pi`, Earendil's open-source agent): chat drives `pi --mode rpc`, one process per thread (`core/harness/pi/`),
+  and the terminal runs `pi --session-id <id>` on the same session, so the two hand over as Claude Code's do. RPC and
+  not Pi's SDK: it also runs over SSH, in a process of its own, on the Pi you installed. Pi has no permission modes, so
+  its tools run without asking and there is no permission chip (owner, 2026-12-23); only a thread that may do the same
+  can start one. Steering is Pi's `steer`; the queue is Skein's, since Pi's can't be edited. RPC lists no sessions, so
+  Skein reads `~/.pi/agent/sessions`. A small extension (`pi/rpc.ts` EXTENSION, written to `~/.skein/pi/`) does what RPC
+  can't: go back to an earlier message, add the Skein MCP server, and mark a running turn in the terminal's title.
 - **Images** (G14): chat, side chats and subagents send a structured attachment, nothing is copied. A terminal
   gets a file path: saved to `~/.skein/inbox/` locally, or uploaded to the remote's `~/.skein/inbox/` first over
   SSH (progress shows over the terminal, in the app's font), then the path is pasted and the TUI shows

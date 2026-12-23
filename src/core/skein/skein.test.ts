@@ -98,6 +98,12 @@ describe('Skein MCP tools', () => {
     f.threads.set('a', { ...f.threads.get('a')!, perm: 'auto' });
     await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'codex' });
     expect(made.perm).toBe('auto-review');
+    // Pi runs everything without asking: only for a caller that may do the same
+    f.ctx.machines = () => [{ id: 'local', name: 'This PC', link: 'up', has: ['claude', 'pi'] }];
+    await expect(call(f, 'a', 'start_thread', { prompt: 'go', harness: 'pi' })).rejects.toThrow(/Pi runs everything without asking/);
+    f.threads.set('a', { ...f.threads.get('a')!, perm: 'bypassPermissions' });
+    await call(f, 'a', 'start_thread', { prompt: 'go', harness: 'pi' });
+    expect(made).toMatchObject({ harness: 'pi', perm: undefined });
   });
 
   it('queues behind the turn, batching thread messages that wait next to each other but never the user\'s', async () => {

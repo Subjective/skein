@@ -9,12 +9,18 @@ describe('shell detection', () => {
     expect(harnessOf('C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd')).toBe('codex');
     expect(harnessOf('/usr/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex resume')).toBe('codex');
     expect(harnessOf('node /usr/bin/codex')).toBe('codex');
+    expect(harnessOf('pi')).toBe('pi');
+    expect(harnessOf('node /usr/local/bin/pi --session abc')).toBe('pi');
+    expect(harnessOf('node C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js')).toBe('pi');
   });
   it('skips one-shot runs and other programs', () => {
     expect(harnessOf('claude -p "hi"')).toBeNull();
     expect(harnessOf('claude --version')).toBeNull();
     expect(harnessOf('claude mcp list')).toBeNull();
     expect(harnessOf('codex exec "do it"')).toBeNull();
+    expect(harnessOf('pi --mode rpc')).toBeNull();
+    expect(harnessOf('pi -p "hi"')).toBeNull();
+    expect(harnessOf('pi install npm:x')).toBeNull();
     expect(harnessOf('vim claude.md')).toBeNull();
     expect(harnessOf('node server.js')).toBeNull();
   });

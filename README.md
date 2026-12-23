@@ -2,7 +2,7 @@
 
 <h1 align="center">Skein</h1>
 
-<p align="center">A desktop app for Claude Code, Codex and Antigravity threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with tmux-inspired workspaces.</p>
+<p align="center">A desktop app for Claude Code, Codex, Antigravity and Pi threads, on local and remote machines.<br>Vim-first and fully keyboard-driven, with tmux-inspired workspaces.</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">

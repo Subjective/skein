@@ -16,7 +16,7 @@ const STATE: Record<ThreadMeta['status'], BridgeThreadState> = { running: 'runni
 // the theme's colours and fonts a page may use, as --skein-<name>
 const VARS = ['bg', 'bg-2', 'side', 'pop', 'code', 'hover', 'active', 'line', 'line-2', 'fg', 'fg-2', 'fg-3', 'fg-4', 'link', 'blue', 'amber', 'red', 'green', 'violet', 'pink', 'claude', 'add-bg', 'del-bg', 'sans', 'mono',
   'grp-grey', 'grp-blue', 'grp-violet', 'grp-pink', 'grp-red', 'grp-orange', 'grp-green', 'grp-cyan'];
-const ICONS = ['claude', 'codex', 'agy', 'shield', 'alert', 'host', 'laptop', 'chat', 'branch'] as const;
+const ICONS = ['claude', 'codex', 'agy', 'pi', 'shield', 'alert', 'host', 'laptop', 'chat', 'branch'] as const;
 
 const svg = (n: string) => {
   const f = (FILL as Record<string, string>)[n], s = (STROKE as Record<string, string>)[n];

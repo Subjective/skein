@@ -13,6 +13,7 @@ import type { ApprovalRequest, Machine, Queued, ThreadEvent, ThreadMeta } from '
 import type { ChatDriver, ChatHost } from '../../chat';
 import type { Rpc } from '../codex/rpc';
 import { errorKind, tidy } from '../common';
+import { QueuedDriver } from '../queue';
 import { log } from '../../log';
 import type { AgyServers, ConfigOption, ContentBlock, Opened, PermissionRequest, Update } from './acp';
 import { AgyFold, callEvents, shortPath } from './fold';
@@ -34,10 +35,9 @@ const current = (opts: ConfigOption[] | undefined, id: string) => opts?.find(o =
 
 interface Pending { req: ApprovalRequest; resolve: (v: unknown) => void; arg: string }
 
-export class AgyDriver implements ChatDriver {
+export class AgyDriver extends QueuedDriver implements ChatDriver {
   private rpc: Rpc | null = null;
   private loaded = false;
-  private running = false;
   private interrupted = false;
   private turnStarted = 0;
   private turnId = '';
@@ -49,11 +49,11 @@ export class AgyDriver implements ChatDriver {
   private lastSend: { text: string; images?: string[] } | null = null;
   private fold: AgyFold;
 
-  constructor(private id: string, private host: ChatHost, private servers: AgyServers) {
+  constructor(id: string, host: ChatHost, private servers: AgyServers) {
+    super(id, host);
     this.fold = new AgyFold((e, replace) => this.ev(e, replace), () => `${this.turnId}:${this.seq++}`, expand(this.m, this.t.dir));
   }
 
-  private get t(): ThreadMeta { return this.host.thread(this.id); }
   private get m(): Machine { return this.host.machine(this.t.machine); }
   private ev = (e: ThreadEvent, replace = false) => this.host.event(this.id, e, replace);
   private status(s: ThreadMeta['status']) { if (this.t.status !== s) this.host.update(this.id, { status: s }); }
@@ -121,31 +121,12 @@ export class AgyDriver implements ChatDriver {
     else this.nextQueued();
   }
 
-  // ---- the queue (ThreadMeta.queue): Skein's, as agy keeps none ----
-  private get queue(): Queued[] { return this.t.queue ?? []; }
-  private setQueue(queue: Queued[], paused = this.t.queuePaused) { this.host.update(this.id, { queue, queuePaused: queue.length > 0 && !!paused }); }
-  /** The queued message being edited: it waits, and so does the queue once it is the head. */
-  private held: string | null = null;
-  private nextQueued() {
-    const [head, ...rest] = this.queue;
-    if (!head || this.t.queuePaused || this.running || head.id === this.held) return;
-    this.setQueue(rest);
-    void this.send({ text: head.text, images: head.images });
-  }
+  /** agy can't steer: it goes first, and starts now if nothing runs. */
   async steerQueued(id: string): Promise<void> {
     const m = this.queue.find(x => x.id === id); if (!m) return;
-    // agy can't steer: it goes first, and starts now if nothing runs
     this.setQueue([m, ...this.queue.filter(x => x !== m)], false);
     this.nextQueued();
   }
-  async dropQueued(id: string): Promise<void> { this.setQueue(this.queue.filter(x => x.id !== id)); }
-  async editQueued(id: string, text: string, images?: string[]): Promise<void> { this.setQueue(this.queue.map(x => (x.id === id ? { ...x, text, images: images ?? x.images } : x))); }
-  async orderQueue(ids: string[]): Promise<void> {
-    const q = this.queue, by = new Map(q.map(x => [x.id, x]));
-    this.setQueue([...ids.flatMap(i => by.get(i) ?? []), ...q.filter(x => !ids.includes(x.id))]);
-  }
-  async resumeQueue(): Promise<void> { this.setQueue(this.queue, false); this.nextQueued(); }
-  async holdQueued(id: string | null): Promise<void> { this.held = id; if (!id) this.nextQueued(); }
 
   async interrupt(): Promise<void> {
     if (!this.running) return;

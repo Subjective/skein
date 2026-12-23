@@ -1,10 +1,10 @@
-// Claude Code handoff between Skein's two views of a thread (G4). Claude Code has no app-server: the chat view runs
-// an Agent SDK process and the terminal view runs the `claude` TUI, and each keeps the conversation in memory. Two of
-// them writing one session fork it (each chains its entries off its own last message, and a resume shows one branch),
+// Claude Code's and Pi's handoff between Skein's two views of a thread (G4). Neither has a server of its own: the chat
+// view runs one process (the Agent SDK, `pi --mode rpc`) and the terminal view runs the TUI, and each keeps the
+// conversation in memory. Two of them writing one session fork it (each chains its entries off its own last message, and a resume shows one branch),
 // so exactly one writes at a time:
 // - terminal -> chat waits for the TUI's turn to end. The TUI stays open ("parked"), so a look at chat and back
 //   costs nothing, until chat actually sends: then the idle TUI is closed first, and the terminal view starts
-//   `claude --resume` the next time it shows, which reads what chat wrote.
+//   the TUI again on the same session the next time it shows, which reads what chat wrote.
 // - chat -> terminal waits for the chat turn to end (the chat driver's release) before the TUI starts.
 import type { TurnState } from './follow';
 
@@ -18,7 +18,7 @@ export interface HandoffHost {
 }
 
 export class TermBusy extends Error {
-  constructor() { super('Claude Code is still running a turn in the terminal. Wait for it to finish, or stop it there.'); }
+  constructor() { super('A turn is still running in the terminal. Wait for it to finish, or stop it there.'); }
 }
 
 export class Handoff {

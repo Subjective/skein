@@ -13,7 +13,7 @@ import { cx, Dot, Icon, IconButton, Spinner } from '../ui/primitives';
 import type { IconName } from '../ui/icons';
 import { animate, MOTION } from '../ui/motion';
 import { run } from './commands';
-import { projectName } from './meta';
+import { HARNESSES, harnessName, projectName } from './meta';
 import { moveMenu, startThreadDrag } from './move';
 import { openAddProject, openMachines, openMenu, openSettings } from './overlays';
 import { Menu, menuSep, type MenuItem } from '../ui/Menu';
@@ -56,7 +56,6 @@ function listed(t: ThreadMeta): boolean {
   const v = S.settings.sideShow || 'all';
   return v === 'all' || (v === 'running' ? t.status === 'running' : t.status === 'unread' || t.status === 'wait');
 }
-const HARNESSES = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']] as const;
 /** The sidebar's filter menu (Codex style): Organize, Sort by, Show. From its button, f in the sidebar or :organize. */
 export function organize() {
   const b = document.querySelector<HTMLElement>('#side .s-top button[aria-label="Organize"]');
@@ -99,7 +98,7 @@ function navOrder(threads = S.threads): string[] {
   if (S.settings.sideView === 'groups') {
     if (S.groups.length) { out.push('fold:h:groups'); if (!shut('h:groups')) for (const g of S.groups) { out.push('fold:g:' + g.id); if (!shut('g:' + g.id)) out.push(...tree(rest.filter(t => t.group === g.id), t => t.id, 1)); } }
     out.push('fold:h:ungrouped'); if (!shut('h:ungrouped')) out.push(...tree(rest.filter(t => !t.group || !S.groups.some(g => g.id === t.group)), t => t.id, 0));
-  } else if (S.settings.sideView === 'harness') for (const [h] of HARNESSES) {
+  } else if (S.settings.sideView === 'harness') for (const h of HARNESSES) {
     const ts = rest.filter(t => t.harness === h); if (!ts.length) continue;
     out.push('fold:h:hx:' + h); if (!shut('h:hx:' + h)) out.push(...ts.map(t => t.id));
   } else if (S.settings.sideView === 'recent') { out.push('fold:h:recent'); if (!shut('h:recent')) out.push(...rest.map(t => t.id)); }
@@ -792,7 +791,7 @@ export function Sidebar() {
         {pinned.length > 0 && <><Head k="h:pinned" label="Pinned" /><Group k="h:pinned">{pinned.map(t => row(t))}</Group></>}
         {s.settings.sideView === 'groups' ? <GroupsView draw={row} rest={rest} />
           : s.settings.sideView === 'harness'
-          ? HARNESSES.map(([h, label]) => { const ts = rest.filter(t => t.harness === h); return ts.length ? <div key={h}><Head k={'h:hx:' + h} label={label} /><Group k={'h:hx:' + h}>{ts.map(t => row(t, { sfx: true }))}</Group></div> : null; })
+          ? HARNESSES.map(h => { const ts = rest.filter(t => t.harness === h); return ts.length ? <div key={h}><Head k={'h:hx:' + h} label={harnessName(h)} /><Group k={'h:hx:' + h}>{ts.map(t => row(t, { sfx: true }))}</Group></div> : null; })
           : s.settings.sideView === 'recent'
           ? <><Head k="h:recent" label="Recent" /><Group k="h:recent">{rest.map(t => row(t, { sfx: true }))}</Group></>
           : s.machines.map(m => {

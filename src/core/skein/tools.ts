@@ -38,8 +38,8 @@ export interface SkeinCtx {
 }
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-const HARNESSES: Harness[] = ['claude', 'codex', 'agy'];
-const HARNESS_NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+const HARNESSES: Harness[] = ['claude', 'codex', 'agy', 'pi'];
+const HARNESS_NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', pi: 'Pi' };
 /** "Astra 6.3", "astra-6.3", "ASTRA 6.3" are one name. */
 const norm = (v: string) => v.toLowerCase().replace(/[\s_-]+/g, '');
 
@@ -56,6 +56,11 @@ function machineOf(ctx: SkeinCtx, ref: string) {
 function modeFor(self: ThreadMeta, h: Harness, ask?: string): string | undefined {
   const mine = permId(self.harness, self.perm) ?? DEFAULT_PERM[self.harness], cap = PERM_RANK[self.harness][mine] ?? 1;
   const rank = (id: string) => PERM_RANK[h][id] ?? 1, label = (hh: Harness, id: string) => PERMS[hh].find(x => x.id === id)?.label ?? id;
+  // Pi has no modes: it never asks
+  if (h === 'pi') {
+    if (rank(DEFAULT_PERM.pi) > cap) throw new Error(`Pi runs everything without asking, which is more than you may do (${label(self.harness, mine)}). Start it on another harness.`);
+    return undefined;
+  }
   if (ask) {
     const id = permId(h, ask);
     if (!id) throw new Error(`No mode "${ask}" for ${HARNESS_NAMES[h]}. Modes: ${PERMS[h].map(x => `${x.label} (${x.id})`).join(', ')}.`);
@@ -254,16 +259,16 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     },
     {
       name: 'start_thread',
-      description: 'Start a new thread that works on its own, on any harness (Claude Code, Codex, Antigravity) and machine that list_machines shows: it runs `prompt` as its first message, joins your group and records you as its parent. Without machine and cwd it runs in your group\'s workspace, else where you run. Answers with its link, [title](skein://thread/<id>), to put in your reply.',
+      description: 'Start a new thread that works on its own, on any harness (Claude Code, Codex, Antigravity, Pi) and machine that list_machines shows: it runs `prompt` as its first message, joins your group and records you as its parent. Without machine and cwd it runs in your group\'s workspace, else where you run. Answers with its link, [title](skein://thread/<id>), to put in your reply.',
       inputSchema: { type: 'object', properties: {
         prompt: { type: 'string', description: 'Its first message: everything it needs to know' },
         title: { type: 'string', description: 'A short title for the sidebar' },
-        harness: { type: 'string', description: 'claude, codex or agy (or Claude Code, Codex, Antigravity). Default: your own' },
+        harness: { type: 'string', description: 'claude, codex, agy or pi (or Claude Code, Codex, Antigravity, Pi). Default: your own' },
         machine: { type: 'string', description: 'Machine id or name ("local", or an SSH machine); see list_machines' },
         cwd: { type: 'string', description: 'Folder on that machine' },
         model: { type: 'string', description: 'Model id or display name, as list_machines shows them for that harness and machine. Default: yours when the harness is yours, else the harness default' },
         effort: { type: 'string', description: 'Reasoning effort the model accepts (list_machines)' },
-        mode: { type: 'string', description: 'Permission mode, by id or name (Claude Code: default, acceptEdits, plan, auto, bypassPermissions; Codex: read-only, auto, auto-review, full-access; Antigravity: default, accept-edits, auto, plan). Default: yours, or the same level on another harness. Never looser than yours' },
+        mode: { type: 'string', description: 'Permission mode, by id or name (Claude Code: default, acceptEdits, plan, auto, bypassPermissions; Codex: read-only, auto, auto-review, full-access; Antigravity: default, accept-edits, auto, plan; Pi has none and runs everything without asking, so only a thread that may do the same can start one). Default: yours, or the same level on another harness. Never looser than yours' },
       }, required: ['prompt'] },
       run: async (caller, a) => {
         const self = me(caller), prompt = str(a.prompt);
@@ -371,7 +376,7 @@ export function skeinTools(ctx: SkeinCtx): McpHost {
     const name = (x: ThreadMeta) => `[${x.title}](${threadUrl(x.id)}) (${x.id}, ${x.machine}:${x.dir})`;
     return [
       `You are a thread in Skein, a desktop app that runs many agent threads. You are ${name(t)}, on ${HARNESS_NAMES[t.harness]}${t.model ? ` (model ${t.model})` : ''}.`,
-      'start_thread can run a thread on any harness (Claude Code, Codex, Antigravity) and machine Skein knows, with any model the harness offers there: list_machines shows them, with model ids and display names. Look there before telling the user a model or harness is unknown.',
+      'start_thread can run a thread on any harness (Claude Code, Codex, Antigravity, Pi) and machine Skein knows, with any model the harness offers there: list_machines shows them, with model ids and display names. Look there before telling the user a model or harness is unknown.',
       g ? `Your group is "${g.name}" (${ctx.threads().filter(x => x.group === g.id && !x.archived).length} threads).` : 'You are in no group.',
       parent ? `${name(parent)} started you. When you finish, or are blocked on something only it or the user can decide, tell it once with message_thread and deliver: "queue"; it is not told otherwise. Don't send progress updates: it reads your thread when it wants them. In that report, link what you made: PRs by their URL, files as [name](skein://file/${t.machine}/<absolute path>).` : '',
       kids.length ? `You started: ${kids.map(name).join('; ')}.` : '',

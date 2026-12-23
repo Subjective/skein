@@ -1,9 +1,9 @@
 // A thread's terminal view: the harness TUI for that session.
-// Claude Code (G4): one view drives at a time. If chat drives, showing the terminal waits for the turn to end
-// (the handoff card), then runs `claude --resume <id>`. Quitting the TUI gives the thread back to chat.
+// Claude Code and Pi (G4): one view drives at a time. If chat drives, showing the terminal waits for the turn to end
+// (the handoff card), then runs the TUI on the session (`claude --resume <id>`, `pi --session-id <id>`). Quitting the TUI gives the thread back to chat.
 // Codex: the TUI resumes the session; with the chat workstream it attaches to the shared app-server instead.
 import { useEffect, useRef } from 'react';
-import type { ThreadMeta } from '@shared/types';
+import { oneWriter, type ThreadMeta } from '@shared/types';
 import { useKbRow } from '../../ui/kbrow';
 import { pending, useChat } from '../chat/state';
 import type { PtySpec } from '@shared/api';
@@ -16,7 +16,7 @@ import { Button, Icon, Spinner } from '../../ui/primitives';
 import { harnessName } from '../../shell/meta';
 import { KbRow, startPty, termOf, UploadCard, useTerminal } from './TerminalView';
 import { pendingArgs } from '../../shell/Launcher';
-import { SPIN, titleRunning } from './title';
+import { piTitle, SPIN, titleRunning } from './title';
 
 
 const takeArgs = (id: string) => { const a = pendingArgs.get(id); return a?.length ? a : undefined; };
@@ -24,7 +24,7 @@ const takeArgs = (id: string) => { const a = pendingArgs.get(id); return a?.leng
 function onTitle(id: string, raw: string) {
   const th = thread(id); if (!th) return;
   const running = titleRunning(raw);
-  const title = raw.replace(SPIN, '').replace(/^(Claude Code|Codex)\s*[-–—:]?\s*/i, '').trim();
+  const title = th.harness === 'pi' ? piTitle(raw.replace(SPIN, '')) : raw.replace(SPIN, '').replace(/^(Claude Code|Codex)\s*[-–—:]?\s*/i, '').trim();
   const patch: Partial<typeof th> = {};
   if (title && title.length > 2 && !/^(claude|codex|agy|bash|zsh|pwsh|powershell)$/i.test(title) && th.title !== title) patch.title = title.slice(0, 80);
   const status = running ? 'running' : th.status === 'running' ? 'idle' : undefined;
@@ -44,20 +44,21 @@ function attention(id: string, text: string) {
 
 export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
   const th = thread(t.thread);
-  const waiting = !!th && th.harness === 'claude' && th.drive !== 'term';
+  const waiting = !!th && oneWriter(th.harness) && th.drive !== 'term';
   const spec: PtySpec | null = !th || waiting ? null : {
     machine: th.machine, cwd: th.dir, thread: th.id,
     run: th.harness === 'claude' ? { kind: 'claude', session: th.sessionId, args: takeArgs(th.id) }
+      : th.harness === 'pi' ? { kind: 'pi', session: th.sessionId, args: takeArgs(th.id) }
       : th.harness === 'agy' ? { kind: 'agy', conversation: th.sessionId, args: takeArgs(th.id) }
       : { kind: 'codex', resume: th.sessionId, args: takeArgs(th.id) },
     cols: 80, rows: 24,
   };
-  // Claude Code's TUI quit (/exit): chat has the thread again, and a clean exit shows it there
+  // Claude Code's or Pi's TUI quit (/exit, /quit): chat has the thread again, and a clean exit shows it there
   const onExit = (code: number | null) => {
     const cur = thread(t.thread);
-    if (cur?.harness !== 'claude') return;
+    if (!cur || !oneWriter(cur.harness)) return;
     void api.chat.drive(cur.id, 'chat');
-    if (code === 0) { const e = termOf(t.id); if (e) e.exited = undefined; A.setView(t, 'chat'); toast(<><b>Claude Code</b> exited. Chat has the thread again</>, { icon: 'claude' }); }
+    if (code === 0) { const e = termOf(t.id); if (e) e.exited = undefined; A.setView(t, 'chat'); toast(<><b>{harnessName(cur.harness)}</b> exited. Chat has the thread again</>, { icon: cur.harness }); }
   };
   const { host } = useTerminal(t, focused, spec, onExit);
   const e0 = termOf(t.id);
@@ -81,9 +82,9 @@ export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
           <Icon name={th.harness} />
           <span>{harnessName(th.harness)} exited{e!.exited ? ` with code ${e!.exited}` : ''}</span>
           <span className="sp" />
-          {th.harness === 'claude' && <Button small variant="ghost" onClick={() => A.setView(t, 'chat')}>Show chat</Button>}
+          {oneWriter(th.harness) && <Button small variant="ghost" onClick={() => A.setView(t, 'chat')}>Show chat</Button>}
           <Button small variant="primary" onClick={async () => {
-            if (th.harness === 'claude') await api.chat.drive(th.id, 'term');
+            if (oneWriter(th.harness)) await api.chat.drive(th.id, 'term');
             e!.term.reset(); void startPty(e!); update();
           }}>Restart</Button>
         </KbRow>
@@ -93,7 +94,7 @@ export function ThreadTerminal({ t, focused }: { t: Tab; focused: boolean }) {
 }
 
 
-/** Claude Code with chat driving (G4): the terminal opens once the turn ends, or now if you interrupt it.
+/** Claude Code or Pi with chat driving (G4): the terminal opens once the turn ends, or now if you interrupt it.
  *  A request waiting in chat has to be answered there first. esc goes back to chat. */
 function Handoff({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean }) {
   useChat();
@@ -105,9 +106,9 @@ function Handoff({ t, th, focused }: { t: Tab; th: ThreadMeta; focused: boolean 
   useKbRow(t.id, focused && busy, row);
   return (
     <div className="term handoff-wrap"><div className="handoff kbrow" role="status" ref={row}>
-      <div className="hf-ic"><Icon name="claude" size="xl" /></div>
-      <b>{busy ? <><Spinner />{asking ? 'Answer the request in chat first' : 'Opens when this turn finishes'}</> : 'Opening in Claude Code'}</b>
-      <span className="dim">{busy ? 'Chat keeps driving this thread until then.' : `claude --resume ${th.sessionId ?? ''}`}</span>
+      <div className="hf-ic"><Icon name={th.harness} size="xl" /></div>
+      <b>{busy ? <><Spinner />{asking ? 'Answer the request in chat first' : 'Opens when this turn finishes'}</> : `Opening in ${harnessName(th.harness)}`}</b>
+      <span className="dim">{busy ? 'Chat keeps driving this thread until then.' : `${th.harness === 'pi' ? 'pi --session-id' : 'claude --resume'} ${th.sessionId ?? ''}`}</span>
       {busy ? (
         <div className="hf-b">
           <Button small data-esc title="Back to chat · esc" onClick={back}>Back to chat</Button>

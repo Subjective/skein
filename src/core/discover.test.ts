@@ -46,5 +46,7 @@ describe('remote commands', () => {
     expect(p.args).toContain('-tt');
     expect(p.args.at(-1)).toContain('--resume S1');
     expect(p.args.at(-1)).toContain('--session-id S1');
+    // Pi's one flag does both
+    expect(plan(m, { machine: 'l', cwd: '~/repo', run: { kind: 'pi', session: 'S1' }, cols: 80, rows: 24 }).args.at(-1)).toContain('pi --session-id S1');
   });
 });

@@ -1,6 +1,7 @@
 // What commands do. Every key binding, menu item and button ends up here, so the mouse and the keys
 // reach the same result (VIM-MODEL rule 10).
-import type { Harness, ThreadMeta, ViewKind } from '@shared/types';
+import { oneWriter, type Harness, type ThreadMeta, type ViewKind } from '@shared/types';
+import { splitPick } from '@shared/models';
 import { api } from '../api';
 import { editorTyping } from '../ui/editor/vim';
 import { openFile as openFileTab } from '../views/tools/open';
@@ -196,10 +197,10 @@ export function setView(t: Tab, v?: ViewKind) {
   const next = v || (t.view === 'chat' ? 'term' : 'chat');
   update(() => { t.view = next; });
   const th = thread(t.thread);
-  // Claude Code: showing the terminal hands it the thread (G4); the terminal view runs the handoff.
-  if (th?.harness === 'claude' && next === 'term' && th.drive !== 'term') void api.chat.drive(th.id, 'term');
+  // Claude Code and Pi: showing the terminal hands it the thread (G4); the terminal view runs the handoff.
+  if (th && oneWriter(th.harness) && next === 'term' && th.drive !== 'term') void api.chat.drive(th.id, 'term');
   // and showing chat again gives it back (once the terminal's turn ends), so switching views needs no extra step
-  if (th?.harness === 'claude' && next === 'chat' && th.drive === 'term' && !th.external) backToChat.add(t.id);
+  if (th && oneWriter(th.harness) && next === 'chat' && th.drive === 'term' && !th.external) backToChat.add(t.id);
   save();
 }
 
@@ -249,7 +250,7 @@ export function openThread(id: string, o: { split?: boolean; view?: ViewKind; re
     if (pop) { w.pf = pop.tab.id; s.tick++; return; }
     const hit = leaves(w.tree).flatMap(p => p.tabs.map(t => ({ p, t }))).find(x => x.t.kind === 'thread' && x.t.thread === id);
     w.pf = null;
-    const view = o.view || (th.harness === 'claude' && th.drive === 'term' ? 'term' : s.settings.defaultView);
+    const view = o.view || (oneWriter(th.harness) && th.drive === 'term' ? 'term' : s.settings.defaultView);
     if (hit) { hit.p.active = hit.t.id; w.focus = hit.p.id; }
     else {
       const g = focusedPane(w), a = activeTab(g), t = mkTab('thread', { thread: id, view });
@@ -269,7 +270,7 @@ export function openFile(machine: string, dir: string, path: string, o: { split?
 /** Start a thread from a launcher tab: the tab becomes the thread. */
 export async function startThread(t: Tab, harness: Harness, view: ViewKind): Promise<ThreadMeta> {
   if (view === 'term') void loadTerminal();
-  const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? t.model.split(':')[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view, group: t.group });
+  const th = await api.threads.create({ harness, machine: t.machine || 'local', dir: t.dir || '~', model: t.model?.includes(':') ? splitPick(t.model)[1] || undefined : t.model, effort: t.effort, perm: t.perm, worktree: t.worktree, view, group: t.group });
   update(s => {
     if (!s.threads.some(x => x.id === th.id)) s.threads = [th, ...s.threads];
     Object.assign(t, { kind: 'thread', thread: th.id, view });

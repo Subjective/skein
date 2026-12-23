@@ -12,6 +12,7 @@ import { findPane, leaves, mkPane, mkTab, splitAt, type Tab } from '../state/lay
 import { S, update, ws } from '../state/store';
 import { reduced } from '../ui/motion';
 import { captureKeys } from './keyboard';
+import { oneWriter } from '@shared/types';
 import { tabMeta } from './meta';
 import { fileIconHtml } from '../ui/FileIcon';
 
@@ -192,7 +193,7 @@ export function threadDrag(thread: string): PaneDrag {
   const hit = leaves(w.tree).flatMap(p => p.tabs.map(t => ({ p, t }))).find(v => v.t.kind === 'thread' && v.t.thread === thread);
   const src = hit ? document.querySelector<HTMLElement>(`.pane[data-pane="${hit.p.id}"] .tab[data-id="${hit.t.id}"]`) : null;
   const th = S.threads.find(t => t.id === thread);
-  const tab = hit ? hit.t : mkTab('thread', { thread, view: th?.harness === 'claude' && th.drive === 'term' ? 'term' : S.settings.defaultView });
+  const tab = hit ? hit.t : mkTab('thread', { thread, view: th && oneWriter(th.harness) && th.drive === 'term' ? 'term' : S.settings.defaultView });
   return paneDrag({ tab, from: hit ? hit.p.id : null, src, dx: (src?.getBoundingClientRect().width ?? 160) / 2, dy: 14, width: 160, outside: 'none' });
 }
 
