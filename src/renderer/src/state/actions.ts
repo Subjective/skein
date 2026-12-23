@@ -23,7 +23,7 @@ export const currentTab = (w: Workspace = ws()): Tab => {
 
 function rects(): Map<string, Rect> {
   const m = new Map<string, Rect>();
-  document.querySelectorAll<HTMLElement>('.pane[data-pane]').forEach(e => m.set(e.dataset.pane!, e.getBoundingClientRect()));
+  document.querySelectorAll<HTMLElement>('.desk.on .pane[data-pane]').forEach(e => m.set(e.dataset.pane!, e.getBoundingClientRect()));
   return m;
 }
 

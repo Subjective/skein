@@ -1,7 +1,7 @@
-// Panes, splits, tab bars and popups for the workspace on screen.
+// Panes, splits, tab bars and popups: the workspace on screen, and the last few, kept ready behind it.
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import * as A from '../state/actions';
-import { activeTab, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab } from '../state/layout';
+import { activeTab, allTabs, boxes, cut, leaves, splits, WHOLE, type Box, type Len, type Node, type Pane, type Split, type Tab, type Workspace as Ws } from '../state/layout';
 import { S, Shown, thread, update, useApp, ws } from '../state/store';
 import { cx, Icon, IconButton, Seg, Spinner } from '../ui/primitives';
 import { hold, ResizeHandle } from '../ui/resize';
@@ -73,8 +73,8 @@ function TabEl({ t, on, pane }: { t: Tab; on: boolean; pane: Pane }) {
   );
 }
 
-function TabBar({ g }: { g: Pane }) {
-  const s = useApp(), w = ws();
+function TabBar({ g, w }: { g: Pane; w: Ws }) {
+  const s = useApp();
   const a = activeTab(g);
   const corner = !s.sideOpen && g === leaves(w.tree)[0];
   const tabs = useRef<HTMLDivElement>(null);
@@ -108,22 +108,21 @@ function TabBar({ g }: { g: Pane }) {
   );
 }
 
-function paneFocused(g: Pane) {
-  const w = ws();
-  return g.id === w.focus && !w.pf && !S.sideFocus && !S.layers.length;
+function paneFocused(g: Pane, w: Ws) {
+  return w === ws() && g.id === w.focus && !w.pf && !S.sideFocus && !S.layers.length;
 }
-function PaneEl({ g, box }: { g: Pane; box: Box | null }) {
-  const s = useApp(), w = ws();
-  const focused = paneFocused(g);
+function PaneEl({ g, w, on, box }: { g: Pane; w: Ws; on: boolean; box: Box | null }) {
+  const s = useApp();
+  const focused = paneFocused(g, w);
   const a = activeTab(g);
   return (
     <section className={cx('pane', g.id === w.focus && !w.pf && !s.sideFocus && 'focus', box?.top && 'at-top', box?.right && 'at-right')} data-pane={g.id} style={place(box)}>
-      <TabBar g={g} />
+      <TabBar g={g} w={w} />
       <div className="body" data-tab={a.id}>
         {/* Keep every tab mounted so terminals and drafts live on; only the active one shows. */}
         {g.tabs.map(t => isChat(t)
-          ? <ChatSlot key={t.id} t={t} on={t.id === a.id} />
-          : <Keep key={t.id} t={t} on={t.id === a.id} focused={focused && t.id === a.id} />)}
+          ? <ChatSlot key={t.id} t={t} on={on && t.id === a.id} />
+          : <Keep key={t.id} t={t} on={on && t.id === a.id} focused={focused && t.id === a.id} />)}
       </div>
     </section>
   );
@@ -178,7 +177,7 @@ function replace(root: HTMLElement, tree: Node) {
   for (const s of splits(tree)) { const el = root.querySelector<HTMLElement>(`:scope > [data-split="${s.id}"]`); if (el) Object.assign(el.style, place(cut(s, all.get(s.id)!)[1])); }
 }
 
-function Divider({ n, box }: { n: Split; box: Box }) {
+function Divider({ n, w, box }: { n: Split; w: Ws; box: Box }) {
   // drag the divider: the pointer is captured (the cursor stays a resize cursor), the panes are placed directly
   // while it moves, and the layout is stored once it is let go
   const drag = (e: React.PointerEvent) => {
@@ -189,7 +188,7 @@ function Divider({ n, box }: { n: Split; box: Box }) {
       const R = root.getBoundingClientRect(), at = (l: Len, W: number) => l[0] * W + l[1];
       const r = n.dir === 'row' ? { a: R.left + at(box.x, R.width), n: at(box.w, R.width), p: ev.clientX } : { a: R.top + at(box.y, R.height), n: at(box.h, R.height), p: ev.clientY };
       n.ratio = Math.min(0.88, Math.max(0.12, (r.p - r.a) / r.n));
-      replace(root, ws().tree);
+      replace(root, w.tree);
     };
     dv.addEventListener('pointermove', mv);
     hold(dv, e.pointerId, () => { dv.removeEventListener('pointermove', mv); update(); A.save(); });
@@ -212,10 +211,10 @@ function placeOf(el: HTMLElement) {
   return { work: w, x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height };
 }
 
-function Popups() {
-  const s = useApp(), w = ws();
+function Popups({ w }: { w: Ws }) {
+  const s = useApp();
   return <>{w.pops.map((p, i) => {
-    const m = tabMeta(p.tab), focus = w.pf === p.tab.id && !s.layers.length;
+    const m = tabMeta(p.tab), focus = w === ws() && w.pf === p.tab.id && !s.layers.length;
     // a tab that floated before comes back where it was (its last place, kept on the tab), inside the window
     if (p.x == null && p.tab.pop) Object.assign(p, clampPop(p.tab.pop));
     const style: React.CSSProperties = p.x == null ? { right: 28 + i * 26, top: 56 + i * 26 } : { left: p.x, top: p.y };
@@ -278,30 +277,49 @@ function useAltMark() {
   }, []);
 }
 
+/** How many workspaces stay ready, the one on screen included. */
+const READY = 4;
+/** The workspace on screen and the last ones shown, in their own order. */
+function useReady(): Ws[] {
+  const recent = useRef<string[]>([]), id = ws().id;
+  if (recent.current[0] !== id) recent.current = [id, ...recent.current.filter(x => x !== id)].slice(0, READY);
+  return S.workspaces.filter(w => recent.current.includes(w.id));
+}
 export function Workspace() {
-  const s = useApp(), w = ws();
+  useApp();
   useAltMark();
+  const cur = ws();
+  return <div id="work">{useReady().map(w => <Desk key={w.id} w={w} on={w === cur} tabs={allTabs(w).map(x => x.tab.id).join()} />)}</div>;
+}
+
+/** One workspace. Going to another hides it as a tab is hidden, and it holds still (Shown) until it is back or a tab
+ *  leaves it (`tabs`), so coming back rebuilds nothing. */
+const Desk = memo(function Desk({ w, on }: { w: Ws; on: boolean; tabs: string }) {
+  return <div className={cx('desk', on && 'on')}><Shown.Provider value={on}><Panes w={w} on={on} /></Shown.Provider></div>;
+}, (a, b) => !a.on && !b.on && a.w === b.w && a.tabs === b.tabs);
+
+function Panes({ w, on }: { w: Ws; on: boolean }) {
+  const s = useApp();
   const panes = leaves(w.tree), many = panes.length > 1;
   const f = A.focusedPane(w), zoom = w.zoom && many, all = boxes(w.tree);
   return (
-    <div id="work">
+    <>
       <div className={cx('panes', many ? 'many' : 'one', w.pf && w.pops.some(p => p.tab.id === w.pf) && 'popped')}
         onMouseDown={e => {
           // A chat in a portal bubbles through here, outside the pane's React tree.
           const id = (e.target as Element).closest<HTMLElement>('.pane')?.dataset.pane;
           if (id && (w.focus !== id || w.pf || s.sideFocus)) A.focusPane(id);
         }}>
-        {panes.map(g => <PaneEl key={g.id} g={g} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
+        {panes.map(g => <PaneEl key={g.id} g={g} w={w} on={on} box={zoom ? (g === f ? WHOLE : null) : all.get(g.id)!} />)}
         {panes.flatMap(g => {
-          const active = activeTab(g), focused = paneFocused(g);
-          return g.tabs.filter(isChat).map(t => <PaneChat key={t.id} t={t} pane={g.id} on={t === active} focused={focused && t === active} />);
+          const active = activeTab(g), focused = paneFocused(g, w);
+          return g.tabs.filter(isChat).map(t => <PaneChat key={t.id} t={t} pane={g.id} on={on && t === active} focused={focused && t === active} />);
         })}
-        {!zoom && splits(w.tree).map(n => <Divider key={n.id} n={n} box={all.get(n.id)!} />)}
+        {!zoom && splits(w.tree).map(n => <Divider key={n.id} n={n} w={w} box={all.get(n.id)!} />)}
       </div>
       {w.zoom && many && <div className="rail">{panes.map(g => { const t = activeTab(g), m = tabMeta(t); return <button key={g.id} className={cx(g.id === f.id && 'on')} title={m.title} aria-label={m.title} onClick={() => A.focusPane(g.id)}><TabIcon t={t} icon={m.icon} /><TabState t={t} /></button>; })}</div>}
-      <Popups />
-      {s.layers.length === 0 && null}
-    </div>
+      <Popups w={w} />
+    </>
   );
 }
 export { S };

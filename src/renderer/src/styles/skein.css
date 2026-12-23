@@ -214,6 +214,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 
 /* ---------- workspace + panes ---------- */
 #work { flex: 1; min-height: 0; display: flex; position: relative; }
+.desk { flex: 1; min-width: 0; display: flex; }
+.desk:not(.on) { position: absolute; inset: 0; visibility: hidden; }   /* a workspace kept ready behind the one on screen */
 .panes { flex: 1; min-width: 0; min-height: 0; position: relative; }
 /* panes and dividers are siblings, each placed by its box (Workspace.tsx) */
 .panes > .pane, .panes > .rsz { position: absolute; }
