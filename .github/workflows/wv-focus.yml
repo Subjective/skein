@@ -16,6 +16,12 @@ jobs:
       - run: pnpm build
       - run: pip install pyautogui pygetwindow
       - run: node .github/wv/wv-focus.cjs
+      - name: Same check without the fix
+        shell: bash
+        run: |
+          git checkout b88dde9 -- src/renderer/src/views/tools/pageframe.ts src/renderer/src/views/tools/BrowserView.tsx
+          pnpm build
+          WV_OUT=wv-out/before node .github/wv/wv-focus.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: wv-out, path: wv-out }

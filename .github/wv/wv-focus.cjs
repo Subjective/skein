@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path'), http = require('http');
-const root = process.cwd(), OUT = path.join(root, 'wv-out');
+const root = process.cwd(), OUT = path.join(root, process.env.WV_OUT || 'wv-out');
 fs.mkdirSync(OUT, { recursive: true });
 const bin = path.join(root, 'node_modules/electron/dist', fs.readFileSync(path.join(root, 'node_modules/electron/path.txt'), 'utf8').trim());
 http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<!doctype html><title>P ${q.url}</title><body style="font:20px sans-serif"><h1>Page ${q.url}</h1><input id=i placeholder="page input"></body>`); }).listen(8765);
