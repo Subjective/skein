@@ -66,7 +66,9 @@ b, strong, th { font-weight: var(--strong); }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--line-2); outline-offset: 1px; }
 input:focus-visible, textarea:focus-visible { outline: 0; }
-::selection { background: var(--sel); }
+/* highlight styles inherit: set once at the root (or a container), not matched on every element, which was most of the
+   cost of every restyle */
+:root::selection { background: var(--sel); }
 * { scrollbar-width: thin; scrollbar-color: var(--active) transparent; }
 
 svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.600; stroke-linecap: round; stroke-linejoin: round; }
@@ -147,14 +149,14 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads { position: relative; }
 .s-d[data-drop-edge="before"] { --drop-y: 0%; }
 .s-d[data-drop-edge="after"] + .project-threads { --drop-y: 100%; }
-:is(.s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads)::before,
-:is(.s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads)::after {
+.s-d[data-drop-edge="before"]::before, .s-d[data-drop-edge="after"] + .project-threads::before,
+.s-d[data-drop-edge="before"]::after, .s-d[data-drop-edge="after"] + .project-threads::after {
   content: ""; position: absolute; top: var(--drop-y); transform: translateY(-50%); pointer-events: none; z-index: 1;
 }
-:is(.s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads)::before {
+.s-d[data-drop-edge="before"]::before, .s-d[data-drop-edge="after"] + .project-threads::before {
   left: 10px; right: 6px; height: 2px; border-radius: 1px; background: var(--fg-2);
 }
-:is(.s-d[data-drop-edge="before"], .s-d[data-drop-edge="after"] + .project-threads)::after {
+.s-d[data-drop-edge="before"]::after, .s-d[data-drop-edge="after"] + .project-threads::after {
   left: 6px; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--fg-2); background: var(--side);
 }
 /* dragging a pinned thread: the other Pinned rows slide apart to open its place (move.tsx) */
@@ -177,6 +179,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 .s-d:hover .dpin { opacity: 0; }
 .row { position: relative; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; cursor: pointer; font-size: 13.500px; transition: background var(--ease); }
 .row:hover { background: var(--hover); }
+/* rows out of view cost nothing to style or lay out: a long list opens as fast as a short one */
+.row, .pal .mi:not(.head) { content-visibility: auto; overflow-clip-margin: 4px; }
 .row.vis { background: var(--hover); }
 .row.foc { background: var(--active); }
 .row.cur { box-shadow: inset 0 0 0 1px var(--line-2); }
@@ -210,6 +214,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border-radius: 4px; background: 
 
 /* ---------- workspace + panes ---------- */
 #work { flex: 1; min-height: 0; display: flex; position: relative; }
+.desk { flex: 1; min-width: 0; display: flex; }
+.desk:not(.on) { position: absolute; inset: 0; visibility: hidden; }   /* a workspace kept ready behind the one on screen */
 .panes { flex: 1; min-width: 0; min-height: 0; position: relative; }
 /* panes and dividers are siblings, each placed by its box (Workspace.tsx) */
 .panes > .pane, .panes > .rsz { position: absolute; }
@@ -514,8 +520,8 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 .nx svg.i { width: 11px; height: 11px; }
 .note:hover .nx { opacity: 1; }
 .nx:hover { background: var(--active); color: var(--fg); }
-::highlight(note) { background-color: rgba(74, 163, 255, .2); }
-::highlight(note-hot) { background-color: rgba(74, 163, 255, .5); }
+:root::highlight(note) { background-color: rgba(74, 163, 255, .2); }
+:root::highlight(note-hot) { background-color: rgba(74, 163, 255, .5); }
 .qn { margin-bottom: 4px; padding-left: 9px; border-left: 2px solid var(--line-2); font-size: 13px; line-height: 1.450; }
 .qn span { color: var(--fg-3); margin-right: 6px; }
 .seltb { position: fixed; z-index: 80; height: 32px; display: flex; align-items: center; padding: 0 4px; background: var(--pop); border: 1px solid var(--line-2); border-radius: 9px; box-shadow: var(--shadow); font-size: 12.500px; white-space: nowrap; }
@@ -528,11 +534,11 @@ textarea.vn.vv::selection { background: var(--sel); color: inherit; }
 
 /* reader mode: Vim keys over read-only text; the block cursor is one selected character */
 .vim.vis { background: var(--blue); color: #fff; }
-.rd ::selection { background: var(--fg); color: var(--bg); }
-.rd.rv ::selection { background: var(--sel); color: inherit; }
+.rd::selection { background: var(--fg); color: var(--bg); }
+.rd.rv::selection { background: var(--sel); color: currentColor; }
 /* the cursor inside a visual selection: the end that moves */
-::highlight(vcur), ::highlight(lcur) { background-color: #ececec; color: #212121; }
-[data-theme="light"] ::highlight(vcur), [data-theme="light"] ::highlight(lcur) { background-color: #1a1a1a; color: #ffffff; }
+:root::highlight(vcur), :root::highlight(lcur) { background-color: #ececec; color: #212121; }
+[data-theme="light"]::highlight(vcur), [data-theme="light"]::highlight(lcur) { background-color: #1a1a1a; color: #ffffff; }
 .bk .vcur { background: var(--fg-3); border-radius: 1px; }
 /* the reader's ghost: where its cursor was left when the composer took the keys, hollow as the composer's own cursor is
    while the reader has them (k comes back here). On a row it rings what the cursor lit: the row, or its ringed button */
@@ -750,7 +756,7 @@ button.rf { width: 100%; text-align: left; font-size: 13px; }
 .scrim .menu { position: static; width: min(620px, 92vw); padding: 6px; border-radius: 16px; }
 .pal .m-s { padding: 9px 10px 12px; }
 .pal .m-s input { font-size: 15px; }
-.pal .mi { min-height: 36px; }
+.pal .mi { min-height: 36px; contain-intrinsic-block-size: auto 36px; }
 .scrim .menu.pal { max-height: min(560px, 74vh); }
 .sheet { place-items: center; padding: 0; }
 .keys { width: min(900px, 94vw); display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px 36px; padding: 24px 28px; background: var(--pop); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: var(--shadow); }

@@ -59,7 +59,7 @@ async function switchTo(o: BranchPick, root: string, name: string, create?: bool
 export function openBranchesHere() {
   const c = here();
   // a new thread's page: its own chip, with the worktree row
-  const launcher = document.querySelector<HTMLElement>('.pane.focus .newp .under .bchip');
+  const launcher = document.querySelector<HTMLElement>('.desk.on .pane.focus .newp .under .bchip');
   if (launcher) { launcher.click(); return; }
   // a frame first: from the leader, the bar is still drawing the leader's keys in place of the branch
   requestAnimationFrame(() => void openBranches({ ...c, anchor: rectOf('#status .sb-branch') || rectOf('#status .sb-loc') || rectOf('#status'), place: 'top-start' }));
