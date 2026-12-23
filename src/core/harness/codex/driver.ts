@@ -180,6 +180,13 @@ export class CodexServers {
     return entry.ready;
   }
 
+  /** End a machine's server (it is being removed), without telling the threads on other machines. */
+  drop(machineId: string) {
+    const s = this.servers.get(machineId); if (!s) return;
+    this.servers.delete(machineId);
+    void s.ready.then(rpc => { rpc.onExit = () => {}; rpc.kill(); }, () => {});
+  }
+
   dispose() {
     // The local CLI can be listening before the WebSocket handshake gives us an RPC to kill.
     this.shutdown.abort();

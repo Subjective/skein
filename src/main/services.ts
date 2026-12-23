@@ -117,6 +117,8 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     void d.open().catch(e => log('chat', 'open', (e as Error).message)).finally(() => { if (!['running', 'wait'].includes(threads.get(id).status)) ownUntil.set(id, Date.now() + 5000); });
   };
   const M = (id: string) => machines.get(id);
+  /** The threads Skein lists. A removed machine's stay in the store, out of every list, and are back if it is added again. */
+  const listed = () => threads.list().filter(t => machines.has(t.machine));
   const watcher = new Watcher(M, (machine, paths) => emit({ type: 'fs.changed', machine, paths }));
   machines.onUp(m => watcher.up(m.id));
   // Skein's skills (skein-pages, skein-coordinator) in every harness's skills folder, on this computer now and on each machine as it comes up
@@ -129,7 +131,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   const held = new Map<string, string | null>();
   const layoutAsks = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
   const mcp = new SkeinMcp(skeinTools({
-    threads: () => threads.list(),
+    threads: listed,
     thread: id => threads.find(id),
     update: (id, patch) => threads.update(id, patch),
     configure: (id, patch) => api.threads.update(id, patch),
@@ -212,7 +214,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     return (await follows.history(id).catch(() => null)) ?? harnesses.history(t, M(t.machine));
   };
   // a thread's pull requests, for pages (core/prs)
-  const prs = new Prs({ thread: id => threads.list().find(t => t.id === id), machine: id => M(id), history: historyOf, update: (id, p) => { threads.update(id, p); } });
+  const prs = new Prs({ thread: id => listed().find(t => t.id === id), machine: id => M(id), history: historyOf, update: (id, p) => { threads.update(id, p); } });
   // Claude Code and Pi: one writer per session between the chat driver and Skein's terminal (core/handoff)
   const handoff = new Handoff({
     hasTerm: id => ptys.hasThread(id),
@@ -224,7 +226,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
   let ownerTimer: ReturnType<typeof setInterval> | null = null;
   const QUIET = 30 * 60_000;
   const checkOwners = async () => {
-    const out = threads.list().filter(t => t.external);
+    const out = listed().filter(t => t.external);
     if (!out.length) { if (ownerTimer) clearInterval(ownerTimer); ownerTimer = null; return; }
     const local = out.some(t => !M(t.machine).ssh) ? await listProcs().catch(() => null) : null;
     // Skein's own processes (its chat's Claude Code, which runs with --resume <session>; its terminals' programs) are
@@ -244,7 +246,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     }
   };
   const watchOwner = () => { if (!ownerTimer) { ownerTimer = setInterval(() => void checkOwners(), process.platform === 'win32' ? 60_000 : 15_000); ownerTimer.unref?.(); } };
-  if (threads.list().some(t => t.external)) watchOwner();
+  if (listed().some(t => t.external)) watchOwner();
   // A thread adopted from a shell learns its session id once the harness writes its transcript: look for a new
   // one of that harness (started after adoption, not known yet, its folder first) until it shows or the terminal ends.
   const watchSession = (thread: string, ptyId: string, since: number) => {
@@ -300,8 +302,25 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
     },
     machines: {
       list: async () => machines.all(),
-      add: async (name, ssh) => machines.add(name, ssh),
-      remove: async id => machines.remove(id),
+      add: async (name, ssh) => {
+        const m = machines.add(name, ssh);
+        for (const thread of threads.list()) if (thread.machine === m.id) emit({ type: 'thread', thread });
+        return m;
+      },
+      remove: async id => {
+        const m = M(id), mine = threads.list().filter(t => t.machine === id);
+        if (!m.ssh) throw new Error('This computer can\'t be removed');
+        if (mine.some(t => t.status === 'running' || t.status === 'wait')) throw new Error(`A thread on ${m.name} is still working`);
+        // let go of everything that runs there: chat drivers, terminals, followers, forwards, the harnesses' servers
+        const ended = Promise.all(mine.map(async t => {
+          const d = drivers.get(t.id); drivers.delete(t.id);
+          follows.forget(t.id);
+          await Promise.all([d?.release(), ptys.killThread(t.id)]);
+          harnesses.forget?.(t.id);
+        })).catch(e => log('ssh', id, 'remove', (e as Error).message));
+        watcher.set(id, []); forwards.stop(id); reverses.stop(id); harnesses.forgetMachine?.(id);
+        machines.remove(id, ended);
+      },
       connect: id => machines.connect(id),
       answer: async (id, value) => machines.answer(id, value),
       sshHosts: async () => machines.sshHosts(),
@@ -328,7 +347,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
       },
     },
     threads: {
-      list: async () => threads.list(),
+      list: async () => listed(),
       discover: async m => { const ssh = !!M(m).ssh; return threads.discover(m, await sessionsOn(M(m), ssh ? 60 : 150), ssh); },
       create: async spec => {
         // store the folder as an absolute path, the way discovered sessions record it, so both land in one project
@@ -391,7 +410,7 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
           await ptys.killThread(x.id);
           // a fork that hasn't forked yet takes its parent's transcript along (core/move)
           const pt = parent ?? (x.parent ? threads.find(x.parent.id) : undefined);
-          const r = await moveSession(x, from, to, abs, { ...machineIO, log }, pt && { t: pt, m: M(pt.machine) });
+          const r = await moveSession(x, from, to, abs, { ...machineIO, log }, pt && machines.has(pt.machine) ? { t: pt, m: M(pt.machine) } : undefined);
           log('move', x.id, `${from.id}:${x.dir} -> ${to.id}:${abs}`, r.copied.map(c => c.join(' -> ')).join('; ') || 'nothing copied');
           return threads.update(x.id, { ...r.patch, machine: to.id, dir: abs, status: 'idle' });
         };

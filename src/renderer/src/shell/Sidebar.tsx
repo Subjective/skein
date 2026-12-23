@@ -829,7 +829,7 @@ export function Sidebar() {
         <button className="mbtn" title="Machines" aria-label="Machines" onClick={e => openMachines(e.currentTarget.getBoundingClientRect())}><Icon name="host" /></button>
         <span className="sp" />
         <IconButton icon="keyboard" label="Keyboard" keys="?" onClick={() => run('keys')} />
-        <IconButton icon="sliders" label="Settings" onClick={() => run('settings')} />
+        <IconButton icon="sliders" label="Settings" keys="mod-," onClick={() => run('settings')} />
       </div>
       <ResizeHandle axis="x" label="Resize sidebar" onPointerDown={resizeSide} onDoubleClick={() => resetEdge(SIDEBAR_EDGE)} />
     </aside>

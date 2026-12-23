@@ -180,8 +180,8 @@ export const fakeApi: SkeinBridge = {
     unsaved: n => { (window as unknown as { __unsaved?: number }).__unsaved = n; }, leave: async () => { (window as unknown as { __left?: number }).__left = ((window as unknown as { __left?: number }).__left || 0) + 1; },
   },
   machines: {
-    list: async () => machines, add: async (name, ssh) => { const m: Machine = { id: name, name, ssh, link: 'down', has: [] }; machines.push(m); return m; },
-    remove: async () => {}, connect: async id => fakeConnect(id), answer: async (id, v) => fakeAnswer(id, v), sshHosts: async () => ['devbox', 'gpu-01'],
+    list: async () => machines, add: async (name, ssh) => { const m: Machine = { id: name, name, ssh, link: 'down', has: [] }; machines.push(m); for (const t of threads) if (t.machine === m.id) emit({ type: 'thread', thread: t }); return m; },
+    remove: async id => { machines.splice(machines.findIndex(m => m.id === id), 1); }, connect: async id => fakeConnect(id), answer: async (id, v) => fakeAnswer(id, v), sshHosts: async () => ['devbox', 'gpu-01'],
   },
   fs: {
     list: async (_m, dir) => fakeFs.owns(dir) ? fakeFs.list(dir) : /\.config\/skein\/?$/.test(dir) ? [{ name: 'vimrc', dir: false, hidden: false }] : (dir.split(/[\\/]/).length > 4 ? [] : ['projects', 'repo', 'scratch', '.config', 'notes.md'].map(n => ({ name: n, dir: !n.includes('.') || n === '.config', hidden: n.startsWith('.') }))),

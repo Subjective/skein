@@ -79,6 +79,7 @@ export class Machines {
   }
 
   all() { return this.list; }
+  has(id: string) { return this.list.some(m => m.id === id); }
   get(id: string): Machine {
     const m = this.list.find(x => x.id === id);
     if (!m) throw new Error(`Unknown machine ${id}`);
@@ -104,10 +105,13 @@ export class Machines {
     emit({ type: 'machine', machine: { ...m } });
     return m;
   }
-  remove(id: string) {
+  /** `ended`: what still closes there (a remote terminal, say). It may sign in to do so, so the machine's remembered
+   *  secrets go once it is done. */
+  remove(id: string, ended: Promise<unknown> = Promise.resolve()) {
     if (id === 'local') return;
-    this.drop(id);
+    this.watch.stop(id); this.stopRetry(id); this.askpass.cancelAll(id);
     this.list = this.list.filter(x => x.id !== id); this.store.del('machines', id);
+    void ended.finally(() => { if (!this.has(id)) this.askpass.forget(id); });
   }
   /** Stop everything for a machine: watcher, retries, prompts, remembered secrets. */
   private drop(id: string) {

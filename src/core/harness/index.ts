@@ -99,6 +99,7 @@ export function createHarnesses(deps: HarnessDeps = {}): Harnesses {
       const d = codexDrivers.get(t.id) ?? (lastHost ? codexDriver(t, lastHost) : null);
       return d ? d.attachArgs() : null;
     },
+    forgetMachine(id: string) { servers.drop(id); agy.drop(id); agyReaders.drop(id); },
     forget(id: string) {
       const d = codexDrivers.get(id);
       if (d) { codexDrivers.delete(id); d.dispose(); }

@@ -1,6 +1,6 @@
 // What commands do. Every key binding, menu item and button ends up here, so the mouse and the keys
 // reach the same result (VIM-MODEL rule 10).
-import { oneWriter, type Harness, type ThreadMeta, type ViewKind } from '@shared/types';
+import { oneWriter, type Harness, type Machine, type ThreadMeta, type ViewKind } from '@shared/types';
 import { splitPick } from '@shared/models';
 import { api } from '../api';
 import { editorTyping } from '../ui/editor/vim';
@@ -454,33 +454,42 @@ export function archiveThread(id: string, archived = true) {
   archiveThreads([id], t?.side ? `Deleted ${name}` : `Archived ${name}`, t?.side ? 'trash' : 'archive');
 }
 
+/** A closed tab and where it was, so Undo can put it back. */
+interface Shut { w: Workspace; pane: string; at: number; tab: Tab; active: boolean; pop?: Popup }
+/** Take these tabs and popups out of every workspace (inside an update). A pane left with none goes, unless it is
+ *  the last one, which keeps a new-thread tab. */
+function shutTabs(mine: (t: Tab, w: Workspace) => boolean, launcher: (t: Tab, w: Workspace) => Tab = t => launcherFor(t)): Shut[] {
+  const shut: Shut[] = [];
+  for (const w of S.workspaces) {
+    for (const pop of w.pops.filter(x => mine(x.tab, w))) { shut.push({ w, pane: '', at: 0, tab: pop.tab, active: false, pop }); if (w === ws()) closePopup(pop.tab.id); else w.pops = w.pops.filter(x => x !== pop); }
+    for (const p of leaves(w.tree)) {
+      for (const t of p.tabs.filter(t => mine(t, w))) {
+        const i = p.tabs.indexOf(t);
+        shut.push({ w, pane: p.id, at: i, tab: t, active: p.active === t.id });
+        p.tabs.splice(i, 1);
+        if (p.active === t.id && p.tabs.length) p.active = p.tabs[Math.max(0, i - 1)].id;
+      }
+      if (p.tabs.length) continue;
+      const r = removePane(w.tree, p.id);
+      if (r) { w.tree = r.root; if (w.focus === p.id) w.focus = r.focus; }
+      else { const t = shut[shut.length - 1].tab, l = launcher(t, w); p.tabs.push(l); p.active = l.id; }
+    }
+    if (leaves(w.tree).length === 1) w.zoom = false;
+  }
+  return shut;
+}
+
 /** Archive several threads with one toast, whose Undo brings them all back with their tabs (a project's Archive
  *  chats and Remove). `undo` runs too, for what the caller changed besides. */
 export function archiveThreads(ids: string[], text: Toast['text'], icon = 'archive', undo?: () => void) {
   for (const id of ids) void api.threads.update(id, { archived: true });
   const gone = new Set(ids);
   const mine = (t: Tab) => (t.kind === 'thread' || t.kind === 'sub') && !!t.thread && (gone.has(t.thread) || gone.has(thread(t.thread)?.parent?.id ?? ''));
-  const shut: { w: Workspace; pane: string; at: number; tab: Tab; active: boolean; pop?: Popup }[] = [];
+  let shut: Shut[] = [];
   const mark = (archived: boolean) => (s: typeof S) => { s.threads = s.threads.map(t => (gone.has(t.id) ? { ...t, archived } : t)); };
   update(s => {
     mark(true)(s);   // at once, not when the harness answers: a list opened next (/sidechats after d) leaves them out
-    for (const w of S.workspaces) {
-      for (const pop of w.pops.filter(x => mine(x.tab))) { shut.push({ w, pane: '', at: 0, tab: pop.tab, active: false, pop }); if (w === ws()) closePopup(pop.tab.id); else w.pops = w.pops.filter(x => x !== pop); }
-      for (const p of leaves(w.tree)) {
-        for (const t of p.tabs.filter(mine)) {
-          const i = p.tabs.indexOf(t);
-          shut.push({ w, pane: p.id, at: i, tab: t, active: p.active === t.id });
-          p.tabs.splice(i, 1);
-          if (p.active === t.id && p.tabs.length) p.active = p.tabs[Math.max(0, i - 1)].id;
-        }
-        if (p.tabs.length) continue;
-        // the pane showed only these threads: it goes, unless it is the last one, which keeps a new-thread tab
-        const r = removePane(w.tree, p.id);
-        if (r) { w.tree = r.root; if (w.focus === p.id) w.focus = r.focus; }
-        else { const t = shut[shut.length - 1].tab, l = launcherFor(t); p.tabs.push(l); p.active = l.id; }
-      }
-      if (leaves(w.tree).length === 1) w.zoom = false;
-    }
+    shut = shutTabs(mine);
     s.tick++;
   });
   save();
@@ -500,4 +509,28 @@ export function archiveThreads(ids: string[], text: Toast['text'], icon = 'archi
     undo?.();
     save();
   } } }, 6000);
+}
+
+// ---------- machines ----------
+/** Remove an SSH machine from Skein: its tabs close in every workspace (unsaved files ask first) and its threads
+ *  leave the lists. Nothing on the machine is deleted, and adding it again brings the threads back. */
+export function removeMachine(m: Machine) {
+  const on = (t: Tab, w: Workspace) => ((t.kind === 'file' || t.kind === 'page') && t.machine ? t.machine : ctxOf(t, w).machine) === m.id;
+  guardClose(S.workspaces.flatMap(w => allTabs(w).map(x => x.tab).filter(t => on(t, w))), () => {
+    update(s => {
+      shutTabs(on, (_, w) => (w.machine === m.id ? mkTab('new', { machine: 'local', dir: '~' }) : launcherFor(undefined, w)));
+      for (const w of s.workspaces) if (w.machine === m.id) Object.assign(w, { machine: 'local', dir: '~' });
+      s.tick++;
+    });
+    save();
+    // guardClose ends the closed shells once this returns; the machine goes after them
+    void Promise.resolve().then(() => api.machines.remove(m.id)).then(() => {
+      update(s => {
+        s.machines = s.machines.filter(x => x.id !== m.id);
+        s.threads = s.threads.filter(t => t.machine !== m.id);
+        s.sideCursor = s.sideFocus ? 'new' : null;
+      });
+      toast(`Removed ${m.name}`, { icon: 'host' });
+    }, e => toast(`Couldn't remove ${m.name}: ${e instanceof Error ? e.message : e}`, { icon: 'alert' }));
+  });
 }

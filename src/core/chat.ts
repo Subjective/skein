@@ -75,6 +75,8 @@ export interface Harnesses {
   attach?(t: ThreadMeta): Promise<{ args: string[]; env: Record<string, string> } | null>;
   /** Drop whatever is kept for this thread (it moved): the next driver or attach starts from its record. */
   forget?(threadId: string): void;
+  /** End the servers kept for a machine (it is being removed). */
+  forgetMachine?(machineId: string): void;
   /** What the harness offers on the machine (models, effort levels, permission modes), asked from the harness
    *  and cached; the bundled lists (shared/models.ts) with the reason when it can't be asked. */
   options?(m: Machine, h: Harness): Promise<HarnessOptions>;
