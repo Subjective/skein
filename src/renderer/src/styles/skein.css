@@ -1245,6 +1245,8 @@ button[aria-expanded="true"]:focus-visible { outline: 0; }   /* its menu is open
 .t-over .bar i { display: block; height: 100%; background: var(--fg-2); transition: width .15s linear; }
 .t-over .btn.sm { margin: 0; }
 .t-over.link { margin-top: 14px; }
+.link-wait { display: flex; align-items: center; gap: 9px; color: var(--fg-3); font-size: 13px; }
+.link-wait .btn { margin: 0; }
 .t-exit { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .t-exit .btn.sm { margin: 0; font-family: var(--sans); }
 

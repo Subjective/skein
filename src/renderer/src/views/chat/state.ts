@@ -2,9 +2,10 @@
 // composer (draft, images, quotes, the message being edited). Components read through useChat().
 import type { QuestionAnswer, ThreadEvent } from '@shared/types';
 import { api } from '../../api';
-import { thread, useStore } from '../../state/store';
+import { machine, thread, useStore } from '../../state/store';
 
-interface Log { events: ThreadEvent[]; loaded: boolean; loading?: Promise<void>; answered: Set<string> }
+/** `unread`: the thread's machine could not be reached to read it; it is read again once the machine is up (machineUp). */
+interface Log { events: ThreadEvent[]; loaded: boolean; unread?: boolean; loading?: Promise<void>; answered: Set<string> }
 const logs = new Map<string, Log>();
 let version = 0;
 const subs = new Set<() => void>();
@@ -16,19 +17,31 @@ export function useChat() { useStore(subscribe, () => version); }
 export function log(thread: string): Log {
   let l = logs.get(thread);
   if (!l) { l = { events: [], loaded: false, answered: new Set() }; logs.set(thread, l); }
-  if (!l.loaded && !l.loading) {
-    const ll = l;
-    ll.loading = api.threads.history(thread).then(evs => {
-      ll.events = mergeSnapshot(evs, ll.events);
-    }).catch(() => {}).finally(() => { ll.loaded = true; ll.loading = undefined; bump(); });
-  }
+  if (!l.loaded && !l.loading && !l.unread) read(thread, l);
   return l;
+}
+function read(id: string, l: Log, again = false) {
+  const at = () => machine(thread(id)?.machine), was = at()?.link;
+  l.unread = false;
+  l.loading = api.threads.history(id).then(evs => { l.events = mergeSnapshot(evs, l.events); l.loaded = true; }, () => {
+    // a read that fails twice on a machine that is up has another reason, which waiting would not mend
+    if (at()?.ssh && !(again && was === 'up' && at()?.link === 'up')) l.unread = true; else l.loaded = true;
+  }).finally(() => {
+    l.loading = undefined;
+    // up already: its machineUp has been and gone (it came up during the read), or the drop is not noticed yet
+    if (l.unread && at()?.link === 'up') setTimeout(() => { if (l.unread && !l.loading && at()?.link === 'up') read(id, l, true); }, was === 'up' ? 3000 : 0);
+    bump();
+  });
+}
+/** A machine is up: read its threads that could not be read before. */
+export function machineUp(id: string) {
+  for (const [t, l] of logs) if (l.unread && !l.loading && thread(t)?.machine === id) read(t, l);
 }
 
 /** Read the thread's history again (a side chat made a thread: it shows the turns it carried over too). */
 export function reload(thread: string) {
   const l = logs.get(thread);
-  if (l && !l.loading) { l.loaded = false; log(thread); }
+  if (l && !l.loading) { l.loaded = l.unread = false; log(thread); }
 }
 
 /** A history snapshot plus the events pushed while it loaded. Pushes win: they carry the ids later updates use.

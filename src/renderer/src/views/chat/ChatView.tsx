@@ -12,6 +12,7 @@ import { api } from '../../api';
 import { allTabs, type Tab } from '../../state/layout';
 import { machine, S, Shown, thread, toast, until, useApp, ws } from '../../state/store';
 import * as A from '../../state/actions';
+import { LinkWait } from '../../ui/LinkNote';
 import { Button, cx, Icon, Spinner } from '../../ui/primitives';
 import { canBranch, harnessName, setSubNames, subName } from '../../shell/meta';
 import { dispatchKey } from '../../shell/keyboard';
@@ -706,7 +707,7 @@ function ChatBody({ t, th, focused, pane, lg, sub, running, since }: ChatProps &
           {th.spawnedBy && t.kind !== 'sub' && (
             <div className="sc-anchor fork-line origin-line"><Icon name="compose" /><span>Started by</span><ThreadChip id={th.spawnedBy} /></div>
           )}
-          {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty"><Spinner /></div>
+          {(t.kind === 'sub' ? !subTurns.loaded : !lg.loaded) && !events.length ? <div className="empty">{t.kind !== 'sub' && lg.unread && machine(th.machine)?.link !== 'up' ? <LinkWait machine={machine(th.machine)} /> : <Spinner />}</div>
             : !events.length && !th.side && t.kind !== 'sub' ? <div className="empty"><Icon name={th.harness} size="xl" /></div>
             : <Transcript events={drawn} c={ctx} running={!!running} since={since} deps={transcriptDeps(ctx)} fork={forkLine} />}
         </div>

@@ -19,6 +19,7 @@ import { deliver, splitQueued } from '../shared/deliver';
 import { askLine } from '../shared/skein';
 import { log } from '../core/log';
 import * as files from '../core/files';
+import { LINK_FAILED, run } from '../core/exec';
 import { installSkill } from '../core/skein/skill';
 import * as git from '../core/git';
 import { Pages } from '../core/pages';
@@ -377,7 +378,9 @@ export function createServices(store: Store, shell: ShellHooks, harnesses: Harne
         return now;
       },
       history: async id => {
-        const t = threads.get(id), evs = await historyOf(id);
+        const t = threads.get(id), m = M(t.machine), was = m.link, evs = await historyOf(id);
+        // nothing read while the machine was out of reach is not an empty thread: the chat waits and asks again
+        if (!evs.length && m.ssh && (was !== 'up' || m.link !== 'up' || (await run(m, 'true')).code === LINK_FAILED)) throw new Error(`${m.name} could not be reached`);
         opened(id);
         // a fork whose harness hasn't recorded it yet (Claude Code over SSH forks at the first message) shows the
         // turns it carries over from its parent, up to the fork point
