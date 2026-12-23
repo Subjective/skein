@@ -43,6 +43,8 @@ import { nativeTarget, useSideTree, useSurface } from './surface';
 import { MediaBody, MediaHead, mediaKind, mediaState } from './MediaView';
 import { HtmlView } from './HtmlView';
 import { DrawView, flushDrawing, isDrawing } from './DrawView';
+import { SheetView, sheetGo, sheetPos } from './SheetView';
+import { isSheet } from './csv';
 import { dragEdge, ResizeHandle, resetEdge, TREE_EDGE } from '../../ui/resize';
 import { openInTab, openLinkMenu, webUrl } from './linkmenu';
 import { editItems, menuKey, openContextMenu, pointAt } from '../../ui/contextmenu';
@@ -73,9 +75,9 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   const doc: Doc = docs.get(key) || { gen: -1 };
   const lang = langOf(path);
   const isMd = !!lang.md;
-  const isHtml = /\.html?$/i.test(path), isDraw = isDrawing(path);
-  /** Files with a Preview and a Source: Markdown (one editor, drawn as it reads), HTML (the page), Excalidraw (the drawing). */
-  const rich = isMd || isHtml || isDraw;
+  const isHtml = /\.html?$/i.test(path), isDraw = isDrawing(path), isCsv = isSheet(path);
+  /** Files with a Preview and a Source: Markdown (one editor, drawn as it reads), HTML (the page), Excalidraw (the drawing), CSV (a spreadsheet). */
+  const rich = isMd || isHtml || isDraw || isCsv;
   const media = mediaKind(path);
   const ms = media ? mediaState(t.id, key) : null;
   const drawn = !!ms && (media !== 'svg' || ms.svg === 'preview');   // the image or PDF is on screen, not text
@@ -148,8 +150,8 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
 
   const ready = doc.disk != null && !doc.binary && !doc.err;
   const preview = isMd && v.md === 'preview';
-  /** An HTML page or a drawing on screen instead of the editor. */
-  const page = (isHtml || isDraw) && v.md === 'preview' && ready;
+  /** An HTML page, a drawing or a spreadsheet on screen instead of the editor. */
+  const page = (isHtml || isDraw || isCsv) && v.md === 'preview' && ready;
   const source = ready;
   // the preview's images: a path against the file's folder, a leading / against the project (as its links)
   const imgBase = useMemo(() => ({ machine: ctx.machine, dir: join(ctx.dir, path.includes('/') ? path.replace(/\/[^/]*$/, '') : ''), root: ctx.dir }), [ctx.machine, ctx.dir, path]);
@@ -171,10 +173,18 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
     nav.goto = undefined;
     const ln = Math.max(0, Math.min(starts.length - 1, g.line - 1));
     const pos = Math.min(starts[ln] + (g.col || 0), text.length);
+    if (page && isCsv) { sheetGo(t.id, path, text, pos); update(); return; }
     inEditor(e => e.at(pos));
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const curLine = () => (source && ed.current ? lineAt(starts, ed.current.pos()) : 0);
+  const curLine = () => (page && isCsv ? lineAt(starts, sheetPos(t.id, path, text)) : source && ed.current ? lineAt(starts, ed.current.pos()) : 0);
+  /** Preview or Source. A spreadsheet's cell and the source's cursor are the same place in the file. */
+  const show = (md: View['md']) => {
+    if (md === v.md) return;
+    if (isCsv && md === 'source') { const pos = sheetPos(t.id, path, text); v.then = e => e.at(pos); }
+    if (isCsv && md === 'preview' && ed.current) sheetGo(t.id, path, text, ed.current.pos());
+    v.md = md; update();
+  };
 
   // ---------- actions ----------
   const compare = () => { v.cmp = true; if (rich) v.md = 'source'; update(); };
@@ -231,7 +241,7 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
   // ---------- keys in the source: the file's own, before Vim (ui/editor/CodeEditor onKey) ----------
   const editorKey = (k: string, c: { mode: Mode; idle: boolean; held: string }) => {
     if (k === 'ctrl-s' || k === 'cmd-s') { void save(); return true; }
-    if (c.held === 'g' && k === 'p' && rich) { v.md = v.md === 'preview' ? 'source' : 'preview'; update(); return true; }
+    if (c.held === 'g' && k === 'p' && rich) { show(v.md === 'preview' ? 'source' : 'preview'); return true; }
     if (preview && c.held === 'g' && (k === 'x' || k === 'f')) { const l = linkHere(); if (l) void follow(l.href); else toast(`No link under the cursor · ${kb('tab')} moves to one`); return true; }
     // a table's own keys: tab / enter between cells while typing, o / O add a row (ui/editor/mdtable.ts)
     if (preview && (c.mode === 'INSERT' || c.idle) && ed.current?.view() && tableKey(ed.current.view()!, k, c.mode)) return true;
@@ -366,10 +376,10 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
           <Icon name="chev" className="sep" /><span className="crumb now"><LangBadge path={path} />&nbsp;{parts[parts.length - 1]}</span>
         </nav>
         <span className="sp" />
-        {rich && <Seg text label="Preview or source" value={v.md} onChange={x => { v.md = x; update(); }}
+        {rich && <Seg text label="Preview or source" value={v.md} onChange={show}
           options={[{ v: 'preview', label: 'Preview' }, { v: 'source', label: 'Source' }]} />}
         {ms && <MediaHead m={ms} kind={media!} />}
-        {((!drawn && !page) || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
+        {((!drawn && (!page || isCsv)) || (media === 'pdf' && !!ms?.pdf)) && <IconButton data-k="find" icon="search" small label="Find in file" keys="/" onClick={() => find()} />}
         <IconButton data-k="more" icon="dots" small label="More actions" onClick={e => openFileMenu(t, e.currentTarget.getBoundingClientRect())} />
         <IconButton icon="panelR" small on={side.show} aria-pressed={side.show} label="Project files" onClick={side.toggle} />
       </header>
@@ -387,8 +397,10 @@ export function FileView({ t, focused }: { t: Tab; focused: boolean }) {
             : doc.binary ? <div className="r-empty bin"><Icon name="file" size="xl" /><span>Binary file, not shown</span></div>
             : doc.disk == null ? <div className="r-empty"><Spinner label="Opening" /></div>
             : page ? (isHtml
-                ? <HtmlView tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />
-                : <DrawView key={key} tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onEdit={onEdit} onSource={() => { v.md = 'source'; update(); }} onSave={() => void save()} />)
+                ? <HtmlView tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onSource={() => show('source')} onSave={() => void save()} />
+                : isCsv ? <SheetView key={key} tabId={t.id} focused={focused} path={path} text={text} onEdit={onEdit} onSource={() => show('source')} onSave={() => void save()} onFolder={folder} marks={marks}
+                    search={v.search} find={v.find} setReader={r => { v.reader = { ...r, paint: q => { v.find = q; update(); } }; }} onSel={(x, r) => tsel.show(x, r)} />
+                : <DrawView key={key} tabId={t.id} focused={focused} ctx={ctx} path={path} text={text} onEdit={onEdit} onSource={() => show('source')} onSave={() => void save()} />)
             : <CodeEditor key={key} ref={ed} tabId={t.id} id={key} value={text} onChange={onEdit} path={path} marks={drows ? null : marks} diff={drows}
                 numbers={numbersOn()} wrap={wrapOn()} live={preview && !drows} images={imgBase} find={v.find || undefined} className="src" dataSrc={`file:${path}`} onKey={editorKey} onSel={(x, r) => tsel.show(x, r)} onCursor={onCursor} />}
         </div>

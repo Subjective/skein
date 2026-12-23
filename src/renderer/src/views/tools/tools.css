@@ -217,3 +217,35 @@
 .page-v { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 100%; }
 .page-v .html-page { margin: 0; border-top: 0; outline: none; }
 .page-v > .r-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; }
+
+/* a CSV file's Preview (SheetView.tsx): column letters and row numbers that stay in view, hairline cells, one line each.
+   The row and letter heights are SheetView's ROW and HEAD. */
+.csv-v { flex: 1; min-width: 0; min-height: 0; overflow: auto; outline: 0; font-size: 13px; line-height: 27px; cursor: default; user-select: none; font-variant-numeric: tabular-nums; }
+.sh-all { position: relative; }
+.csv-probe { position: fixed; left: 0; top: 0; visibility: hidden; contain: strict; width: 100vw; height: 100vh; }
+.csv-probe > div { position: absolute; white-space: pre; }
+.sh-head { position: sticky; top: 0; z-index: 4; height: 26px; line-height: 25px; background: var(--bg); }
+.sh-col, .sh-c, .sh-n { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sh-col { position: absolute; top: 0; height: 26px; text-align: center; color: var(--fg-3); font-size: 11.5px; transition: background var(--ease), color var(--ease); }
+.sh-col:hover, .sh-n:not(:empty):hover { color: var(--fg); }
+.sh-col > .rsz { position: absolute; top: 0; bottom: 0; right: -1px; background: none; }
+.sh-n { position: sticky; left: 0; z-index: 2; height: 100%; padding-right: 10px; background: var(--bg); color: var(--fg-4); font-size: 11.5px; text-align: right; }
+/* what the cursor or a selection is on, over the page's own background: these stay in view as cells pass under them */
+.sh-col.on, .sh-n.on { color: var(--fg); background: linear-gradient(var(--hover), var(--hover)), var(--bg); }
+.sh-col.in, .sh-n.in { color: var(--fg); background: linear-gradient(var(--active), var(--active)), var(--bg); }
+.sh-n.g-add { box-shadow: inset 3px 0 0 var(--green); } .sh-n.g-chg { box-shadow: inset 3px 0 0 var(--amber); } .sh-n.g-del { box-shadow: inset 3px -2px 0 -1px var(--red); }
+.sh-r { position: absolute; left: 0; right: 0; height: 28px; }
+.sh-r.head { position: sticky; top: 26px; z-index: 3; background: var(--bg); font-weight: var(--strong); }
+.sh-r.head .sh-n { font-weight: 400; }
+.sh-r.head > * { border-bottom-color: var(--line-2); }
+.sh-r.typing { z-index: 2; } .sh-r.head.typing { z-index: 5; }
+.sh-c { position: absolute; top: 0; height: 28px; padding: 0 10px; }
+.sh-c > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.sh-c.num { text-align: right; }
+.sh-c .br { margin: 0 3px; color: var(--fg-4); font-style: normal; }
+.sh-c.in { background: var(--sel); }
+.sh-c.cur { box-shadow: inset 0 0 0 1.5px var(--fg-4); }
+.csv-v.focus .sh-c.cur { background: none; box-shadow: inset 0 0 0 1.5px var(--blue); }
+.sh-c.typing > span { visibility: hidden; }
+.sh-c textarea { position: absolute; z-index: 1; top: 0; left: 0; min-width: 100%; max-width: 480px; min-height: 28px; max-height: 240px; field-sizing: content; padding: 0 10px; border: 0; border-radius: 0; outline: 0; resize: none; overflow: auto;
+  background: var(--bg); color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--blue), var(--shadow); font: inherit; line-height: 27px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
