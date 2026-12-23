@@ -70,6 +70,8 @@ test('machines: the last pane on a removed machine gets a new-thread tab on this
   await p.waitForFunction(() => !window.__skein.S.machines.some(m => m.id === 'build'));
   const w = await p.evaluate(() => { const S = window.__skein.S, x = S.workspaces.find(y => y.id === S.wid); return { m: x.machine, tabs: x.tree.tabs.map(t => [t.kind, t.machine]) }; });
   assert.deepEqual(w, { m: 'local', tabs: [['new', 'local']] });
+  await settle(p, 500);   // the pane was connecting to it: that ends without bringing the machine back
+  assert.ok(!(await names(p)).includes('build'));
 });
 
 test('machines: from the keyboard, d asks and enter removes; h then enter cancels', async p => {

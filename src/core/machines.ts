@@ -156,10 +156,11 @@ export class Machines {
 
   private async attempt(m: Machine, auto: boolean): Promise<Machine> {
     await this.ready;
+    if (!this.list.includes(m)) return m; // removed meanwhile, here and after each step
     const wasUp = m.link === 'up';
     if (!auto) this.set(m, { link: wasUp ? 'reconnecting' : 'connecting', note: undefined });
     const r = await runScript(m, PROBE);
-    if (!this.list.includes(m)) return m; // removed meanwhile
+    if (!this.list.includes(m)) return m;
     if (r.code !== 0) {
       const cancelled = this.askpass.wasCancelled(m.id);
       const note = cancelled ? 'Sign-in cancelled' : sshFailure(r.stderr, m.ssh!.host);
@@ -174,6 +175,7 @@ export class Machines {
     }
     const p = parseProbe(r.stdout);
     if (p.persist) await runScript(m, writeConfScript(p.tmux || 0)).catch(() => undefined);
+    if (!this.list.includes(m)) return m;
     this.stopRetry(m.id);
     this.set(m, { link: 'up', note: undefined, os: p.os ?? m.os, home: p.home || m.home, has: p.has, persist: p.persist });
     this.watch.watch(m);

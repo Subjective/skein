@@ -135,7 +135,7 @@ const termOf = new Map<string, string>();
 //   auth: connecting build-07 asks for a key passphrase   code: a verification code   hostkey: a new host key
 //   drop: linux drops its link after a second and reconnects   (no flag: build-07 stays down)
 const sshScene = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('ssh') : null;
-const setM = (m: Machine, p: Partial<Machine>) => { Object.assign(m, p); emit({ type: 'machine', machine: { ...m } }); };
+const setM = (m: Machine, p: Partial<Machine>) => { if (!machines.includes(m)) return; Object.assign(m, p); emit({ type: 'machine', machine: { ...m } }); };
 const waiting = new Map<string, Machine>();
 async function fakeConnect(id: string): Promise<Machine> {
   const m = machines.find(x => x.id === id)!;
