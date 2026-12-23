@@ -65,6 +65,7 @@ test('machines: the last pane on a removed machine gets a new-thread tab on this
   await p.evaluate(() => { const S = window.__skein.S, w = S.workspaces.find(x => x.id === S.wid); w.machine = 'build'; w.dir = '~/ci'; for (const t of w.tree.tabs) { t.machine = 'build'; t.dir = '~/ci'; } });
   await openMachines(p);
   await row(p, 'build-07').getByRole('button', { name: 'Remove build-07' }).click();
+  await p.getByRole('dialog', { name: 'Remove build-07?' }).waitFor();
   await keys(p, 'd');
   await p.waitForFunction(() => !window.__skein.S.machines.some(m => m.id === 'build'));
   const w = await p.evaluate(() => { const S = window.__skein.S, x = S.workspaces.find(y => y.id === S.wid); return { m: x.machine, tabs: x.tree.tabs.map(t => [t.kind, t.machine]) }; });
@@ -74,9 +75,12 @@ test('machines: the last pane on a removed machine gets a new-thread tab on this
 test('machines: from the keyboard, d asks and enter removes; h then enter cancels', async p => {
   await keys(p, 'Escape Control+, G l G k');
   assert.match(await p.locator('.s-row.cur').innerText(), /build-07/);
-  await keys(p, 'd h Enter');
+  const asked = p.getByRole('dialog', { name: 'Remove build-07?' });
+  await keys(p, 'd'); await asked.waitFor();
+  await keys(p, 'h Enter');
   assert.ok((await names(p)).includes('build'));
-  await keys(p, 'd Enter');
+  await keys(p, 'd'); await asked.waitFor();
+  await keys(p, 'Enter');
   await p.waitForFunction(() => !window.__skein.S.machines.some(m => m.id === 'build'));
   assert.equal(await p.locator('.s-row.cur').count(), 1, 'the cursor stays on a row');
   await keys(p, 'g d');
