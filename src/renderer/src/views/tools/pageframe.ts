@@ -56,8 +56,11 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     capturePage(r?: { x: number; y: number; width: number; height: number }): Promise<{ toDataURL(): string; isEmpty(): boolean }>;
   };
   let ready = false;
+  // the bridge says hello from the page's <head>, before dom-ready: its state waits for dom-ready, then goes in
+  let early: string | null = null;
   wv.setAttribute('partition', partition);   // main checks it against the address (will-attach-webview)
-  wv.addEventListener('dom-ready', () => { ready = true; });
+  wv.addEventListener('dom-ready', () => { ready = true; if (early) { const js = early; early = null; void wv.executeJavaScript(js).catch(() => {}); } });
+  wv.addEventListener('did-start-navigation', e => { if (!(e as unknown as { isInPlace: boolean; isMainFrame: boolean }).isInPlace) ready = false; });
   // loading starts with a navigation to another document: a same-document one (pushState, replaceState, a #hash)
   // fires did-start-loading too, but a browser shows no spinner for it (a page that replaceStates as it scrolls
   // redrew the whole app twice per step)
@@ -99,7 +102,10 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     focus: () => wv.focus(),
     scroll: js => safe(() => void wv.executeJavaScript(js).catch(() => {})),
     contents: () => { try { return ready ? wv.getWebContentsId() : null; } catch { return null; } },
-    push: st => safe(() => void wv.executeJavaScript(`window.__skeinPush && window.__skeinPush(${JSON.stringify(st)})`).catch(() => {})),
+    push: st => {
+      const js = `window.__skeinPush && window.__skeinPush(${JSON.stringify(st)})`;
+      if (ready) safe(() => void wv.executeJavaScript(js).catch(() => {})); else early = js;
+    },
     ann: c => safe(() => void wv.executeJavaScript(`${ANNOTATE_JS};window.__skeinAnn(${JSON.stringify(c)})`).catch(() => {})),
     shot: async r => {
       if (!ready) return null;
