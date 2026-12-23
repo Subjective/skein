@@ -561,6 +561,37 @@ await test('file: i edits, esc reads, the tab is Modified, u undoes, :w saves', 
   await p.locator('.pane.focus .changes .cfile[data-p="package.json"]').waitFor({ state: 'attached' });
 });
 
+await test('file: with Vim keys off mod-s saves the focused file, source or preview; from the chat beside it, nothing is saved', async p => {
+  const disk = rel => p.evaluate(r => window.__skein.api.fs.read('local', '~/projects/skein/' + r), rel);
+  const saved = () => p.waitForFunction(() => !document.querySelector('.tab.on.dirty'));
+  await p.evaluate(() => { window.__skein.S.settings.vim = false; });
+  await openFile(p, 'package.json');
+  await F(p).locator('.cm-line').first().click();
+  await p.keyboard.type('Hello ');
+  await p.locator('.pane.focus .tab.on.dirty').waitFor();
+  await p.keyboard.press(`${mod}+s`);
+  await saved();
+  assert.match(await disk('package.json'), /Hello/);
+  // the Markdown preview, in a table: tab goes to the next cell, as with Vim keys on
+  await findFile(p, 'TABLES.md');
+  await F(p).locator('.md-tr').getByText('SDK').click();
+  await p.keyboard.press('Tab');
+  assert.equal((await ed(p)).sel, '**yes**');
+  await p.keyboard.type('maybe');
+  await p.locator('.pane.focus .tab.on.dirty').waitFor();
+  await p.keyboard.press(`${mod}+s`);
+  await saved();
+  assert.match(await disk('docs/TABLES.md'), /\| maybe \|/);
+  // the chat has the keys: the file is left unsaved
+  await p.keyboard.type(' later');
+  await p.locator('.pane.focus .tab.on.dirty').waitFor();
+  await p.locator('.pane:not(.focus) .comp .cm-content').first().click();
+  await p.keyboard.press(`${mod}+s`);
+  await settle(p, 300);
+  assert.equal(await p.locator('.tab.on.dirty').count(), 1, 'still unsaved');
+  assert.ok(!(await disk('docs/TABLES.md')).includes('later'));
+});
+
 // closing an unsaved file asks first, as VS Code does (shell/unsaved.tsx)
 const unsaved = p => p.locator('[role=dialog].unsaved');
 const fileTabs = p => p.locator('.pane.focus .tab[data-id]').evaluateAll(es => es.map(e => e.querySelector('.t')?.textContent || ''));
