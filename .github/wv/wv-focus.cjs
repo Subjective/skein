@@ -50,10 +50,32 @@ const os = (...a) => execFileSync('python', [path.join(__dirname, 'osinput.py'),
       os('press', 'enter'); await sleep(2000);
       r.afterEnter = await state();
       r.webviewUrl = await pg.evaluate(() => document.querySelector('webview')?.getURL());
+      r.pageInput = await pg.evaluate(() => document.querySelector('webview').executeJavaScript('document.getElementById("i") ? document.getElementById("i").value : null').catch(() => null));
       await pg.screenshot({ path: path.join(OUT, name + '.png') });
       res.push(r);
       os('press', 'esc'); os('press', 'esc');
     }
+  }
+  // a neighbouring pane's composer, clicked after the page had the keys
+  const th = await pg.evaluate(async () => (await window.__skein.api.threads.create({ harness: 'claude', machine: 'local', dir: '~' })).id);
+  for (const vim of [true, false]) {
+    await pg.evaluate(v => { window.__skein.S.settings.vim = v; window.__skein.S.tick++; }, vim);
+    const name = `composer-vim-${vim}`;
+    const got = await pg.evaluate(() => window.__skein.layout('get'));
+    await pg.evaluate(a => window.__skein.layout('set', a.tree, a.v), { tree: { split: 'row', ratio: 0.5, a: { pane: name + 'b', active: 0, tabs: [{ kind: 'browser', url: 'http://localhost:8765/c' }] }, b: { pane: name + 't', active: 0, tabs: [{ kind: 'thread', thread: th, view: 'chat' }] } }, v: got.version });
+    await pg.waitForSelector('webview'); await pg.waitForSelector('.compw .cm-content'); await sleep(3000);
+    os('focuswin');
+    const cs = () => pg.evaluate(() => { const c = document.querySelector('.compw .cm-content'); return { text: c?.textContent, inComposer: !!document.activeElement?.closest('.compw'), active: document.activeElement?.tagName + '.' + (document.activeElement?.className || '').toString().slice(0, 40) }; });
+    const [px, py] = await at(null, true); os('click', px, py); await sleep(600);
+    const r = { name, afterPageClick: await cs() };
+    const [x, y] = await at('.compw .cm-content'); os('click', x, y); await sleep(500);
+    r.afterComposerClick = await cs();
+    os('type', 'hello'); await sleep(400);
+    r.afterType = await cs();
+    r.pageInput = await pg.evaluate(() => document.querySelector('webview').executeJavaScript('document.getElementById("i").value'));
+    await pg.screenshot({ path: path.join(OUT, name + '.png') });
+    res.push(r);
+    os('press', 'esc'); os('press', 'esc');
   }
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(res, null, 1));
   console.log(JSON.stringify(res, null, 1));
