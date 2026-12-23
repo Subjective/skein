@@ -4166,6 +4166,19 @@ await test('command: with no summary (Codex) the row is Ran and the command; a f
   assert.notEqual(await row.locator('.cx-end').evaluate(el => getComputedStyle(el).color), await p.locator('.pane.focus .keep.on .thread').evaluate(el => getComputedStyle(el).color), 'in red');
 });
 
+await test('edit: a failed one says Failed, opens to why over the change it tried, and counts as no edit', async p => {
+  await openChat(p, 'Bump lockfile to fix CI'); await openTurns(p);
+  const row = p.locator('.pane.focus .keep.on details.cx', { hasText: '.npmrc' });
+  await row.waitFor();
+  assert.equal((await row.locator(':scope > summary').innerText()).replace(/\s+/g, ' ').trim(), 'Edited .npmrc Failed');
+  await row.locator(':scope > summary').click(); await row.locator('.cx-out').waitFor(); await settle(p, 250);
+  assert.match(await row.locator('.cx-out').innerText(), /^String to replace not found in file\./);
+  assert.equal((await row.locator('.cx-end').innerText()).trim(), 'Failed');
+  assert.equal(await row.locator('.diff .dl').count(), 2, 'the change it tried');
+  assert.equal(await p.locator('.pane.focus .keep.on .edited').count(), 0, 'no Edited files card');
+  assert.equal(await p.locator('.pane.focus .keep.on .reply[data-edits]').count(), 0, 'nor a mark on the timeline');
+});
+
 await test('command: a long command shows its first lines with Show more over the fade; l / h on the row show and hide the rest', async p => {
   // (Show more sits on the fade, so the shut box is no taller than six lines and the button)
   await openMirror(p); await openTurns(p);

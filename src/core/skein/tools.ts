@@ -121,7 +121,7 @@ export function compact(events: ThreadEvent[], last: number): string {
     if (e.t === 'user') { const from = splitFrom(e.text); if (from) lines.push(...from.map(p => `From thread [${p.title}](${threadUrl(p.thread)}): ${p.text}`)); else lines.push(`User: ${e.text}`); }
     else if (e.t === 'text') lines.push(`Assistant: ${e.text}`);
     else if (e.t === 'tool') lines.push(`  [${e.name}${e.arg ? ` ${e.arg.split('\n')[0].slice(0, 120)}` : ''}${e.status === 'failed' ? ' (failed)' : ''}]`);
-    else if (e.t === 'edit') lines.push(`  [edited ${e.path} +${e.add} -${e.del}]`);
+    else if (e.t === 'edit') lines.push(`  [edited ${e.path} ${e.status === 'failed' ? '(failed)' : `+${e.add} -${e.del}`}]`);
     else if (e.t === 'sub') lines.push(`  [subagent ${e.name}: ${e.task}]`);
     else if (e.t === 'error') lines.push(`  [error: ${e.text}]`);
   }

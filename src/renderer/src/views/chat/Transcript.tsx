@@ -164,13 +164,18 @@ function Agents({ subs, c, f }: { subs: Ev<'sub'>[]; c: TranscriptCtx; f: Folds 
 /** The thread a Skein MCP start_thread step started: the id its answer gives. */
 const startedId = (e: ThreadEvent) => (e.t === 'tool' && skeinTool(e.name) === 'start_thread' && e.status === 'done' ? /skein:\/\/thread\/([\w-]+)/.exec(e.out ?? '')?.[1] : undefined);
 
-/** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed. */
+/** One step: a thought, a tool call or an edit. An edit's diff starts open only in Detailed; a failed one opens to
+ *  why, over the change it tried. */
 function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
   const src = `${c.src}:${e.id}`, k = e.id;
   // trimmed: Claude's thinking ends in blank lines, which pre-wrap would show as an empty line under the text
   if (e.t === 'thinking') return <Row src={src} f={f} k={k} icon="brain" verb="Thought" status="done" body={<div className="prose think-b">{e.text.trim()}</div>} />;
-  if (e.t === 'edit') return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'}
-    arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={<><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>} body={e.diff ? <Diff text={e.diff} /> : undefined} />;
+  if (e.t === 'edit') {
+    const why = e.status === 'failed' ? e.out : undefined;
+    return <Row src={src} f={f} k={k} icon="diff" verb="Edited" status={e.status} open={!!e.diff && c.density === 'detailed'} box={!!why}
+      arg={<code className="flink" data-p={e.path} title={`Open ${e.path} · g f`}>{e.path}</code>} meta={e.status === 'failed' ? 'Failed' : <><span className="c-add">+{e.add}</span> <span className="c-del">−{e.del}</span></>}
+      body={why || e.diff ? <>{why && <ToolBox e={{ out: why }} failed />}{e.diff && <Diff text={e.diff} />}</> : undefined} />;
+  }
   // the Skein MCP's thread tools read as what they did, with the thread's chip; their box is the standard one
   const sk = e.t === 'tool' ? skeinTool(e.name) : null;
   if (e.t === 'tool' && (sk === 'start_thread' || sk === 'message_thread')) {
@@ -194,7 +199,7 @@ function StepRow({ e, c, f }: { e: Step; c: TranscriptCtx; f: Folds }) {
 
 /** A tool's box, as a command's: what it was given (a line per argument) on top, then what it gave back, and bottom
  *  right how long it took and how it ended. */
-function ToolBox({ e, failed }: { e: Ev<'tool'>; failed: boolean }) {
+function ToolBox({ e, failed }: { e: Pick<Ev<'tool'>, 'params' | 'out' | 'ms'>; failed: boolean }) {
   const args = e.params?.length ? e.params : null, out = e.out ?? '';
   const ended = failed ? ['Failed', e.ms != null ? took(e.ms) : ''].filter(Boolean).join(' · ') : null;
   return (
@@ -610,7 +615,7 @@ function Turn({ reply, c, f, live, cont, since, until, start }: { reply: ThreadE
     nodes.push(<Run key={'run:' + run[0].id} run={run} c={c} f={f} open={c.density === 'detailed' || (open && i === work.length - 1)} />);
   }
   const k = 'turn:' + evs[0].id, def = open || c.density !== 'compact';
-  const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit');
+  const edits = work.filter((e): e is Ev<'edit'> => e.t === 'edit' && e.status !== 'failed');   // a failed edit changed nothing
   return [
     <Fold key={k} f={f} k={k} def={def} className="turn" src={`${c.src}:${evs[0].id}:turn`} head={live ? <span className="v shine">{start != null ? <>Working for <Ticking since={start} /></> : 'Working'}</span>
       : <span className="v">{worked ? `Worked for ${dur(worked)}` : 'Worked'}</span>}>
@@ -685,7 +690,7 @@ const Group = memo(function Group({ user, reply, c, f, live, waiting, cont, last
   if (!running && !cont && texts.length && (c.main || c.thread.side && c.src.startsWith('ev:'))) body.push(<Acts key="acts" c={c} at={texts[texts.length - 1].id} text={texts.map(x => x.text).join('\n\n')} last={last} when={replyEnd(user, own, last ? upd : nextAt)} />);
   for (const e of after) body.push(<Event key={e.id} e={e} c={c} f={f} />);
   // data-edits: the turn changed files (the timeline marks its tick)
-  const edited = reply.some(e => e.t === 'edit');
+  const edited = reply.some(e => e.t === 'edit' && e.status !== 'failed');
   return <>
     {user && <Event e={user} c={c} f={f} />}
     {body.length > 0 && <div className="reply" data-edits={edited ? '' : undefined}>{body}</div>}

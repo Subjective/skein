@@ -39,14 +39,15 @@ export function commandOutput(c: ToolCall): { out?: string; code?: number } {
 export function callEvents(c: ToolCall, cwd?: string): ThreadEvent[] {
   const status = st(c.status), name = c.name ?? '', i = input(c);
   const diffs = (c.content ?? []).filter((x): x is { type: 'diff'; path: string; oldText?: string | null; newText: string } => x.type === 'diff');
+  const why = status === 'failed' ? { out: commandOutput(c).out } : {};
   if (diffs.length) {
     return diffs.map((d, n) => {
       const path = shortPath(d.path, cwd), diff = replaceDiff(path, d.oldText ?? '', d.newText ?? '');
-      return { t: 'edit' as const, id: diffs.length > 1 ? `${c.toolCallId}:${n}` : c.toolCallId, path, ...countDiff(diff), diff: clip(diff, 20000), status };
+      return { t: 'edit' as const, id: diffs.length > 1 ? `${c.toolCallId}:${n}` : c.toolCallId, path, ...countDiff(diff), diff: clip(diff, 20000), status, ...why };
     });
   }
   if (c.kind === 'edit' || c.kind === 'delete' || c.kind === 'move') {
-    return [{ t: 'edit', id: c.toolCallId, path: shortPath(pathOf(c) ?? c.title ?? '', cwd), add: 0, del: 0, status }];
+    return [{ t: 'edit', id: c.toolCallId, path: shortPath(pathOf(c) ?? c.title ?? '', cwd), add: 0, del: 0, status, ...why }];
   }
   const step = (kind: StepKind, label: string, arg: string, extra: Partial<Extract<ThreadEvent, { t: 'tool' }>> = {}): ThreadEvent[] =>
     [{ t: 'tool', id: c.toolCallId, name: label, arg: tidy(arg, 200), status, kind, ...extra }];

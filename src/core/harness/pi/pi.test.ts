@@ -24,17 +24,19 @@ describe('Pi messages as chat events', () => {
   it('shows commands, reads, edits and MCP calls as what they are', () => {
     const { events } = foldEntries(chain([
       user('go', 1000),
-      calls(1100, ['1', 'bash', { command: 'npm test' }], ['2', 'read', { path: '/w/app/src/a.ts' }], ['3', 'edit', { path: 'b.ts', edits: [{ oldText: 'a', newText: 'b' }] }], ['4', 'write', { path: 'c.ts', content: 'x\ny\n' }], ['5', 'mcp__skein__list_threads', { scope: 'all' }]),
-      result('1', 'bash', 'boom\n\nCommand exited with code 2', 1200, { isError: true }), result('2', 'read', 'text', 1300),
+      calls(1100, ['1', 'bash', { command: 'npm test' }], ['2', 'read', { path: '/w/app/src/a.ts' }], ['3', 'edit', { path: 'b.ts', edits: [{ oldText: 'a', newText: 'b' }] }], ['4', 'write', { path: 'c.ts', content: 'x\ny\n' }], ['5', 'mcp__skein__list_threads', { scope: 'all' }], ['6', 'edit', { path: 'b.ts', edits: [{ oldText: 'q', newText: 'r' }] }]),
+      result('1', 'bash', 'boom\n\nCommand exited with code 2', 1200, { isError: true, durationMs: 1821 }), result('2', 'read', 'text', 1300),
       result('3', 'edit', 'ok', 1400, { details: { patch: '--- b.ts\n+++ b.ts\n@@ -1,1 +1,1 @@\n-a\n+b' } }), result('4', 'write', 'ok', 1500), result('5', 'mcp__skein__list_threads', '[]', 1600),
+      result('6', 'edit', 'Could not find the exact text in b.ts.', 1700, { isError: true, details: {} }),
       reply('done', 3000),
     ]), '/w/app');
     expect(events.slice(1)).toMatchObject([
-      { t: 'tool', name: 'Bash', kind: 'command', arg: 'npm test', out: 'boom', exit: 2, status: 'failed' },
+      { t: 'tool', name: 'Bash', kind: 'command', arg: 'npm test', out: 'boom', exit: 2, ms: 1821, status: 'failed' },
       { t: 'tool', name: 'Read', kind: 'read', arg: 'src/a.ts', status: 'done' },
       { t: 'edit', path: 'b.ts', add: 1, del: 1, status: 'done' },
       { t: 'edit', path: 'c.ts', add: 2, del: 0, status: 'done' },
       { t: 'tool', kind: 'mcp', status: 'done' },
+      { t: 'edit', path: 'b.ts', status: 'failed', out: 'Could not find the exact text in b.ts.' },
       { t: 'text', text: 'done' }, { t: 'worked', ms: 2000 },
     ]);
   });

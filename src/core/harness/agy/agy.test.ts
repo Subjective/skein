@@ -46,6 +46,8 @@ describe('Antigravity steps', () => {
     expect(e).toMatchObject({ t: 'edit', id: 'call_1', path: 'hello.txt', add: 1, del: 0, status: 'done' });
     // before agy sends the diff (waiting for approval): the edit, running
     expect(callEvents({ ...writeCall, status: 'pending' } as never, CWD)[0]).toMatchObject({ t: 'edit', path: 'hello.txt', status: 'running' });
+    // one that failed says why
+    expect(callEvents({ ...writeCall, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'permission denied' } }] } as never, CWD)[0]).toMatchObject({ t: 'edit', status: 'failed', out: 'permission denied' });
   });
   it('shows a command with its output, not agy’s header', () => {
     expect(commandOutput({ ...runCall, rawOutput: runOutput } as never)).toEqual({ out: '?? hello.txt', code: 0 });

@@ -53,7 +53,7 @@ export class PiFold {
     if (t) t.end = Math.max(t.end, at);
     if (m.role === 'user') return this.user(m, entry);
     if (m.role === 'assistant') return this.assistant(m);
-    if (m.role === 'toolResult') return this.toolEnd(m.toolCallId ?? '', { content: m.content as Block[], details: m.details }, !!m.isError, undefined, m.toolName);
+    if (m.role === 'toolResult') return this.toolEnd(m.toolCallId ?? '', { content: m.content as Block[], details: m.details }, !!m.isError, m.durationMs, m.toolName);
     if (m.role === 'bashExecution') {
       const failed = !!m.exitCode;
       this.emit({ t: 'tool', id: this.unique('b-' + m.timestamp), name: 'Bash', arg: m.command ?? '', status: failed ? 'failed' : 'done', kind: 'command', ...(m.output ? { out: clip(m.output) } : {}), ...(m.exitCode != null ? { exit: m.exitCode } : {}), ...(failed ? { meta: `exit ${m.exitCode}` } : {}) }, false);
@@ -155,7 +155,7 @@ function toolEvent(c: Call, cwd?: string): ThreadEvent {
   if (name === 'edit' || name === 'write') {
     const edits = Array.isArray(args.edits) ? args.edits as { oldText?: string; newText?: string }[] : [args as { oldText?: string; newText?: string }];
     const diff = c.patch || (name === 'write' ? replaceDiff(path, '', str(args.content).replace(/\n$/, '')) : edits.map(e => replaceDiff(path, str(e?.oldText), str(e?.newText))).join('\n'));
-    return { t: 'edit', id, path, ...countDiff(diff), diff: clip(diff, 20000), status };
+    return { t: 'edit', id, path, ...countDiff(diff), diff: clip(diff, 20000), status, ...(status === 'failed' && c.out ? { out: clip(c.out) } : {}) };
   }
   const kind = KIND[name] ?? (name.startsWith('mcp__') ? 'mcp' : 'other');
   if (kind === 'command') {
