@@ -11,9 +11,7 @@
 .peek, .peek *, .pane:not(.at-top) .tb, .scrim, .layer, .menu, .dialog, .toast, .seltb { -webkit-app-region: no-drag; }
 /* the header's spacer too: `.tb .drag` above is more specific than `.peek *`, so without these it still moved the window */
 .peek .tb .drag, .pane:not(.at-top) .tb .drag { -webkit-app-region: no-drag; }
-/* The split preview never moves the native window. Keep mouse moves and mouseup in the
-   renderer even when crossing an embedded browser or PDF in a pane. */
-body.pressing-tab :is(webview, iframe) { pointer-events: none; }
+/* The split preview never moves the native window. */
 body > .drop .tb { -webkit-app-region: no-drag; }
 body.dragging-tab:not(.dragging-thread) #side::after,
 body.dragging-tab .pane > .body::after,

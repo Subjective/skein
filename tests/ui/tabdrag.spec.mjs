@@ -54,7 +54,7 @@ test('Escape releases a sidebar drag without opening or moving the thread', asyn
   await p.locator('body > .drop .tb').waitFor();
   await p.keyboard.press('Escape');
   await p.mouse.up();
-  assert.equal(await p.locator('.lift, .drag-source, .dragging-thread, .dragging-tab, .pressing-tab, .ghost, body > .drop').count(), 0);
+  assert.equal(await p.locator('.lift, .drag-source, .dragging-thread, .dragging-tab, .ghost, body > .drop').count(), 0);
   assert.deepEqual(await ids(p), before);
 });
 
@@ -77,7 +77,7 @@ for (const finish of ['Escape', 'blur', 'drop']) test(`tab preview over an embed
   if (finish === 'Escape') await p.keyboard.press('Escape');
   else if (finish === 'blur') await p.evaluate(() => window.dispatchEvent(new Event('blur')));
   else await p.mouse.up();
-  assert.equal(await p.locator('body.dragging-tab, body.pressing-tab, .tab.lift, .tab.ghost, .tab.dragging, body > .drop').count(), 0);
+  assert.equal(await p.locator('body.dragging-tab, .tab.lift, .tab.ghost, .tab.dragging, body > .drop').count(), 0);
   if (finish === 'drop') {
     await pane.nth(1).waitFor();
     assert.equal(await pane.nth(1).locator('[role=tab]').getAttribute('data-id'), before[0]);

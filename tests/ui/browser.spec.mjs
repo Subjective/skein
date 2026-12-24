@@ -242,3 +242,28 @@ test('browser: v annotates any page: the outline follows j, enter picks with the
   assert.equal(await cur(), null, 'and then annotating');
   assert.equal(await mode(p), 'NORMAL');
 });
+
+test('browser: a popup dragged or resized over a page follows the pointer and lets go; the page takes the mouse again', async p => {
+  await openBrowser(p);
+  await visit(p, 'localhost:5199/preview/one.html');
+  await p.locator('.pane.focus .tb button[aria-label^="New tab"]').first().click();
+  await p.locator('.pane.focus .cards .card', { hasText: 'Browser' }).click();
+  await settle(p, 200);
+  await p.locator('.pane.focus .tab.on button').last().click({ modifiers: ['Alt'] });
+  const pop = p.locator('.peek'), near = (a, b, what) => assert.ok(Math.abs(a - b) < 3, `${what}: ${a}, not ${b}`);
+  await pop.waitFor();
+  await settle(p, 300);
+  const drag = async (x, y, dx, dy) => {
+    await p.mouse.move(x, y); await p.mouse.down();
+    await p.mouse.move(x + dx, y + dy);   // one fast move: the pointer is over the page before the popup is
+    await p.mouse.up();
+    await p.mouse.move(x, y);             // let go: it stays
+    return pop.boundingBox();
+  };
+  const a = await pop.boundingBox(), b = await drag(a.x + 150, a.y + 15, -200, 200);
+  near(b.x, a.x - 200, 'x'); near(b.y, a.y + 200, 'y');
+  const c = await drag(b.x + 1, b.y + b.height / 2, -120, 0);
+  near(c.x, b.x - 120, 'left edge'); near(c.width, b.width + 120, 'width');
+  await page(p).locator('h1').click();
+  assert.equal(await activeIn(p), 'IFRAME');
+});
