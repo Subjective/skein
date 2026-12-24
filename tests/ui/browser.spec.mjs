@@ -264,6 +264,6 @@ test('browser: a popup dragged or resized over a page follows the pointer and le
   near(b.x, a.x - 200, 'x'); near(b.y, a.y + 200, 'y');
   const c = await drag(b.x + 1, b.y + b.height / 2, -120, 0);
   near(c.x, b.x - 120, 'left edge'); near(c.width, b.width + 120, 'width');
-  await page(p).locator('h1').click();
+  await p.frameLocator('.pane .br-page iframe').locator('h1').click();   // the popup has the focus, not the pane
   assert.equal(await activeIn(p), 'IFRAME');
 });
