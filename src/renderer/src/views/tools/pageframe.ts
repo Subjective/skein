@@ -83,6 +83,10 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
     if (x.isMainFrame && x.errorCode !== -3) ev.fail(loadError(x.errorDescription), x.validatedURL);
   });
   const off = onClickIn(wv, ev);
+  // a press on one of Skein's own fields while the page has the keys: on Windows the page keeps them (the click
+  // reaches the field, the keys still go to the page) unless the webview lets go first
+  const away = (e: MouseEvent) => { if (document.activeElement === wv && !wv.contains(e.target as Node)) wv.blur(); };
+  document.addEventListener('mousedown', away, true);
   // the bridge's requests are console lines with its marker (the page has no other way out of its sandbox); any page
   // may write one, so a page without the bridge (a Browser tab's) is heard only for annotating
   wv.addEventListener('console-message', e => {
@@ -114,7 +118,7 @@ export function webviewFrame(ev: Events, partition = 'persist:skein-browser'): F
         return img.isEmpty() ? null : img.toDataURL();
       } catch { return null; }
     },
-    dispose: () => { off(); wv.remove(); },
+    dispose: () => { off(); document.removeEventListener('mousedown', away, true); wv.remove(); },
   };
 }
 

@@ -225,7 +225,7 @@ export function BrowserView({ t, focused }: { t: Tab; focused: boolean }) {
 
   const value = st.draft ?? display(t.url || '');
   return (
-    <div className="browser-v" ref={root} tabIndex={-1} data-browser={t.id} onMouseDown={e => { if (!(e.target as HTMLElement).closest('.br-bar')) own(); }}>
+    <div className="browser-v" ref={root} tabIndex={-1} data-browser={t.id} onMouseDown={e => { if (!(e.target as HTMLElement).closest('.br-bar')) own(); else if (st.page) { st.page = false; update(); } }}>
       <header className="tool-h">
         <IconButton icon="chev" className="flip" small label="Back" keys="ctrl-o" disabled={!st.back} onClick={back} />
         <IconButton icon="chev" small label="Forward" keys="ctrl-i" disabled={!st.fwd} onClick={forward} />
