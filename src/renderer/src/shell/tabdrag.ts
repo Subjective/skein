@@ -141,8 +141,7 @@ export function paneDrag(o: { tab: Tab; from: string | null; src: HTMLElement | 
   return api;
 }
 
-/** Both a tab and a thread row can cross into a guest webview in the very first move.
- *  Keep that move in this window from the press onwards, even before the 5px drag threshold.
+/** Follow a press on a tab or a thread row (pagepress.ts keeps its moves in this window over an embedded page).
  *  A click does nothing here. After crossing the threshold, finish without an event cancels. */
 export function followTabPress(e: React.MouseEvent, move: (ev: MouseEvent) => void, finish: (ev?: MouseEvent) => void) {
   const x = e.clientX, y = e.clientY, src = e.currentTarget as HTMLElement;
@@ -160,11 +159,9 @@ export function followTabPress(e: React.MouseEvent, move: (ev: MouseEvent) => vo
   };
   const end = (ev?: MouseEvent) => {
     removeEventListener('mousemove', mv); removeEventListener('mouseup', end, true); removeEventListener('blur', cancel);
-    document.body.classList.remove('pressing-tab');
     if (dragging) { captureKeys(null); finish(ev); }
   };
   const cancel = () => end();
-  document.body.classList.add('pressing-tab');
   addEventListener('mousemove', mv); addEventListener('mouseup', end, true); addEventListener('blur', cancel);
 }
 

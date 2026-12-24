@@ -17,6 +17,7 @@ import { oneWriter } from '@shared/types';
 import { tabMeta } from './meta';
 import { ThreadStatus } from './Sidebar';
 import { run } from './commands';
+import { holdPagesWhilePressed } from './pagepress';
 import { startTabDrag } from './tabdrag';
 import { openBarMenu, openTabMenu } from './tabmenu';
 import { pointAt } from '../ui/contextmenu';
@@ -288,6 +289,7 @@ function useReady(): Ws[] {
 export function Workspace() {
   useApp();
   useAltMark();
+  useEffect(holdPagesWhilePressed, []);
   const cur = ws();
   return <div id="work">{useReady().map(w => <Desk key={w.id} w={w} on={w === cur} tabs={allTabs(w).map(x => x.tab.id).join()} />)}</div>;
 }
