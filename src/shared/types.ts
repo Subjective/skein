@@ -158,7 +158,7 @@ export type ThreadEvent =
       /** a command's start (epoch ms), how long it ran, and its exit code, where the harness says */ at?: number; ms?: number; exit?: number;
       /** started in the background: the row's task id (ThreadMeta.tasks) */ bg?: string;
       /** the call's input, one [name, value] per argument, for the tool box (not for commands: `arg` is the command) */ params?: [string, string][] }
-  | { t: 'edit'; id: string; path: string; add: number; del: number; diff?: string; status: 'running' | 'done' | 'failed' }
+  | { t: 'edit'; id: string; path: string; add: number; del: number; diff?: string; status: 'running' | 'done' | 'failed'; /** why it failed, in the harness's words */ out?: string }
   | { t: 'todo'; id: string; items: { text: string; done: boolean }[] }
   /** A subagent. `events`: its turns as they stream in (the full record comes from api.threads.sub). `agent`: the
    *  harness's own id for it (Claude Code's agentId, Codex's thread id). `followUps`: the harness takes messages to it.

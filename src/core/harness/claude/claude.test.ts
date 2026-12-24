@@ -101,6 +101,20 @@ describe('Claude history', () => {
     expect(b2).toMatchObject({ arg: 'ls', status: 'done', ms: 200, out: 'a.ts' });
     expect(b2).not.toHaveProperty('desc');
   });
+  it('keeps why an edit failed, and nothing for one that worked', () => {
+    const edit = (id: string) => ({ type: 'tool_use', id, name: 'Edit', input: { file_path: '/p/a.ts', old_string: 'x', new_string: 'y' } });
+    const { events } = parseClaudeTranscript([
+      user('u1', null, 'Edit it'),
+      asst('a1', 'u1', 'm1', edit('e1'), '2026-11-20T10:00:01Z'),
+      user('r1', 'a1', [{ type: 'tool_result', tool_use_id: 'e1', content: '<tool_use_error>String to replace not found in file.</tool_use_error>', is_error: true }], {}, '2026-11-20T10:00:02Z'),
+      asst('a2', 'r1', 'm2', edit('e2'), '2026-11-20T10:00:03Z'),
+      user('r2', 'a2', [{ type: 'tool_result', tool_use_id: 'e2', content: 'The file has been updated.' }], {}, '2026-11-20T10:00:04Z'),
+    ].join('\n'));
+    const [e1, e2] = events.filter(e => e.t === 'edit');
+    expect(e1).toMatchObject({ status: 'failed', out: 'String to replace not found in file.' });
+    expect(e2).toMatchObject({ status: 'done' });
+    expect(e2).not.toHaveProperty('out');
+  });
   it("gives any other tool its input for its box, how long it took, and what it found when that isn't text (ToolSearch)", () => {
     const { events } = parseClaudeTranscript([
       user('u1', null, 'Find it'),

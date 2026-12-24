@@ -15,7 +15,7 @@ export interface PiMessage {
   // assistant
   stopReason?: string; errorMessage?: string; usage?: { totalTokens?: number };
   // toolResult
-  toolCallId?: string; toolName?: string; isError?: boolean; details?: { patch?: string } | null;
+  toolCallId?: string; toolName?: string; isError?: boolean; durationMs?: number; details?: { patch?: string } | null;
   // bashExecution (a `!` command in Pi's TUI)
   command?: string; output?: string; exitCode?: number;
   // custom (an extension's message)

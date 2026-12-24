@@ -419,11 +419,11 @@ export class ClaudeFold {
       this.update(id, { status, ...agent, ...(ms > 0 ? { dur: fmtDur(ms) } : {}) });
       return;
     }
-    if (e.t === 'edit') { this.update(id, { status }); return; }
+    let text = resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
+    if (e.t === 'edit') { this.update(id, { status, ...(isError && text ? { out: clip(text) } : {}) }); return; }
     // sent to the background (run_in_background, or ctrl-b): it runs on, and a task notification says how it ended
     const bg = (extra as { backgroundTaskId?: string } | undefined)?.backgroundTaskId;
     if (bg && !isError) { this.update(id, { status: 'running', bg } as Partial<ToolEvent>); return; }
-    let text = resultText(content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
     const ms = e.at != null ? { ms: Math.max(0, at - e.at) } : {};
     // questions you skipped come back as an error, but nothing failed
     if (e.name === 'AskUserQuestion') { this.update(id, { status: 'done', out: clip(text), ...ms } as Partial<ToolEvent>); return; }

@@ -147,6 +147,8 @@ export const histories: Record<string, ThreadEvent[]> = {
   t8: [
     user('CI fails on install. Regenerate the lockfile.'),
     tool('Shell', 'pnpm install --lockfile-only', { out: 'ERR_PNPM_FETCH_503  registry unavailable', status: 'failed', exit: 1, ms: 3_400 }),
+    text('The registry is down, so I will point pnpm at the mirror.'),
+    { t: 'edit', id: id(), path: '.npmrc', add: 1, del: 1, status: 'failed', diff: '@@ -1,1 +1,1 @@\n-registry=https://registry.npmjs.org\n+registry=https://npm.internal', out: 'String to replace not found in file.\nString: registry=https://registry.npmjs.org' },
     { t: 'error', id: id(), kind: 'rate', text: 'Rate limit reached. Resets at 3:40 PM' },
   ],
   // thread groups: g0 coordinates the threads it started (the Skein MCP's start_thread); they talk with message_thread

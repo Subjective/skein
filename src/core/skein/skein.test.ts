@@ -200,6 +200,7 @@ describe('Skein MCP tools', () => {
 
   it('reads a thread compactly', () => {
     expect(compact([{ t: 'user', id: 'u', text: 'one' }, { t: 'text', id: 'r', text: 'two' }, { t: 'user', id: 'u2', text: 'three' }], 2)).toBe('(1 earlier lines left out)\nAssistant: two\nUser: three');
+    expect(compact([{ t: 'edit', id: 'e', path: 'a.ts', add: 1, del: 2, status: 'done' }, { t: 'edit', id: 'f', path: 'b.ts', add: 1, del: 0, status: 'failed', out: 'no match' }], 5)).toBe('  [edited a.ts +1 -2]\n  [edited b.ts (failed)]');
     expect(fromText('t1', 'A [b]', 'hi')).toBe('Message from another thread, [A b](skein://thread/t1), not from the user:\n\nhi');
     // a thread's messages read as that thread's, not the user's; a batch as each sender's
     expect(compact([{ t: 'user', id: 'u', text: fromText('t1', 'A', 'hi') + '\n\n' + fromText('t2', 'B', 'yo') }], 5)).toBe('From thread [A](skein://thread/t1): hi\nFrom thread [B](skein://thread/t2): yo');
